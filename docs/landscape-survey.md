@@ -6,7 +6,8 @@ docs and the public
 [Claude Code changelog](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md).
 Categories 6 and 7 were added on 2026-11-11 with counts read that day;
 categories 1 to 5 keep their October counts, except lot-map (category 3),
-added on 2026-11-15 with its count read that day.
+added on 2026-11-15 with its count read that day. planning-with-files
+(category 6) was added on 2026-11-17 with its count read that day.
 See [Sources](#sources).*
 
 ## Summary
@@ -222,12 +223,25 @@ Spec workflows:
 | [spec-kit](https://github.com/github/spec-kit) | 149,315 | 2026-11-11 | MIT | Slash commands from a project constitution through specify, plan, tasks and implement. |
 | [OpenSpec](https://github.com/Fission-AI/OpenSpec) | 74,615 | 2026-11-11 | MIT | Change proposals under `openspec/changes/`. Archiving a change moves it to `openspec/changes/archive/` and updates the specs. |
 
+Working plans for the task in progress (count read on 2026-11-17):
+
+| Project | Stars | Last push | License | Notes |
+|---|---|---|---|---|
+| [planning-with-files](https://github.com/OthmanAdi/planning-with-files) | 28,110 | 2026-11-11 | MIT | Three Markdown files per task (`task_plan.md`, `findings.md`, `progress.md`) in the project root, or under `.planning/<date>-<slug>/` for parallel tasks. Hooks put the plan back into context at each turn and after `/clear` or compaction. An opt-in gate holds the Stop while a phase is `in_progress`, and an opt-in SHA-256 lock refuses a plan that changed. Plugins for Claude Code, Codex, Pi, Hermes and OpenCode, among others. |
+
 Notes on this category:
 
 - **Status is declared.** In the READMEs read, an agent or a person writes each
   item's status, and none describes checking it against commits or session
   events. The nearest tool in this survey is brain0's drift check of declared
-  against actual changes (category 4).
+  against actual changes (category 4). planning-with-files' Stop gate reads the
+  phase status the agent wrote and its own ledger of phase transitions.
+- **A working plan is not a record.** planning-with-files gitignores its files
+  by default and archives nothing on its own: the next task overwrites the root
+  plan. Its README calls the problem planning continuity, not retrieval, and
+  its automatic path reads no transcript store. Its recovery figure (5.0 turns
+  to resume after a hard stop, against 13.3 without the files) is the author's
+  own measurement.
 - **Boards that run the agents**, such as vibe-kanban, are in category 5.
 - **Outside this section:** general trackers that predate coding agents
   ([Plane](https://github.com/makeplane/plane), 62,294;
