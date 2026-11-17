@@ -1,3 +1,7 @@
+---
+summary: "Recall score interpretation, decay and known-item ranking evidence."
+read_when: ["Changing recall scores, ranking decay or relevance thresholds"]
+---
 # Scoring Guide
 
 How to read the scores in `/remember` output.

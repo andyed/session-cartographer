@@ -1,3 +1,7 @@
+---
+summary: "Unified marketplace installation prerequisites and provider setup."
+read_when: ["Installing a release archive or troubleshooting provider hook installation"]
+---
 # Session Cartographer unified release bundle
 
 Plugin hooks require Node.js 22 or newer on PATH, Bash (Git for Windows on

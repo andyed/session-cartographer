@@ -1,3 +1,7 @@
+---
+summary: "Composition-based tests, isolated fixtures and canonical browser harnesses."
+read_when: ["Writing regression tests, testing provenance or selecting browser harnesses"]
+---
 # Testing
 
 Written for the break-in period after the 0.7.5 line — facts, the pulse census,

@@ -1,3 +1,7 @@
+---
+summary: "Artifact presentation and rendered review gates."
+read_when: ["Checking repeated UI copy, absent categories or artifact review correctness"]
+---
 # Reviewing work without making people reconstruct the log
 
 2026-10-29. Local implementation and mechanical checks; human usefulness remains

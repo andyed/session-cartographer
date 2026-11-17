@@ -1,3 +1,7 @@
+---
+summary: "Hybrid retrieval fusion architecture across heterogeneous sources."
+read_when: ["Understanding BM25 semantic RRF rank fusion architecture"]
+---
 # Rank Fusion Search
 
 ## Problem

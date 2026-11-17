@@ -1,3 +1,7 @@
+---
+summary: "Compressed Codex transcript coverage, readers and failure behavior."
+read_when: ["Reading archived .jsonl.zst transcripts, investigating compressed rollout coverage"]
+---
 # Compressed Codex rollouts
 
 Codex Desktop zstd-compresses a rollout in place about a week after its

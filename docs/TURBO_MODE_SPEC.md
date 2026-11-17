@@ -1,3 +1,7 @@
+---
+summary: "Shared warm recall backend, explicit opt-in and transport design."
+read_when: ["Changing Turbo Mode service startup, latency or fallback behavior"]
+---
 # Turbo Mode — utility-first Explorer recall
 
 Status: graduated · 2026-09-23. Default on via `/carto` for machines that fit it (0.7.9); experimental opt-in 2026-08-30 → 2026-09-23
