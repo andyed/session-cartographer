@@ -1,3 +1,7 @@
+---
+summary: "JSONL event fields and searchable log schemas."
+read_when: ["Writing new event rows, custom capture hooks or log consumers"]
+---
 # Log Schemas
 
 Formal definitions for Session Cartographer's JSONL event formats. All logs are append-only, one JSON object per line.

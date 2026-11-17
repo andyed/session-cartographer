@@ -1,3 +1,7 @@
+---
+summary: "Interaction ownership, navigation, focus and recovery rules."
+read_when: ["Designing Explorer interaction flows, navigation or task recovery"]
+---
 # Session Cartographer interaction style guide
 
 2026-10-29 · v1 · Rules for future interaction changes. Current conformance is

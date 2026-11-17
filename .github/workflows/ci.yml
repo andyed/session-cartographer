@@ -32,6 +32,11 @@ jobs:
       - name: Run unit tests
         run: node --test tests/unit/*.test.js
 
+      - name: Validate documentation routing
+        run: |
+          node scripts/docs-list.mjs --check
+          node --test tests/doc-routing.test.mjs tests/doc-journeys.test.mjs
+
       - name: Check release metadata
         run: node scripts/check-release-version.js
 
@@ -61,3 +66,8 @@ jobs:
 
       - name: Run unit tests
         run: node --test tests/unit/*.test.js
+
+      - name: Validate documentation routing
+        run: |
+          node scripts/docs-list.mjs --check
+          node --test tests/doc-routing.test.mjs tests/doc-journeys.test.mjs

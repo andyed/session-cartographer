@@ -1,0 +1,29 @@
+{
+  "sources": [
+    {
+      "source": "CLAUDE.md",
+      "base": "b9cf26d",
+      "sha256": "d3f805883e622364bb27783499f869536771ed064dbaeef0c88897cd1e5c47b8",
+      "bytes": 60054,
+      "nonempty_lines_preserved": 190
+    },
+    {
+      "source": "AGENTS.md",
+      "base": "b9cf26d",
+      "sha256": "57053c51f535d1d6bb2f623ce1eba3b6cefbd4ad85781cca13d2043b53f538eb",
+      "bytes": 19508,
+      "nonempty_lines_preserved": 158
+    }
+  ],
+  "targets": [
+    "docs/agent/PROJECT_MAP.md",
+    "docs/agent/INGESTION.md",
+    "docs/agent/RETRIEVAL.md",
+    "docs/agent/IDENTITY_PROVIDERS.md",
+    "docs/agent/EXPLORER.md",
+    "docs/agent/TELEMETRY_FACTS.md",
+    "docs/agent/OPERATIONS.md",
+    "docs/agent/TESTING.md"
+  ],
+  "check": "Every nonempty original line except the section delimiter is preserved; Markdown links relocated to the same repository targets."
+}
