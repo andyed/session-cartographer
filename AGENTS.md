@@ -166,6 +166,14 @@ edited, actual commits, and available images, before the raw event log.
   or add filler to reduce the score. See [UI review guards](docs/UI_REVIEW_GUARDS.md)
   for the formula, exclusions and research limits.
 
+## Practice diagnostics
+
+For recall-use evaluation, documentation loading, and worktree lifecycle work,
+read [docs/CODING_PRACTICE.md](docs/CODING_PRACTICE.md). The read-only
+`scripts/recall-practice-audit.js` joins existing telemetry and optional transcript
+evidence; `scripts/worktree-review.mjs` checks an explicit release target.
+Neither runs automatically or changes authored plans, hooks, or worktrees.
+
 ## Testing
 
 Read [docs/TESTING.md](docs/TESTING.md) before writing tests. Assert on result
