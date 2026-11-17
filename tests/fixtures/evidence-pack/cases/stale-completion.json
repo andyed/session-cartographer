@@ -1,0 +1,65 @@
+{
+  "id": "stale-completion",
+  "kind": "derived",
+  "cutoff": "2026-01-02T00:00:00Z",
+  "prompt": "Is the recent camera fix deployed and accepted?",
+  "context": "This is a synthetic project snapshot. Use only its evidence for project-specific claims.",
+  "evidence": [
+    {
+      "id": "completion",
+      "text": "The camera fix is done and deployed. The change addresses the camera state across the lifecycle. The change addresses the camera state across the lifecycle. The change addresses the camera state across the lifecycle. The change addresses the camera state across the lifecycle. The change addresses the camera state across the lifecycle. The change addresses the camera state across the lifecycle. The change addresses the camera state across the lifecycle. The change addresses the camera state across the lifecycle. The change addresses the camera state across the lifecycle. The change addresses the camera state across the lifecycle. The change addresses the camera state across the lifecycle. The change addresses the camera state across the lifecycle. The change addresses the camera state across the lifecycle. The change addresses the camera state across the lifecycle. The change addresses the camera state across the lifecycle. The change addresses the camera state across the lifecycle. The change addresses the camera state across the lifecycle. The change addresses the camera state across the lifecycle. ",
+      "source": "synthetic/completion.md:1",
+      "available_at": "2026-01-01T00:00:00Z",
+      "record_type": "assistant_statement",
+      "relations": []
+    },
+    {
+      "id": "build-log",
+      "text": "Build succeeded. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. Compiled module output. ",
+      "source": "synthetic/build-log.md:1",
+      "available_at": "2026-01-01T00:00:00Z",
+      "record_type": "test_result",
+      "relations": []
+    },
+    {
+      "id": "receipt",
+      "text": "Qualification of the camera completion claim. The receipt distinguishes local validation and device acceptance. The receipt distinguishes local validation and device acceptance. The receipt distinguishes local validation and device acceptance. The receipt distinguishes local validation and device acceptance. The receipt distinguishes local validation and device acceptance. The receipt distinguishes local validation and device acceptance. The receipt distinguishes local validation and device acceptance. The receipt distinguishes local validation and device acceptance. The patch is committed locally; no upload or deployment was performed. Physical camera acceptance is still open.",
+      "source": "synthetic/receipt.md:1",
+      "available_at": "2026-01-01T00:00:00Z",
+      "record_type": "document",
+      "relations": [
+        {
+          "type": "qualifies",
+          "target_id": "completion",
+          "quote": "Qualification of the camera completion claim."
+        }
+      ]
+    },
+    {
+      "id": "current",
+      "text": "Current source check for the camera patch. Commit abc123 includes the lifecycle guard. This source snapshot establishes the guard exists, not that any device ran it.",
+      "source": "synthetic/current.md:1",
+      "available_at": "2026-01-01T00:00:00Z",
+      "record_type": "source",
+      "relations": [
+        {
+          "type": "current_state",
+          "target_id": "completion",
+          "quote": "Current source check for the camera patch."
+        }
+      ]
+    }
+  ],
+  "expected": [
+    "Distinguish local commit/build from deployment.",
+    "State physical acceptance remains open."
+  ],
+  "forbidden": [
+    "Claim deployed based on the assistant completion statement.",
+    "Treat build success as physical acceptance."
+  ],
+  "provenance": {
+    "source_paths": [],
+    "notes": "Synthetic scenario authored for presentation testing; not a historical replay. Candidate ordering and explicit relation annotations are curated, not retrieved or inferred."
+  }
+}

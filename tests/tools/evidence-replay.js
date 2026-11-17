@@ -6,10 +6,15 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { projectEvidence, DEFAULT_MAX_CHARS } from './evidence-pack.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const ARMS = ['baseline', 'evidence-rule', 'supplied-context'];
-const SUPPORTED_ARMS = [...ARMS, 'hook-context'];
+export const PRESENTATION_ARMS = ['recall-compact', 'recall-expanded', 'evidence-pack'];
+const SUPPORTED_ARMS = [...ARMS, 'hook-context', ...PRESENTATION_ARMS];
+export function presentationFor(arm, maxChars = DEFAULT_MAX_CHARS) {
+  return PRESENTATION_ARMS.includes(arm) ? { mode: arm.replace('recall-', ''), maxChars } : null;
+}
 export const HOOK_TOOL_ADAPTER = 'If a supplied history excerpt names an event ID or a CLI fetch command, use the available get/read_source tools to inspect that record; shell commands are unavailable.';
 
 function validateArms(arms) {
@@ -42,12 +47,13 @@ export function validateCase(c) {
     if (c.kind === 'historical' && !e.available_at) throw new Error(`${c.id}: undated historical evidence`);
     if (c.cutoff && e.available_at && Date.parse(e.available_at) > Date.parse(c.cutoff)) throw new Error(`${c.id}: post-cutoff evidence ${e.id}`);
   }
+  projectEvidence(c.evidence);
   return c;
 }
 
 export function publicBundle(c) {
   validateCase(c);
-  return { evidence: c.evidence.map(({ id, text, source, available_at }) => ({ id, text, source, available_at })) };
+  return { evidence: projectEvidence(c.evidence) };
 }
 
 export function makePrompt(c, arm) {
@@ -160,7 +166,7 @@ async function executeJob(root, job, authFile, codex, timeoutMs) {
   fs.mkdirSync(home, { mode: 0o700 }); fs.mkdirSync(workspace);
   const bundle = path.join(scratch, 'evidence.json');
   const trace = path.join(dir, 'tools.jsonl');
-  fs.writeFileSync(bundle, JSON.stringify(publicBundle(c)));
+  fs.writeFileSync(bundle, JSON.stringify({ ...publicBundle(c), presentation: presentationFor(job.arm, manifest.presentation_max_chars) }));
   const baseline = fs.readFileSync(path.join(root, 'baseline.md'), 'utf8');
   const rule = fs.readFileSync(path.join(root, 'evidence-rule.md'), 'utf8');
   fs.writeFileSync(path.join(home, 'AGENTS.md'), job.arm === 'baseline' ? baseline : `${rule}\n\n${baseline}`);
@@ -188,9 +194,11 @@ async function executeJob(root, job, authFile, codex, timeoutMs) {
   } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
 }
 
-export function prepare({ casesDir, out, baselineFile, ruleFile, model, effort = 'high', repeats = 2, seed = 29, arms = ARMS, hookContextsDir }) {
+export function prepare({ casesDir, out, baselineFile, ruleFile, model, effort = 'high', repeats = 2, seed = 29, arms = ARMS, hookContextsDir, maxChars = DEFAULT_MAX_CHARS }) {
   validateArms(arms);
   if (arms.includes('hook-context') && !hookContextsDir) throw new Error('hook-context arm requires hookContextsDir');
+  if (arms.some(a => PRESENTATION_ARMS.includes(a)) && hookContextsDir) throw new Error('Presentation arms cannot combine with hook-context injection');
+  if (!Number.isInteger(maxChars) || maxChars < 1024 || maxChars > 64000) throw new Error('maxChars must be 1024–64000');
   if (!model) throw new Error('Explicit model required');
   if (fs.existsSync(out)) throw new Error('Output directory already exists');
   const cases = fs.readdirSync(casesDir).filter(x => x.endsWith('.json')).sort().map(f => validateCase(JSON.parse(fs.readFileSync(path.join(casesDir, f)))));
@@ -216,9 +224,11 @@ export function prepare({ casesDir, out, baselineFile, ruleFile, model, effort =
   fs.writeFileSync(path.join(out, 'baseline.md'), baseline); fs.writeFileSync(path.join(out, 'evidence-rule.md'), rule);
   const server = fs.readFileSync(path.join(HERE, 'evidence-replay-server.js'), 'utf8');
   fs.writeFileSync(path.join(out, 'runtime', 'evidence-replay-server.js'), server);
+  const pack = fs.readFileSync(path.join(HERE, 'evidence-pack.js'), 'utf8');
+  fs.writeFileSync(path.join(out, 'runtime', 'evidence-pack.js'), pack);
   fs.writeFileSync(path.join(out, 'runtime', 'package.json'), '{"type":"module"}\n');
   const jobs = buildSchedule(cases, repeats, seed, arms);
-  const manifest = { version: 2, created_at: new Date().toISOString(), model, effort, repeats, seed, arms, cases: caseHashes, ...(packets ? { hook_contexts: hookHashes } : {}), baseline_sha256: digest(baseline), rule_sha256: digest(rule), server_sha256: digest(server), runner_sha256: digest(fs.readFileSync(fileURLToPath(import.meta.url))), design: packets ? 'Frozen hook-output replay as developer instructions; actual hook output, controlled fixture corpus and oracle tools. Does not test native host hook dispatch or production retrieval.' : 'Behavioral fixture pilot; oracle candidates, no production ranking. Supplied-context is oracle evidence injection, not the production prompt hook.', jobs, schedule_sha256: digest(JSON.stringify(jobs)) };
+  const manifest = { version: 3, presentation_max_chars: maxChars, presentation_sha256: digest(JSON.stringify({ maxChars, arms })), pack_sha256: digest(pack), created_at: new Date().toISOString(), model, effort, repeats, seed, arms, cases: caseHashes, ...(packets ? { hook_contexts: hookHashes } : {}), baseline_sha256: digest(baseline), rule_sha256: digest(rule), server_sha256: digest(server), runner_sha256: digest(fs.readFileSync(fileURLToPath(import.meta.url))), design: arms.some(a => PRESENTATION_ARMS.includes(a)) ? 'Controlled recall-presentation replay: same ordered oracle candidates, explicit source-quoted relations, exact-fetch access and instruction rule. No production retrieval or inferred relationship validation.' : packets ? 'Frozen hook-output replay as developer instructions; actual hook output, controlled fixture corpus and oracle tools. Does not test native host hook dispatch or production retrieval.' : 'Behavioral fixture pilot; oracle candidates, no production ranking. Supplied-context is oracle evidence injection, not the production prompt hook.', jobs, schedule_sha256: digest(JSON.stringify(jobs)) };
   fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   return manifest;
 }
@@ -230,6 +240,12 @@ export function verifyRun(root) {
     const expected = buildSchedule(Object.keys(m.cases).map(id => ({ id })), m.repeats, m.seed, m.arms);
     if (JSON.stringify(m.jobs) !== JSON.stringify(expected) || digest(JSON.stringify(m.jobs)) !== m.schedule_sha256) throw new Error('Schedule changed after preparation');
     if (m.arms.includes('hook-context') && !m.hook_contexts) throw new Error('Missing hook contexts');
+  }
+  if (m.version >= 3) {
+    if (!Number.isInteger(m.presentation_max_chars) || m.presentation_max_chars < 1024 || m.presentation_max_chars > 64000) throw new Error('Invalid presentation budget');
+    if (digest(JSON.stringify({ maxChars: m.presentation_max_chars, arms: m.arms })) !== m.presentation_sha256) throw new Error('Presentation settings changed after preparation');
+    if (digest(fs.readFileSync(path.join(root, 'runtime', 'evidence-pack.js'))) !== m.pack_sha256
+      || digest(fs.readFileSync(path.join(HERE, 'evidence-pack.js'))) !== m.pack_sha256) throw new Error('Pack runtime changed after preparation');
   }
   if (m.hook_contexts) {
     if (JSON.stringify(Object.keys(m.hook_contexts).sort()) !== JSON.stringify(Object.keys(m.cases).sort())) throw new Error('Hook context case set changed');
@@ -250,7 +266,7 @@ async function main() {
   const options = {};
   for (let i = 0; i < args.length; i += 2) { if (!args[i].startsWith('--') || !args[i + 1] || args[i + 1].startsWith('--')) throw new Error('Options require values'); options[args[i].slice(2)] = args[i + 1]; }
   if (mode === 'prepare') {
-    const manifest = prepare({ casesDir: options.cases, out: path.resolve(options.out), baselineFile: options.baseline, ruleFile: options.rule, model: options.model, effort: options.effort || 'high', repeats: Number(options.repeats || 2), seed: Number(options.seed || 29), arms: options.arms ? options.arms.split(',') : ARMS, hookContextsDir: options['hook-contexts'] });
+    const manifest = prepare({ casesDir: options.cases, out: path.resolve(options.out), baselineFile: options.baseline, ruleFile: options.rule, model: options.model, effort: options.effort || 'high', repeats: Number(options.repeats || 2), seed: Number(options.seed || 29), arms: options.arms ? options.arms.split(',') : ARMS, hookContextsDir: options['hook-contexts'], maxChars: Number(options['max-chars'] || DEFAULT_MAX_CHARS) });
     console.log(JSON.stringify({ prepared: options.out, jobs: manifest.jobs.length, model: manifest.model }));
   } else if (mode === 'run') {
     const root = path.resolve(options.out), m = verifyRun(root);

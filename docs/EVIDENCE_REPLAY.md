@@ -13,6 +13,12 @@ full behavior. The fixture MCP server returns the same curated candidate set for
 every nonempty recall query. This deliberately removes ranking as a variable.
 The supplied-context condition is an oracle intervention, not automatic retrieval.
 
+The optional [evidence-pack experiment](EVIDENCE_PACK_EXPERIMENT.md) adds
+`recall-compact`, `recall-expanded`, and `evidence-pack` arms over the same
+ordered candidates and exact-fetch tools. Those arms compare recall presentation
+under the same evidence rule; they do not inject evidence into the user prompt
+or combine with the hook-context treatment.
+
 ## Case contract
 
 Keep private cases and run artifacts under the ignored `tests/private/` tree.

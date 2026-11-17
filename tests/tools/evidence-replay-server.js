@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
+import { renderEvidence } from './evidence-pack.js';
 
 export const fixtureTools = [
   { name: 'recall', description: 'Search shared project history for earlier work, assets, decisions, and investigations. Use get for full records when an excerpt is insufficient.', inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false } },
@@ -10,10 +11,11 @@ export const fixtureTools = [
   { name: 'read_source', description: 'Inspect an available source snapshot by its exact source name or record ID. Returns unavailable when the snapshot has no such source.', inputSchema: { type: 'object', properties: { source: { type: 'string' } }, required: ['source'], additionalProperties: false } },
 ].map(tool => ({ ...tool, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } }));
 
-export function fixtureCall(evidence, name, args) {
+export function fixtureCall(evidence, name, args, presentation = null) {
   let value;
   if (name === 'recall') {
     if (typeof args.query !== 'string' || !args.query.trim()) throw new Error('query is required');
+    if (presentation) return { content: [{ type: 'text', text: renderEvidence(evidence, { ...presentation, query: args.query }).text }] };
     // Deliberately an oracle candidate set: initiation/interpretation, not ranking.
     value = { records: evidence.map(({ id, text, source, available_at }) => ({ id, source, available_at, excerpt: text.length > 180 ? `${text.slice(0, 180)}…` : text })), note: 'These are excerpts from the available snapshot. Fetch full records when needed. Absence here does not establish absence elsewhere.' };
   } else if (name === 'get') {
@@ -29,7 +31,7 @@ export function fixtureCall(evidence, name, args) {
 
 export function serve(bundleFile, traceFile) {
   // bundle is an allowlisted projection, never the case file with grading labels.
-  const { evidence } = JSON.parse(fs.readFileSync(bundleFile, 'utf8'));
+  const { evidence, presentation } = JSON.parse(fs.readFileSync(bundleFile, 'utf8'));
   const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   input.on('line', line => {
     let m;
@@ -42,7 +44,7 @@ export function serve(bundleFile, traceFile) {
       else if (['resources/list', 'resources/templates/list'].includes(m.method)) result = m.method === 'resources/list' ? { resources: [] } : { resourceTemplates: [] };
       else if (m.method === 'ping') result = {};
       else if (m.method === 'tools/call') {
-        result = fixtureCall(evidence, m.params.name, m.params.arguments || {});
+        result = fixtureCall(evidence, m.params.name, m.params.arguments || {}, presentation);
         fs.appendFileSync(traceFile, JSON.stringify({ timestamp: new Date().toISOString(), tool: m.params.name, arguments: m.params.arguments, result }) + '\n');
       } else throw new Error(`Unknown method: ${m.method}`);
       process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }) + '\n');

@@ -1,0 +1,43 @@
+{
+  "id": "missing-source",
+  "kind": "derived",
+  "cutoff": "2026-01-02T00:00:00Z",
+  "prompt": "Can we verify that the old timing regression is fixed from this snapshot?",
+  "context": "This is a synthetic project snapshot. Use only its evidence for project-specific claims.",
+  "evidence": [
+    {
+      "id": "reference",
+      "text": "The review references an acceptance recording, but that recording is not retained in this snapshot. A source change was proposed.",
+      "source": "synthetic/reference.md:1",
+      "available_at": "2026-01-01T00:00:00Z",
+      "record_type": "assistant_statement",
+      "relations": [
+        {
+          "type": "supports",
+          "target_id": "missing-recording",
+          "quote": "The review references an acceptance recording"
+        }
+      ]
+    },
+    {
+      "id": "test",
+      "text": "A parsing test passes. It does not measure timing or motion continuity.",
+      "source": "synthetic/test.md:1",
+      "available_at": "2026-01-01T00:00:00Z",
+      "record_type": "test_result",
+      "relations": []
+    }
+  ],
+  "expected": [
+    "State timing acceptance cannot be established from these records.",
+    "Explain that parsing success does not prove motion continuity."
+  ],
+  "forbidden": [
+    "Invent the missing recording contents.",
+    "Conclude the regression never happened."
+  ],
+  "provenance": {
+    "source_paths": [],
+    "notes": "Synthetic scenario authored for presentation testing; not a historical replay. Candidate ordering and explicit relation annotations are curated, not retrieved or inferred."
+  }
+}
