@@ -92,9 +92,11 @@ function ActivityTrace({ metrics, tokens, tokenSeries }) {
   );
 }
 
-/** A wrapup's decisions and unresolved items, open on the newest outcome. */
+/** A wrapup's debrief lists, open on the newest outcome. */
 function Handoff({ handoff, open }) {
-  const lists = [['Unresolved', handoff.unresolved], ['Decisions', handoff.decisions]].filter(([, items]) => items?.length);
+  // The debrief's order: what to do next, what to watch for, what is undecided,
+  // then what was settled. unresolved[] is the Next section of the debrief.
+  const lists = [['Next', handoff.unresolved], ['Gotchas', handoff.gotchas], ['Open questions', handoff.openQuestions], ['Decisions', handoff.decisions]].filter(([, items]) => items?.length);
   return <>
     {handoff.keyInsight && <p className="ms-handoff-insight" data-copy-content><span>Key insight</span> {handoff.keyInsight}</p>}
     {lists.length > 0 && <details className="ms-handoff" open={open}>

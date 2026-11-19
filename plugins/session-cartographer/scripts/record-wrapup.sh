@@ -51,7 +51,7 @@ INPUT=$(printf '%s' "$INPUT" | jq -c '
   def flat: if type == "string" then gsub(" *[\\r\\n\\t]+ *"; " ") | gsub("^ +| +$"; "") else . end;
   .description |= flat
   | if has("key_insight") then .key_insight |= flat else . end
-  | reduce ("decisions", "unresolved") as $k (.;
+  | reduce ("decisions", "unresolved", "gotchas", "open_questions", "prs", "roadmap_items") as $k (.;
       if (.[$k] | type) == "array" then .[$k] |= map(flat | select(. != "")) else . end)') \
   || { wrapper_failure "normalize_failed" 65; exit $?; }
 

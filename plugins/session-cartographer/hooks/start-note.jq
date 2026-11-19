@@ -52,8 +52,15 @@ def ago:
 # only marked unfinished work in prose, as "Unfinished:" (97 of them), "Open:"
 # (33) or "Open threads:" (7): take that clause to its sentence end and split it
 # on semicolons. No marker, no threads — prose without one is not guessed at.
+#
+# Debrief-shaped wrapups (2026-11-18) add gotchas[] and open_questions[] beside
+# unresolved[] (the debrief's Next). They join the threads after Next, labeled,
+# so the budget loop below drops questions first and next actions last.
+def strs($k): [(.[$k] // [])[]? | select(type == "string") | flat | select(length > 0)];
 def threads:
-  [(.unresolved // [])[]? | select(type == "string") | flat | select(length > 0)] as $u
+  (strs("unresolved")
+   + (strs("gotchas") | map("Gotcha: " + .))
+   + (strs("open_questions") | map("Question: " + .))) as $u
   | if ($u | length) > 0 then {source: "unresolved", items: $u}
     else ((.description // "") | if type == "string" then flat else "" end) as $d
       | ($d | match1("(?:^|[\\s(*])(?:Open threads|Open|Unfinished):\\s*(?<c>.+)$")) as $m

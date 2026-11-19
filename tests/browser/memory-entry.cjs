@@ -1283,11 +1283,11 @@ async function port() {
     await hermesCard.locator('.fw-result-open').click();
     const hermesOutcomes = deskPage.getByRole('region', { name: 'Recorded outcomes', exact: true });
     await hermesOutcomes.waitFor();
-    const unresolved = hermesOutcomes.getByRole('region', { name: 'Unresolved' });
+    const unresolved = hermesOutcomes.getByRole('region', { name: 'Next' });
     await unresolved.waitFor();
     assert.deepEqual(await unresolved.locator('li').allInnerTexts(), ['Backfill last week', 'Name the stale ledger', 'Retire the old cron']);
     assert.match(await hermesOutcomes.locator('.ms-handoff-insight').innerText(), /The pulse reads facts, not rankings\./);
-    assert.equal(await hermesOutcomes.locator('.ms-handoff summary').first().innerText(), '3 unresolved · 2 decisions');
+    assert.equal(await hermesOutcomes.locator('.ms-handoff summary').first().innerText(), '3 next · 2 decisions');
     const handoffContrast = await deskPage.evaluate(() => {
       const rgb = value => value.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number);
       const lum = ([r, g, b]) => [r, g, b].map(c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);

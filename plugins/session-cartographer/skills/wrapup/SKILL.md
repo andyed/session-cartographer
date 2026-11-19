@@ -127,39 +127,66 @@ because nobody ran the documented prune after an upload.
 Report what was removed and what was kept, with the reason. A kept worktree that
 holds unpushed work is an `unresolved[]` item, not a footnote.
 
-## What to capture
+## What to capture: the debrief
 
-The digest already covers *what happened* mechanically — do not restate it. Your synthesis adds the layer no hook can infer:
+The digest already covers *what happened* mechanically — do not restate it. Your
+synthesis adds the layer no hook can infer, in the shape of a debrief: the
+handoff note one session writes for the next, adapted from
+[agent-session-memory](https://github.com/Atreyu8/agent-session-memory). Each
+section is a field of the record:
 
-1. **Key decisions or discoveries** — the non-obvious things that would be expensive to re-derive
-2. **What's unfinished** — threads left open, next steps
-3. **The hard problem** — what was actually difficult, not just what was done
-4. **Why** — the reasoning behind the commits the digest lists
+| Section | Field | What goes in it |
+| --- | --- | --- |
+| Did | `description` | One paragraph: what changed and **why**, naming files, commits and the hard part. `/remember` searches this. |
+| Decided | `decisions[]` | Each ruling a later session would otherwise argue again, as `<ruling> — <who>; <evidence>`. Evidence is a commit sha, PR or roadmap item; with none, write `unverified`. |
+| Next | `unresolved[]` | Each next action, specific enough to start without asking. |
+| Gotchas | `gotchas[]` | What will bite the next session: a trap, a wrong-looking-but-right value, a flaky step. |
+| Open questions | `open_questions[]` | Undecided questions, phrased as questions. Not actions; those are Next. |
+| (insight) | `key_insight` | The one thing worth remembering, if there is one. |
 
-Items 1 and 2 are written **twice**: woven into the prose paragraph, and again as
-structured `decisions[]` / `unresolved[]` arrays in Step 1. That is not
-redundancy. The prose is what `/remember` searches; the arrays are what
-`.carto/profile.md` harvests into "Durable decisions". Before 0.5.1 only the
-prose existed, so 508 syntheses contributed nothing to the profile and the
-section drew all five of its entries from a single project on a single day.
+Frontmatter comes from the record itself: `session_id`, `provider`, `timestamp`,
+`project`, `git_branch`, the `window` this wrapup covers (Step 1 fills it), and
+two optional lists, `roadmap_items[]` (ids this session advanced) and `prs[]`.
 
-Do not skip the arrays as a shortcut — nothing downstream can recover them from
-the paragraph. Measured across 508 descriptions, explicit decision markers
-appear in about 4%, so no later parser can reconstruct what you did not record.
+Rules the format carries:
 
-`unresolved[]` is also the hand-off. The next session to start in this project
-gets the latest wrapup's items in its SessionStart note
-(`hooks/surface-focus-on-start.sh`), one per line and cut at 100 characters,
-with this event's id so it can `--get` the rest. Write each item for that
-reader, an agent at its first turn that has not seen this conversation:
+- **State the whole current state** of what the session touched, so a reader
+  needs no older wrapup.
+- **Write for a teammate**: no dead ends, no transcript excerpts, nothing
+  quoted word for word from outside content, never a credential or token.
+- **Nothing phrased as an order to a future agent.** The start note replays
+  these items into new sessions as information. "Rerun the parity suite after
+  the scope fix" is a next action; "You must rerun…" is an instruction.
+- **The rendered debrief stays under 40 lines.** Step 2 renders it and cuts the
+  longest section's tail when it runs over, so pick what matters.
 
-- one open thread per item, on one line;
-- the next action or the open question first, then the evidence: "Verify X on
-  the Windows box", not "The Windows box has not been tried";
+The decisions and Next sections are written **twice**: woven into the prose
+paragraph, and again as structured arrays. That is not redundancy. The prose is
+what `/remember` searches; the arrays are what `.carto/profile.md` harvests into
+"Durable decisions". Before 0.5.1 only the prose existed, so 508 syntheses
+contributed nothing to the profile and the section drew all five of its entries
+from a single project on a single day. Measured across 508 descriptions,
+explicit decision markers appear in about 4%, so no later parser can
+reconstruct what you did not record.
+
+`unresolved[]`, `gotchas[]` and `open_questions[]` are also the hand-off. The
+next session to start in this project gets them in its SessionStart note
+(`hooks/surface-focus-on-start.sh`), Next first, then gotchas, then questions,
+one per line and cut at 100 characters, with this event's id so it can `--get`
+the rest. Write each item for that reader, an agent at its first turn that has
+not seen this conversation:
+
+- one item per line;
+- the next action or the question first, then the evidence: "Verify X on the
+  Windows box", not "The Windows box has not been tried";
 - name the file, command, branch or id it concerns;
-- what is left to do, not what was done. The paragraph covers what was done.
+- what is left, not what was done. The paragraph covers what was done.
 
-An empty list says "nothing left open", so leave it empty only when that is true.
+An empty list says "nothing here", so leave one empty only when that is true.
+
+If this session was wrapped before, `node "$ROOT/scripts/wrapup-coverage.js" --session <id>`
+reports `covered_until`. Write this debrief about the work after it, and carry a
+previous wrapup's Next items forward only when they are still open.
 
 ## Step 1: Write the milestone
 
@@ -217,17 +244,43 @@ DECISIONS=$(printf '%s\n' \
   "DECISION_ONE" \
   "DECISION_TWO" \
   | jq -R . | jq -s 'map(select(length > 0))')
-# Each open thread on its own line: the next session's start note lists them
+# Next: each action on its own line. The next session's start note lists them
 # one per line, so lead with the action and keep each under ~100 characters.
 UNRESOLVED=$(printf '%s\n' \
-  "OPEN_THREAD_ONE" \
+  "NEXT_ACTION_ONE" \
+  | jq -R . | jq -s 'map(select(length > 0))')
+GOTCHAS=$(printf '%s\n' \
+  "GOTCHA_ONE" \
+  | jq -R . | jq -s 'map(select(length > 0))')
+OPEN_QUESTIONS=$(printf '%s\n' \
+  "OPEN_QUESTION_ONE" \
+  | jq -R . | jq -s 'map(select(length > 0))')
+# Optional references; leave the placeholder lines out when there are none.
+ROADMAP_ITEMS=$(printf '%s\n' \
+  | jq -R . | jq -s 'map(select(length > 0))')
+PRS=$(printf '%s\n' \
   | jq -R . | jq -s 'map(select(length > 0))')
 KEY_INSIGHT="THE_ONE_THING_WORTH_REMEMBERING"
+
+# The window this wrapup covers. It starts where this session's previous wrapup
+# said its window ended (or at the session's first event) and ends now, after
+# the reconciliation and cleanup steps above. wrapup-coverage.js reads window.end
+# to decide whether later work in this session still needs a wrapup, so a
+# session wrapped at hour 2 and worked on for two days is not counted as covered.
+COVERAGE=$(node "$ROOT/scripts/wrapup-coverage.js" --session "$SESSION_ID" --json 2>/dev/null) || COVERAGE='{}'
+WINDOW_START=$(printf '%s' "$COVERAGE" | jq -r '.sessions[0] | (.covered_until // .started_at) // empty' 2>/dev/null)
+WINDOW=$(jq -n -c --arg start "$WINDOW_START" --arg end "$TIMESTAMP" \
+  '{start: (if $start == "" then null else $start end), end: $end}')
 
 MILESTONE_EVENT=$(jq -n -c \
   --argjson digest "$DIGEST" \
   --argjson decisions "$DECISIONS" \
   --argjson unresolved "$UNRESOLVED" \
+  --argjson gotchas "$GOTCHAS" \
+  --argjson open_questions "$OPEN_QUESTIONS" \
+  --argjson roadmap_items "$ROADMAP_ITEMS" \
+  --argjson prs "$PRS" \
+  --argjson window "$WINDOW" \
   --arg insight "$KEY_INSIGHT" \
   --arg eid "$EVENT_ID" \
   --arg ts "$TIMESTAMP" \
@@ -242,7 +295,8 @@ MILESTONE_EVENT=$(jq -n -c \
   --arg event "Wrapup" \
   --arg branch "$GIT_BRANCH" \
   '{event_id: $eid, timestamp: $ts, milestone: $milestone, provider: $provider, description: $description, session_id: $session, transcript_path: $transcript, deeplink: $deeplink, project: $project, cwd: $cwd, event: $event, git_branch: $branch, digest: $digest,
-    decisions: $decisions, unresolved: $unresolved, key_insight: $insight}')
+    decisions: $decisions, unresolved: $unresolved, gotchas: $gotchas, open_questions: $open_questions,
+    roadmap_items: $roadmap_items, prs: $prs, window: $window, key_insight: $insight}')
 
 [ -z "$MILESTONE_EVENT" ] && { echo "error: milestone JSON not built — nothing written" >&2; exit 1; }
 
@@ -299,6 +353,16 @@ else
 fi
 ```
 
+Then render the debrief from the record that landed and show it to the person
+verbatim, as the reading copy of what was saved:
+
+```bash
+node "$ROOT/scripts/render-debrief.js" --event "$EVENT_ID"
+```
+
+If it cut a section ("… N more"), the record holds the rest; say so rather than
+re-listing it.
+
 Verification is always by the exact `event_id`; Qdrant payloads do not need a
 `milestone` field. A failed semantic index never removes the JSONL synthesis.
 Check `$DEV/.carto/index-errors.jsonl` for precondition and service failures or
@@ -313,7 +377,7 @@ If the session produced a non-obvious discovery, preference, or decision that fu
 - Don't summarize every tool call or file read
 - Don't write a changelog (the hooks handle that)
 - Don't create memory entries for things derivable from git log
-- Don't be verbose — one paragraph, specific, done
+- Don't be verbose — one paragraph for Did, short items for the rest, under 40 rendered lines
 - Don't retype the digest's numbers into prose. It already showed them, aligned and correct; restating them is where drift enters
 - Don't claim work the digest doesn't show. If you believe something happened that isn't logged, say it's unlogged rather than asserting it flatly
 - Don't clean up another session's worktrees, builds or caches, and don't empty the Trash or clear shared caches as part of a wrapup. Step 0.75 covers only what this session made
