@@ -71,6 +71,13 @@ without a roadmap; do not create one just to satisfy this step.
   downstream features. “Depends on” is authored; don't derive it automatically
   from prose, release coordination, or shared names. Run the owning roadmap's
   validator when available, and inspect the diff for unintended scheduling.
+- Link the documents this session wrote. When the session created a document
+  for an item, or substantially rewrote one (a spec, design note, audit,
+  measurement, handoff), add its path to that item's `docs` list, or set
+  `spec` if the item has none and the document describes it. A document that
+  governs the whole plan, such as a design system or voice guide, goes in a
+  `[[roadmap.reference]]` table instead. Passing mentions and edits to hub
+  files (TODO.md, CLAUDE.md, a changelog) do not count.
 
 Report the outcome in the wrapup: which items changed, where their plan is
 committed, and any unreconciled work. A reconciliation gap is an `unresolved[]`
