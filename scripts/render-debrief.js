@@ -14,6 +14,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const DEV = process.env.CARTOGRAPHER_DEV_DIR || path.join(process.env.HOME, 'Documents/dev');
 const MILESTONES = process.env.CARTOGRAPHER_MILESTONES || path.join(DEV, 'session-milestones.jsonl');
@@ -88,7 +89,9 @@ export function renderDebrief(event, maxLines = MAX_LINES) {
   return [...front, ...body];
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
+// fileURLToPath, not URL.pathname: on Windows the pathname is /C:/..., which
+// never equals the resolved argv path, so the CLI printed nothing there.
+const isMain = process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
 if (isMain) {
   if (!EVENT && !SESSION) {
     console.error('usage: render-debrief.js --event <event_id> | --session <session_id>');
