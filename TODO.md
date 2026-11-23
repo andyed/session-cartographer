@@ -26,6 +26,11 @@ fixtures plus live exact-use data — not another constant chosen by eye.
 
 # Session Cartographer — TODO
 
+The plan of record is [roadmap.toml](roadmap.toml) (since 2026-11-23): one item
+per checkbox below, under a parent item per section. Add new work there first;
+this file keeps the detail, evidence and settled notes under each item. View it
+with `node ../roadmaip/src/cli.mjs view --roadmap roadmap.toml`.
+
 ## Gardener: a periodic reconciliation pass (added 2026-11-18, needs planning)
 
 Andy: "backlog the gardener, that needs some planning." The idea comes from

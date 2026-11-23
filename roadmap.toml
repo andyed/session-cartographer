@@ -1,0 +1,781 @@
+# Session Cartographer plan, in the format roadmaip's docs/SPEC.md defines.
+#
+# The plan of record since 2026-11-23, converted from TODO.md as committed at
+# 418145a. Andy, 2026-11-23: "Yes, convert it". One item per TODO.md checkbox,
+# under a parent item for its TODO.md section. TODO.md keeps the detail,
+# evidence and settled notes under each item; this file says what is open.
+#
+# No release is named for any item, so none has a phase and every open item is
+# in the inbox. Items checked off in TODO.md are closed as done on the date the
+# section or item records, or on the conversion date when it records none.
+# View it with: node ../roadmaip/src/cli.mjs view --roadmap roadmap.toml
+
+schema = 1
+
+[roadmap]
+id = "session-cartographer"
+title = "Session Cartographer"
+
+# ---- Ranking ----
+
+[item.archival-recall]
+title = "Archival recall is buried by recency weighting"
+kind = "fix"
+spec = "docs/ARCHIVAL_RECALL.md"
+notes = "Evidence 2026-09-07; working plan 2026-09-24. Gated on the age-curve measurement; a decay floor was tried and reverted. Detail at the top of TODO.md."
+
+# ---- Gardener: a periodic reconciliation pass (added 2026-11-18, needs planning) ----
+
+[item.area-gardener-periodic-reconciliation-pass]
+title = "Gardener: a periodic reconciliation pass"
+kind = "area"
+notes = "TODO.md section, dated 2026-11-18."
+
+[item.decide-what-it-writes-where]
+title = "Decide what it writes, and where"
+kind = "decision"
+parent = "area-gardener-periodic-reconciliation-pass"
+
+[item.reconciliation-findings-part-nothing-does-today]
+title = "Reconciliation findings, the part nothing does today"
+kind = "feature"
+parent = "area-gardener-periodic-reconciliation-pass"
+
+[item.window-tracking]
+title = "Window tracking"
+kind = "feature"
+parent = "area-gardener-periodic-reconciliation-pass"
+
+[item.guard-scheduling]
+title = "Guard and scheduling"
+kind = "feature"
+parent = "area-gardener-periodic-reconciliation-pass"
+
+[item.coverage-cross-check]
+title = "Coverage cross-check"
+kind = "feature"
+parent = "area-gardener-periodic-reconciliation-pass"
+
+# ---- [x] Indexing outcomes are unobservable — reject vs fail vs skip (resolved 2026-08-30) ----
+
+[item.area-indexing-outcomes-are-unobservable]
+title = "Indexing outcomes are unobservable — reject vs fail vs skip"
+kind = "area"
+notes = "TODO.md section, dated 2026-08-30."
+closed = { resolution = "done", at = 2026-08-30, by = "agent", reason = "Every item in the TODO.md section is checked off" }
+
+[item.fix-wrapup-step-2-write-index]
+title = "Fix `/wrapup` Step 2 and its write/index boundary"
+kind = "feature"
+parent = "area-indexing-outcomes-are-unobservable"
+closed = { resolution = "done", at = 2026-08-30, by = "agent", reason = "Checked off in TODO.md" }
+
+# ---- Trustmap follow-ups (added 2026-08-15) ----
+
+[item.area-trustmap-follow-ups]
+title = "Trustmap follow-ups"
+kind = "area"
+notes = "TODO.md section, dated 2026-08-15."
+
+[item.log-classifier-denials-make-trustmap-self]
+title = "Log classifier denials, and make `/trustmap` self-correcting"
+kind = "feature"
+parent = "area-trustmap-follow-ups"
+
+[item.validate-against-second-corpus]
+title = "Validate against a second corpus"
+kind = "feature"
+parent = "area-trustmap-follow-ups"
+
+[item.recommend-skills-plugins-from-same-corpus]
+title = "Recommend skills and plugins from the same corpus"
+kind = "feature"
+parent = "area-trustmap-follow-ups"
+
+[item.audit-permissions-allow-classifier-bypassing-rules]
+title = "Audit `permissions.allow` for classifier-bypassing rules"
+kind = "feature"
+parent = "area-trustmap-follow-ups"
+
+[item.classify-foreign-environment-entries-by-slot]
+title = "Classify foreign environment entries by slot, and flag collisions"
+kind = "feature"
+parent = "area-trustmap-follow-ups"
+
+[item.fold-worktree-cwds-into-their-parent]
+title = "Fold worktree cwds into their parent project"
+kind = "feature"
+parent = "area-trustmap-follow-ups"
+
+[item.test-that-every-script-skill-references]
+title = "Test that every script a skill references exists under the plugin root"
+kind = "feature"
+parent = "area-trustmap-follow-ups"
+
+[item.reconsider-git-overleaf-com-org-grouping]
+title = "Reconsider the `git.overleaf.com` org grouping"
+kind = "feature"
+parent = "area-trustmap-follow-ups"
+
+# ---- Memory research — borrowable ideas + benchmark context (added 2026-04-24) ----
+
+[item.area-memory-research-borrowable-ideas]
+title = "Memory research — borrowable ideas + benchmark context"
+kind = "area"
+notes = "TODO.md section, dated 2026-04-24."
+
+[item.stored-block-reconstruction-independent-transcript-ttl]
+title = "Stored-block reconstruction independent of transcript TTL"
+kind = "feature"
+parent = "area-memory-research-borrowable-ideas"
+notes = "TODO.md: Borrowable ideas from Funes (huggingface/funes)."
+
+[item.source-adapter-boundary]
+title = "Source-adapter boundary"
+kind = "feature"
+parent = "area-memory-research-borrowable-ideas"
+notes = "TODO.md: Borrowable ideas from Funes (huggingface/funes)."
+
+[item.progressive-text-tool-tool-result-indexing]
+title = "Progressive text/tool/tool-result indexing"
+kind = "feature"
+parent = "area-memory-research-borrowable-ideas"
+notes = "TODO.md: Borrowable ideas from Funes (huggingface/funes)."
+
+[item.temporal-reasoning-since-before-filters-recency]
+title = "Temporal reasoning — `--since` / `--before` filters + recency-aware ranking"
+kind = "feature"
+parent = "area-memory-research-borrowable-ideas"
+notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb)."
+
+[item.delta-serving-track-what-remember-already]
+title = "Delta serving: send only results `/remember` has not already returned this session"
+kind = "feature"
+parent = "area-memory-research-borrowable-ideas"
+notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb)."
+
+[item.u-curve-context-assembly-when-remember]
+title = "U-curve context assembly: strongest results at the start and end of the returned block"
+kind = "feature"
+parent = "area-memory-research-borrowable-ideas"
+notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb)."
+
+[item.phantom-detection-when-remember-query-mentions]
+title = "Phantom detection: flag a query about something Cartographer holds nothing on"
+kind = "feature"
+parent = "area-memory-research-borrowable-ideas"
+notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb)."
+
+[item.pain-signals-emotional-valence-auto-memory]
+title = "Pain signals + emotional valence on auto-memory feedback entries"
+kind = "feature"
+parent = "area-memory-research-borrowable-ideas"
+notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb)."
+
+[item.knowledge-update-edges-when-memory-contradicted]
+title = "Knowledge-update edges: mark a memory as superseded or contradicted"
+kind = "feature"
+parent = "area-memory-research-borrowable-ideas"
+notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb)."
+
+# ---- Topic tracks — the missing pyramid layer (added 2026-08-14) ----
+
+[item.area-topic-tracks-missing-pyramid]
+title = "Topic tracks — the missing pyramid layer"
+kind = "area"
+notes = "TODO.md section, dated 2026-08-14."
+
+[item.carto-tracks-slug-md-capped-at]
+title = "`.carto/tracks/<slug>.md`, capped at ~20 files"
+kind = "feature"
+parent = "area-topic-tracks-missing-pyramid"
+
+[item.topic-selection-via-cohesion-filter]
+title = "Topic selection via the cohesion filter"
+kind = "feature"
+parent = "area-topic-tracks-missing-pyramid"
+
+[item.dream-pass-that-runs-cadence-not]
+title = "A dream pass that runs on a cadence, not on every session end"
+kind = "feature"
+parent = "area-topic-tracks-missing-pyramid"
+
+[item.supersession-resolution-inside-pass]
+title = "Supersession resolution inside the pass"
+kind = "feature"
+parent = "area-topic-tracks-missing-pyramid"
+
+[item.read-file-shaped-entry-point]
+title = "A `read_file`-shaped entry point"
+kind = "feature"
+parent = "area-topic-tracks-missing-pyramid"
+
+# ---- Explorer UI ----
+
+[item.area-explorer-ui]
+title = "Explorer UI"
+kind = "area"
+
+[item.image-wall-image-s-size-ignores]
+title = "Image wall: an image's size ignores its rotation flag"
+kind = "feature"
+parent = "area-explorer-ui"
+
+[item.facet-brushing]
+title = "Facet brushing"
+kind = "feature"
+parent = "area-explorer-ui"
+
+[item.contrast-audit]
+title = "Contrast audit"
+kind = "feature"
+parent = "area-explorer-ui"
+
+[item.loading-skeletons-instead-text-spinners]
+title = "Loading skeletons instead of text spinners"
+kind = "feature"
+parent = "area-explorer-ui"
+
+[item.infinite-scroll-auto-load-scroll-vs]
+title = "Infinite scroll: load on scroll instead of a show-more button"
+kind = "feature"
+parent = "area-explorer-ui"
+
+[item.error-boundary]
+title = "Error boundary"
+kind = "feature"
+parent = "area-explorer-ui"
+closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked off in TODO.md; the date was not recorded" }
+
+[item.transcript-match-display]
+title = "Transcript match display"
+kind = "feature"
+parent = "area-explorer-ui"
+
+# ---- Session flow map (`/flow` and the pane, added 2026-11-13) ----
+
+[item.area-session-flow-map]
+title = "Session flow map"
+kind = "area"
+docs = ["docs/FLOW_MAP.md"]
+notes = "TODO.md section, dated 2026-11-13."
+
+[item.slot-ribbon-controls-have-not-been]
+title = "The slot ribbon and its controls have not been seen in the app"
+kind = "feature"
+parent = "area-session-flow-map"
+notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+
+[item.decide-lot-map-s-own-drawing]
+title = "Decide: lot-map's own drawing"
+kind = "decision"
+parent = "area-session-flow-map"
+notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+
+[item.decide-options]
+title = "Decide: the options"
+kind = "decision"
+parent = "area-session-flow-map"
+notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+
+[item.terminal-s-claude-2-1-277]
+title = "The terminal's `claude` (2.1.277 on this Mac) refuses the pane's module"
+kind = "feature"
+parent = "area-session-flow-map"
+notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+
+[item.one-copy-drawing-too-many]
+title = "One copy of the drawing too many"
+kind = "feature"
+parent = "area-session-flow-map"
+notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+
+[item.ring-memory-what-recall-backed-by]
+title = "A ring on Memory for what recall is backed by"
+kind = "feature"
+parent = "area-session-flow-map"
+notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+
+[item.not-measured]
+title = "Not measured"
+kind = "feature"
+parent = "area-session-flow-map"
+notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+
+[item.folded-row-links-newest-call-only]
+title = "A folded row links to its newest call only"
+kind = "feature"
+parent = "area-session-flow-map"
+notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+
+[item.your-screen-background-task-reported-are]
+title = "\"Your screen\" and \"background task reported\" are English only"
+kind = "feature"
+parent = "area-session-flow-map"
+notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+
+[item.pane-s-old-one-row-ribbon]
+title = "The pane's old one-row ribbon (`ribbonPicture` in `hubview.ts`) is no longer drawn"
+kind = "feature"
+parent = "area-session-flow-map"
+notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+
+[item.explorer-s-flow-ribbon-does-not]
+title = "The Explorer's `/flow` ribbon does not filter"
+kind = "feature"
+parent = "area-session-flow-map"
+notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+
+[item.board-layout-still-reads-session-old]
+title = "The Board layout still reads the session the old way"
+kind = "feature"
+parent = "area-session-flow-map"
+notes = "TODO.md: the map page."
+
+[item.your-screen-seated-browser-not-server]
+title = "\"Your screen\" is seated in the browser, not on the server"
+kind = "feature"
+parent = "area-session-flow-map"
+notes = "TODO.md: the map page."
+
+[item.lot-map-s-live-motion-gone]
+title = "lot-map's live motion is gone from the main view"
+kind = "feature"
+parent = "area-session-flow-map"
+notes = "TODO.md: the map page."
+
+[item.arrivals-at-one-station-are-not]
+title = "Arrivals at one station are not fanned out round its rim"
+kind = "feature"
+parent = "area-session-flow-map"
+notes = "TODO.md: the map page."
+
+[item.decide-small-form]
+title = "Decide: the small form"
+kind = "decision"
+parent = "area-session-flow-map"
+notes = "TODO.md: the map page."
+
+[item.files-station-name-notes-as-their]
+title = "Files station: name notes as their own subtypes"
+kind = "feature"
+parent = "area-session-flow-map"
+notes = "TODO.md: the map page."
+
+[item.levels-detail-board-layout-tape]
+title = "Levels of detail, a board layout and a tape"
+kind = "feature"
+parent = "area-session-flow-map"
+notes = "TODO.md: the map page."
+
+[item.portrait-head-profile-shelved]
+title = "Portrait (head in profile) is shelved"
+kind = "feature"
+parent = "area-session-flow-map"
+notes = "TODO.md: the map page."
+
+[item.codex-subagent-threads]
+title = "Codex subagent threads"
+kind = "feature"
+parent = "area-session-flow-map"
+notes = "TODO.md: the map page."
+
+[item.tests-page]
+title = "Tests for the page"
+kind = "feature"
+parent = "area-session-flow-map"
+notes = "TODO.md: the map page."
+
+# ---- Search ----
+
+[item.area-search]
+title = "Search"
+kind = "area"
+
+[item.stemming-lemmatization]
+title = "Stemming / lemmatization"
+kind = "feature"
+parent = "area-search"
+
+[item.stopword-model-refinement]
+title = "Stopword model refinement"
+kind = "feature"
+parent = "area-search"
+
+[item.list-types]
+title = "`--list-types`"
+kind = "feature"
+parent = "area-search"
+
+[item.wildcard-expansion-feedback]
+title = "Wildcard expansion feedback"
+kind = "feature"
+parent = "area-search"
+
+[item.phrase-matching]
+title = "Phrase matching"
+kind = "feature"
+parent = "area-search"
+
+[item.eval-matcher-fix-shipped]
+title = "Eval matcher fix"
+kind = "feature"
+parent = "area-search"
+closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked off in TODO.md; the date was not recorded" }
+
+[item.eval-harness-followups]
+title = "Eval harness followups"
+kind = "feature"
+parent = "area-search"
+closed = { resolution = "done", at = 2026-10-17, by = "agent", reason = "Checked off in TODO.md" }
+
+[item.query-rewrite]
+title = "Query rewrite"
+kind = "feature"
+parent = "area-search"
+
+[item.transcript-bm25-speed-vs-recall-tradeoff]
+title = "Transcript BM25 speed vs recall tradeoff"
+kind = "feature"
+parent = "area-search"
+
+[item.turn-off-local-turbo-holdout-once]
+title = "Turn off the local Turbo holdout once the CLI cohort reaches 50"
+kind = "feature"
+parent = "area-search"
+closed = { resolution = "done", at = 2026-09-24, by = "agent", reason = "Checked off in TODO.md" }
+
+[item.live-remember-precision-pass-from-explicit]
+title = "Live `/remember` precision pass from explicit-use evidence"
+kind = "feature"
+parent = "area-search"
+
+[item.skill-outcome-telemetry-starting-with-muriel]
+title = "Skill-outcome telemetry, starting with Muriel deltas"
+kind = "feature"
+parent = "area-search"
+
+# ---- Documentation ----
+
+[item.area-documentation]
+title = "Documentation"
+kind = "area"
+
+[item.cold-start-data-coverage-guide]
+title = "Cold start data coverage guide"
+kind = "feature"
+parent = "area-documentation"
+
+[item.doc-sync-agent]
+title = "Doc-sync agent"
+kind = "feature"
+parent = "area-documentation"
+
+[item.changelog-spec]
+title = "CHANGELOG_SPEC"
+kind = "feature"
+parent = "area-documentation"
+
+[item.uninstall-script-scripts-uninstall-sh]
+title = "Uninstall script (`scripts/uninstall.sh`)"
+kind = "feature"
+parent = "area-documentation"
+
+# ---- Project Registry ----
+
+[item.area-project-registry]
+title = "Project Registry"
+kind = "area"
+
+[item.registry-skill]
+title = "`/registry` skill"
+kind = "feature"
+parent = "area-project-registry"
+
+[item.setup-docs-registry]
+title = "Setup docs for registry"
+kind = "feature"
+parent = "area-project-registry"
+
+# ---- Board View (tend-cli-inspired) ----
+
+[item.area-board-view-tend-cli]
+title = "Board View (tend-cli-inspired)"
+kind = "area"
+
+[item.board-view-explorer]
+title = "Board view in Explorer"
+kind = "feature"
+parent = "area-board-view-tend-cli"
+
+[item.five-state-vocabulary-working-done-stuck]
+title = "Five-state vocabulary: working / done / stuck / waiting / idle"
+kind = "feature"
+parent = "area-board-view-tend-cli"
+
+[item.stale-threshold-detection]
+title = "Stale-threshold detection"
+kind = "feature"
+parent = "area-board-view-tend-cli"
+
+[item.aggregate-counters-footer]
+title = "Aggregate counters footer"
+kind = "feature"
+parent = "area-board-view-tend-cli"
+
+[item.hint-line]
+title = "Hint line"
+kind = "feature"
+parent = "area-board-view-tend-cli"
+
+[item.td-add-equivalent-cross-project-todo]
+title = "`td add` equivalent — cross-project TODO aggregation"
+kind = "feature"
+parent = "area-board-view-tend-cli"
+
+[item.live-watch-mode]
+title = "Live `watch` mode"
+kind = "feature"
+parent = "area-board-view-tend-cli"
+
+# ---- Topics Facet (mindmap-mcp-inspired) ----
+
+[item.area-topics-facet-mindmap-mcp]
+title = "Topics Facet (mindmap-mcp-inspired)"
+kind = "area"
+
+[item.topics-facet-explorer]
+title = "Topics facet in Explorer"
+kind = "feature"
+parent = "area-topics-facet-mindmap-mcp"
+
+[item.trace-decay-distill-before-transcript-ttl]
+title = "Trace-on-decay — distill before transcript TTL"
+kind = "feature"
+parent = "area-topics-facet-mindmap-mcp"
+
+[item.transcript-expiry-countdown]
+title = "Transcript-expiry countdown"
+kind = "feature"
+parent = "area-topics-facet-mindmap-mcp"
+
+# ---- Co-occurrence Graph / Maneuver Map (lume-inspired) ----
+
+[item.area-co-occurrence-graph-maneuver]
+title = "Co-occurrence Graph / Maneuver Map (lume-inspired)"
+kind = "area"
+
+[item.project-co-activity-graph]
+title = "Project co-activity graph"
+kind = "feature"
+parent = "area-co-occurrence-graph-maneuver"
+closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked off in TODO.md; the date was not recorded" }
+
+[item.maneuver-map]
+title = "Maneuver map"
+kind = "feature"
+parent = "area-co-occurrence-graph-maneuver"
+closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked off in TODO.md; the date was not recorded" }
+
+[item.dunning-g-over-lume-s-z]
+title = "Dunning G² over lume's z-score+tanh"
+kind = "feature"
+parent = "area-co-occurrence-graph-maneuver"
+closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked off in TODO.md; the date was not recorded" }
+
+[item.actual-command-recipe-reconstruction]
+title = "Actual-command recipe reconstruction"
+kind = "feature"
+parent = "area-co-occurrence-graph-maneuver"
+
+[item.wire-related-maneuvers-into-focus]
+title = "Wire `--related` + `--maneuvers` into `/focus`"
+kind = "feature"
+parent = "area-co-occurrence-graph-maneuver"
+closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked off in TODO.md; the date was not recorded" }
+
+[item.method-doc]
+title = "Method doc"
+kind = "feature"
+parent = "area-co-occurrence-graph-maneuver"
+closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked off in TODO.md; the date was not recorded" }
+
+[item.sequence-order-edges-only-if-revisited]
+title = "Sequence/order edges (only if revisited)"
+kind = "feature"
+parent = "area-co-occurrence-graph-maneuver"
+
+# ---- Infrastructure ----
+
+[item.area-infrastructure]
+title = "Infrastructure"
+kind = "area"
+closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Every item in the TODO.md section is checked off" }
+
+[item.npm-install-pre-flight-check-carto]
+title = "`npm install` pre-flight check in `/carto` skill"
+kind = "feature"
+parent = "area-infrastructure"
+closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked off in TODO.md; the date was not recorded" }
+
+[item.connection-status-indicator-eventsource-sse-reconnect]
+title = "Connection status indicator for EventSource (SSE reconnect feedback)"
+kind = "feature"
+parent = "area-infrastructure"
+closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked off in TODO.md; the date was not recorded" }
+
+[item.route-level-error-containment-with-place]
+title = "Route-level error containment with an in-place recovery action"
+kind = "feature"
+parent = "area-infrastructure"
+closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked off in TODO.md; the date was not recorded" }
+
+[item.retryable-transcript-failures-with-independent-analysis]
+title = "Retryable transcript failures with independent analysis fallback"
+kind = "feature"
+parent = "area-infrastructure"
+closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked off in TODO.md; the date was not recorded" }
+
+[item.briefings-system]
+title = "Briefings system"
+kind = "feature"
+parent = "area-infrastructure"
+closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked off in TODO.md; the date was not recorded" }
+
+# ---- Session viewer competitive review (queued 2026-10-29) ----
+
+[item.area-session-viewer-competitive-review]
+title = "Session viewer competitive review"
+kind = "area"
+notes = "TODO.md section, dated 2026-10-29."
+
+[item.compare-review-tasks-not-feature-counts]
+title = "Compare review tasks, not feature counts"
+kind = "feature"
+parent = "area-session-viewer-competitive-review"
+
+# ---- Make Explorer useful: prioritized review work (2026-10-29) ----
+
+[item.area-make-explorer-useful-prioritized]
+title = "Make Explorer useful: prioritized review work"
+kind = "area"
+notes = "TODO.md section, dated 2026-10-29."
+
+[item.p0-outcome-first-session-summary]
+title = "P0 — Outcome-first session summary"
+kind = "feature"
+parent = "area-make-explorer-useful-prioritized"
+
+[item.p1-documents-as-reviewable-work]
+title = "P1 — Documents as reviewable work"
+kind = "feature"
+parent = "area-make-explorer-useful-prioritized"
+
+[item.p1-github-destinations]
+title = "P1 — GitHub destinations"
+kind = "feature"
+parent = "area-make-explorer-useful-prioritized"
+
+[item.p2-changes-since-my-last-review]
+title = "P2 — Changes since my last review"
+kind = "feature"
+parent = "area-make-explorer-useful-prioritized"
+
+[item.p2-keep-useful-outputs]
+title = "P2 — Keep useful outputs"
+kind = "feature"
+parent = "area-make-explorer-useful-prioritized"
+
+# ---- Interaction audit follow-through (2026-10-29) ----
+
+[item.area-interaction-audit-follow-through]
+title = "Interaction audit follow-through"
+kind = "area"
+docs = ["docs/INTERACTION_STYLE_GUIDE.md", "docs/INTERACTION_AUDIT_2026-10-29.md", "docs/INTERACTION_FIXES_2026-10-29.md"]
+notes = "TODO.md section, dated 2026-10-29."
+
+[item.ia-01-whole-commit-header-target]
+title = "IA-01 — Whole commit header target"
+kind = "feature"
+parent = "area-interaction-audit-follow-through"
+closed = { resolution = "done", at = 2026-10-29, by = "agent", reason = "Checked off in TODO.md" }
+
+[item.ia-03-ia-06-recovery-dismissal]
+title = "IA-03 / IA-06 — Recovery and dismissal"
+kind = "feature"
+parent = "area-interaction-audit-follow-through"
+closed = { resolution = "done", at = 2026-10-29, by = "agent", reason = "Checked off in TODO.md" }
+
+[item.ia-04-ia-07-navigation-parity]
+title = "IA-04 / IA-07 — Navigation parity"
+kind = "feature"
+parent = "area-interaction-audit-follow-through"
+closed = { resolution = "done", at = 2026-10-29, by = "agent", reason = "Checked off in TODO.md" }
+
+[item.ia-05-typography-floor]
+title = "IA-05 — Typography floor"
+kind = "feature"
+parent = "area-interaction-audit-follow-through"
+closed = { resolution = "done", at = 2026-10-29, by = "agent", reason = "Checked off in TODO.md" }
+
+[item.ia-08-scope-aware-live-updates]
+title = "IA-08 — Scope-aware live updates"
+kind = "feature"
+parent = "area-interaction-audit-follow-through"
+closed = { resolution = "done", at = 2026-10-29, by = "agent", reason = "Checked off in TODO.md" }
+
+[item.ia-02-summary-usefulness]
+title = "IA-02 — Summary usefulness"
+kind = "feature"
+parent = "area-interaction-audit-follow-through"
+
+# ---- Extend review patterns (2026-10-29 opportunity sweep) ----
+
+[item.area-extend-review-patterns]
+title = "Extend review patterns"
+kind = "area"
+docs = ["docs/REVIEW_OPPORTUNITIES_2026-10-29.md", "docs/REVIEW_REGROUPING_2026-10-29.md"]
+notes = "TODO.md section, dated 2026-10-29."
+closed = { resolution = "done", at = 2026-10-29, by = "agent", reason = "Every item in the TODO.md section is checked off" }
+
+[item.restore-access-grouped-search-members-replace]
+title = "Restore access to grouped search members"
+kind = "feature"
+parent = "area-extend-review-patterns"
+closed = { resolution = "done", at = 2026-10-29, by = "agent", reason = "Checked off in TODO.md" }
+
+[item.reveal-all-loaded-outcomes-day-files]
+title = "Reveal all loaded outcomes, Day files and clipped event prose"
+kind = "feature"
+parent = "area-extend-review-patterns"
+closed = { resolution = "done", at = 2026-10-29, by = "agent", reason = "Checked off in TODO.md" }
+
+[item.compact-scope-controls-reading-views-while]
+title = "Compact scope controls on reading views"
+kind = "feature"
+parent = "area-extend-review-patterns"
+closed = { resolution = "done", at = 2026-10-29, by = "agent", reason = "Checked off in TODO.md" }
+
+[item.group-file-operations-errors-sources-by]
+title = "Group file operations, errors and sources by exact file identity"
+kind = "feature"
+parent = "area-extend-review-patterns"
+closed = { resolution = "done", at = 2026-10-29, by = "agent", reason = "Checked off in TODO.md" }
+
+[item.render-meaningful-file-change-provenance-where]
+title = "Render file-change provenance where supported"
+kind = "feature"
+parent = "area-extend-review-patterns"
+closed = { resolution = "done", at = 2026-10-29, by = "agent", reason = "Checked off in TODO.md" }
+
+[item.apply-native-primary-targets-day-commits]
+title = "Native primary targets on Day commits, Recall results and event cards"
+kind = "feature"
+parent = "area-extend-review-patterns"
+closed = { resolution = "done", at = 2026-10-29, by = "agent", reason = "Checked off in TODO.md" }
+
+[item.share-recall-context-without-changing-rank]
+title = "Share Recall context without changing rank"
+kind = "feature"
+parent = "area-extend-review-patterns"
+closed = { resolution = "done", at = 2026-10-29, by = "agent", reason = "Checked off in TODO.md" }

@@ -162,3 +162,5 @@ without the task's authorization. Reconcile the owning roadmap at wrapup where
 one exists; Roadmaip intent, Cartographer history, Muriel design evaluation and
 Science Agent verification remain separate owners. Their route outputs are
 optional inputs, not permission to infer delivery or create another state store.
+This repo's own plan is `roadmap.toml`: backlog additions are items there,
+with TODO.md holding the detail under each.
