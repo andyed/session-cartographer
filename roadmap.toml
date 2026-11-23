@@ -779,3 +779,57 @@ title = "Share Recall context without changing rank"
 kind = "feature"
 parent = "area-extend-review-patterns"
 closed = { resolution = "done", at = 2026-10-29, by = "agent", reason = "Checked off in TODO.md" }
+
+# ---- Added 2026-11-23 from TODO.md sections that were not yet committed ----
+# Both sections sat uncommitted in the working tree when the plan was
+# converted; Andy, 2026-11-23: "Yes, add them". Their detail stays in TODO.md.
+
+# ---- Self-serve recall dogfood (2026-10-20) ----
+
+[item.area-self-serve-recall-dogfood]
+title = "Self-serve recall dogfood"
+kind = "area"
+docs = ["docs/RECALL_PRESENTATION_EXPERIMENT.md"]
+notes = "TODO.md section, dated 2026-10-20."
+
+[item.evaluate-bounded-expanded-mcp-recall]
+title = "Evaluate bounded expanded MCP recall"
+kind = "measurement"
+parent = "area-self-serve-recall-dogfood"
+spec = "docs/RECALL_PRESENTATION_EXPERIMENT.md"
+notes = "Compare detail: compact with detail: expanded on comparable real tasks; ranking and fetch/use accounting unchanged. Cohorts are recall_presentation on canonical search-call rows."
+
+[item.review-preserving-decisions-when-they-settle]
+title = "Architecture review: preserve decisions when they settle"
+kind = "decision"
+parent = "area-self-serve-recall-dogfood"
+notes = "Authorizes a review proposal for a small MCP decision-capture write surface, not its implementation."
+
+# ---- XERJ effectiveness evaluation (backlogged 2026-10-29) ----
+
+[item.area-xerj-effectiveness-evaluation]
+title = "XERJ effectiveness evaluation"
+kind = "area"
+docs = ["https://github.com/xerj-org/xerj", "https://github.com/xerj-org/xerj/blob/main/docs/case-studies/reference-coding/CASE_STUDY.md", "docs/RECALL_PRESENTATION_EXPERIMENT.md"]
+notes = "TODO.md section, backlogged 2026-10-29. Backlog only: no installation, integration or comparative run performed."
+
+[item.trial-xerj-psychodeli]
+title = "Trial XERJ for coding work, starting with Psychodeli"
+kind = "measurement"
+parent = "area-xerj-effectiveness-evaluation"
+
+[item.xerj-measure-task-outcomes]
+title = "Measure XERJ task outcomes before adopting"
+kind = "measurement"
+parent = "area-xerj-effectiveness-evaluation"
+
+[item.trial-xerj-scrutinizer]
+title = "Use Scrutinizer as the second, research-to-code XERJ trial"
+kind = "measurement"
+parent = "area-xerj-effectiveness-evaluation"
+depends_on = ["trial-xerj-psychodeli"]
+
+[item.xerj-full-turn-retrieval-comparison]
+title = "Compare full-turn XERJ retrieval for Cartographer separately"
+kind = "measurement"
+parent = "area-xerj-effectiveness-evaluation"
