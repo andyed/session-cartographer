@@ -258,7 +258,7 @@ parent = "area-explorer-ui"
 title = "Session flow map"
 kind = "area"
 docs = ["docs/FLOW_MAP.md"]
-notes = "TODO.md section, dated 2026-11-13."
+notes = "The Explorer Flow map and live desktop pane shipped in v0.9.0 (a86a872). The Explorer center node shows context fill at the selected replay moment, including below 70% and on narrow maps."
 
 [item.slot-ribbon-controls-have-not-been]
 title = "The slot ribbon and its controls have not been seen in the app"
@@ -385,6 +385,7 @@ title = "Tests for the page"
 kind = "feature"
 parent = "area-session-flow-map"
 notes = "TODO.md: the map page."
+closed = { resolution = "done", at = 2026-11-24, by = "agent", reason = "The v0.9.0 release workflow ran the built Explorer session-map browser check on Ubuntu. Release run 45421227984 passed." }
 
 # ---- Search ----
 
