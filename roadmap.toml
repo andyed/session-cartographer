@@ -834,3 +834,16 @@ depends_on = ["trial-xerj-psychodeli"]
 title = "Compare full-turn XERJ retrieval for Cartographer separately"
 kind = "measurement"
 parent = "area-xerj-effectiveness-evaluation"
+
+# ---- Cross-agent notes (added 2026-11-26) ----
+
+[item.cross-agent-notes]
+title = "Send a note to another live session, across Claude Code, Codex and Antigravity"
+kind = "feature"
+asked = "Is comms with AGY something we could enable in session cartographer? … generally can we make standup enable comms between all 3 model environements?"
+notes = "Design 2026-11-26: a mailbox under .carto/mailbox that the prompt-time hook in each provider reads, addressed by the session ids standup lists. A direct push through Antigravity's agentapi send-message was tried and needs a CSRF token only Antigravity's own agent environment holds, so it is not used. Detail in TODO.md."
+done_when = [
+  { id = "tell-tool", text = "An MCP tool queues a note for a session standup lists, and refuses any other recipient" },
+  { id = "delivered-all-three", text = "A queued note reaches a Claude Code, a Codex and an Antigravity recipient on its next prompt or step, framed as a peer's note naming its sender" },
+  { id = "standup-shows-waiting", text = "Standup shows how many notes wait for each session" },
+]
