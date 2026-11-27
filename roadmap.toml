@@ -216,6 +216,15 @@ parent = "area-topic-tracks-missing-pyramid"
 title = "Explorer UI"
 kind = "area"
 
+[item.internals-recall-origin]
+title = "Internals: who started recall, per agent"
+kind = "feature"
+parent = "area-explorer-ui"
+asked = "usage levels feel to low here … can we split remembers i ask for vs agent invoked? ideally calude vs chatgpt vs agy"
+docs = ["docs/INTERNALS.md"]
+notes = "2026-11-27. The daily trace counted only purpose remember (124 of 1,392 calls in 30 days). Who started recall counts every purpose by the user's latest prompt before each call: asked / agent / hook / no evidence, one row per agent (Claude, Codex, Antigravity). Landed afa7cda. Open: Antigravity slash commands are assumed to be /remember because the prompt hook's trial log does not name the command."
+closed = { resolution = "done", at = 2026-11-27, by = "agent" }
+
 [item.image-wall-image-s-size-ignores]
 title = "Image wall: an image's size ignores its rotation flag"
 kind = "feature"
