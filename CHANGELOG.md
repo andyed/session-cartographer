@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### feat(internals): who started recall — you, the agent, or a hook, per agent
+
+Internals' daily trace counted only `purpose: remember` calls, so it read about
+a tenth of real recall once Claude moved to the MCP `recall` tool (purpose
+`mcp`) around 2026-11-14: 124 of 1,392 calls in the 30 days to 2026-11-27. A
+new **Who started recall** section counts every purpose and splits each agent's
+calls by the user's latest prompt before the call: `/remember` (or `$remember`)
+or a recall cue is *you asked*, any other prompt is *agent chose*, and
+`prompt-cue`/`focus` calls are *hook*. One row per agent (Claude, Codex,
+Antigravity) on a shared scale.
+
+Over that window: Claude 70 asked, 249 agent; Codex 49 asked, 554 agent;
+Antigravity 8 asked. Codex MCP calls carry no session, so they take the session
+of the rollout that minted their call id (exactly one, as the Memory Desk
+requires). The 345 Codex and 40 Antigravity calls without that or without a
+prompt are counted as *no prompt evidence*, not guessed. Antigravity has no
+readable transcript; its prompts come from the prompt hook's trial log, which
+records a slash command without naming it.
+
+Codex desktop rollouts write user prompts only as `response_item` messages
+(no `event_msg/user_message`), so the prompt reader accepts both shapes.
+
+Served from `GET /api/internals/origins?window=`, which reads transcripts on
+worker threads and answers `scanning` until all are read. The Express server
+shares one Codex call-evidence reader between the Memory Desk and Internals.
+
 ### fix(index): halve an over-budget embedding input until it fits
 
 `index-event.sh` cuts the embedding input to 1,200 characters and, when the

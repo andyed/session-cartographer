@@ -1,6 +1,7 @@
 import { performance } from 'node:perf_hooks';
 import { getInternalsSnapshot, internalsSourcePaths, normalizeInternalsPurpose, normalizeInternalsWindow } from './internals.js';
 import { effectiveTurboSettings } from '../../scripts/turbo-common.js';
+import { createRecallOriginSource } from './recall-origin.js';
 
 const unavailableCounts = () => ({
   capturedEvents: null,
@@ -14,16 +15,29 @@ export function createInternalsHandler({
   paths = internalsSourcePaths(),
   getExplorerCounts = unavailableCounts,
   getSnapshot = getInternalsSnapshot,
+  // Built on first use: it reads transcripts, which the main snapshot never does.
+  getOrigins = null,
 } = {}) {
+  let origins = null;
+  const originSource = () => (origins ||= getOrigins ? getOrigins() : createRecallOriginSource());
   return async (req, res, next) => {
     const url = new URL(req.url, 'http://127.0.0.1');
-    if (url.pathname !== '/api/internals') return next();
+    if (url.pathname !== '/api/internals' && url.pathname !== '/api/internals/origins') return next();
     const reply = (status, body) => {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(body));
     };
     if (req.method !== 'GET') return reply(405, { error: 'Method not allowed' });
     const window = normalizeInternalsWindow(url.searchParams.get('window') || '30d');
+    if (url.pathname === '/api/internals/origins') {
+      if (!window) return reply(400, { error: "window must be '7d', '30d', or 'all'" });
+      try {
+        return reply(200, await originSource().snapshot(window));
+      } catch (error) {
+        console.error('[internals origins]', error.message);
+        return reply(500, { error: 'recall origin aggregation failed' });
+      }
+    }
     const purpose = normalizeInternalsPurpose(url.searchParams.get('purpose') || 'remember');
     if (!window) return reply(400, { error: "window must be '7d', '30d', or 'all'" });
     if (!purpose) return reply(400, { error: 'purpose must contain only letters, numbers, underscores, or hyphens' });

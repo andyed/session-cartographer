@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { fetchInternals } from '../api';
 import { useStaleResource } from '../hooks/useStaleResource';
+import RecallOrigins from './RecallOrigins';
 
 const WINDOWS = [
   ['7d', '7 days'],
@@ -683,6 +684,8 @@ export default function Internals({ isActive = true }) {
                   </div>
                   <DailyTrace rows={model.daily} />
                 </section>
+
+                <RecallOrigins windowValue={windowValue} />
 
                 <section className="internals-section" aria-labelledby="internals-source-heading">
                   <div className="internals-section-heading is-compact">
