@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.2 (2026-11-29)
+
+- Resolve `CODEX_THREAD_ID` in `scripts/mailbox.js` (`SENDER_CHAIN` / `PROVIDER_BY_SOURCE`) and update `/standup` guidance so Codex shell sends carry a reply address.
+- Collapse linked Git worktrees under arbitrary managed directories (e.g. `worktrees/<name>/`) onto their main checkout in `scripts/contention.js` so file collisions are reported as one `worktree_split` entry.
+
 ## 0.10.1 (2026-11-27)
 
 - Send short notes between Claude Code, Codex, and Google Antigravity sessions sharing a local history. Find a peer with `standup`, send with `tell`, and see when a note is queued and delivered.
