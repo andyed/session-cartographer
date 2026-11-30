@@ -856,3 +856,14 @@ done_when = [
   { id = "delivered-all-three", text = "A queued note reaches a Claude Code, a Codex and an Antigravity recipient on its next prompt or step, framed as a peer's note naming its sender" },
   { id = "standup-shows-waiting", text = "Standup shows how many notes wait for each session" },
 ]
+
+[item.standup-gate-coordination]
+title = "Standup surfaces active release/gate locks and a single release leader to prevent multi-agent gate pileups"
+kind = "feature"
+asked = "Andy, 2026-11-29 (mavericks 1.0b deploy pileup): \"our deployment is taking hours nad hours and hours :-) ... and log an epic fail for future process optimziation / standup should have avoided this / but we had no leader?\""
+notes = "Epic fail 2026-11-29: during mavericks 1.0b landing, 5+ concurrent sessions independently launched full scripts/gate.sh runs (b48fe17, d4e0c2a, cc37331, bed0445, 4df65fb — ~60 min each on BIGFU/local Metal) within minutes of one another. Standup only flagged file-edit contention, not shared-resource / long-running gate contention, and no session held an explicit release-leader lease. Fix: (1) expose active heavy-job / gate leases (commit, owner session, start time, host) in standup CONTENTION so peers see an in-flight gate before starting another; (2) support a single-flight release/gate leader role (or automatic supersede-older-gate policy) so only one gate runs against the latest merged commit."
+done_when = [
+  { id = "gate-lease", text = "Standup reports active long-running gate/deploy leases (repo, commit, session, elapsed time) alongside file contention" },
+  { id = "release-leader", text = "A lightweight release-leader / single-flight lease prevents concurrent sessions from stacking redundant gates on superseded commits" },
+  { id = "postmortem-verified", text = "Tested with two simulated peer sessions attempting overlapping gates: the second sees the leader's active gate in standup instead of piling on" },
+]
