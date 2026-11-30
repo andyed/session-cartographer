@@ -383,3 +383,33 @@ test('--roster keeps the roster and contention, and says the silence checks did 
   assert.deepEqual(beta.recent_files.map((f) => path.basename(f)), ['also-shared.js', 'shared.js']);
   assert.ok(beta.recent_files.every((f) => f.startsWith(fs.realpathSync(repo))), 'absolute, canonical paths');
 });
+
+test('a linked Git worktree under a managed worktrees directory collides with its main checkout', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'standup-linked-worktree-'));
+  const repo = path.join(dir, 'widgetworks');
+  const worktree = path.join(dir, 'worktrees', 'widgetworks-1.0b');
+  fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'src', 'main.js'), '// fixture\n');
+  const git = (...args) => {
+    const res = spawnSync('git', args, { encoding: 'utf-8' });
+    assert.equal(res.status, 0, `git ${args.join(' ')}: ${res.stderr}`);
+  };
+  git('-C', repo, 'init', '-q');
+  git('-C', repo, 'add', 'src/main.js');
+  git('-C', repo, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture');
+  fs.mkdirSync(path.dirname(worktree), { recursive: true });
+  git('-C', repo, 'worktree', 'add', '--detach', worktree, 'HEAD');
+  const rows = [
+    { event_id: 'linked-main', timestamp: iso(7), type: 'tool_file_edit', provider: 'antigravity',
+      session_id: WT_MAIN, project: 'widgetworks', cwd: repo, summary: 'Modified: src/main.js' },
+    { event_id: 'linked-tree', timestamp: iso(6), type: 'tool_file_edit', provider: 'claude',
+      session_id: WT_TREE, project: 'widgetworks', cwd: worktree, summary: 'Modified: src/main.js' },
+  ];
+  fs.writeFileSync(path.join(dir, 'changelog.jsonl'), rows.map((row) => JSON.stringify(row)).join('\n') + '\n');
+  const data = JSON.parse(run(dir, ['--project', 'widgetworks', '--since', '1h', '--json']));
+  assert.equal(data.contention.files.length, 1, 'linked worktree and main checkout must collapse onto one repo file');
+  assert.deepEqual(data.contention.files[0].sessions.sort(), [WT_MAIN, WT_TREE].sort());
+  assert.equal(data.contention.files[0].path, fs.realpathSync(path.join(repo, 'src', 'main.js')));
+  assert.equal(data.contention.files[0].worktree_split, true);
+  assert.equal(data.contention.files[0].paths.length, 2);
+});

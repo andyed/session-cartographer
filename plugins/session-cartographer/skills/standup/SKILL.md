@@ -226,9 +226,11 @@ tell(to="6ae50945", note="I'm rewriting scripts/mailbox.js's CLI (feat/tell-mail
 characters. A session standup does not list in the last two days is refused,
 as is your own.
 
-**Sending from Antigravity**, use the shell. Its MCP server is not given the
-conversation id, so a `tell` from there arrives with no reply address. The
-shell command reads the sender from the environment, as `tell` does:
+**Sending from Antigravity or Codex**, use the shell. Neither client gives its
+stdio MCP server a session id, so a `tell` from there arrives with no reply
+address. The shell command reads the sender from the environment
+(`ANTIGRAVITY_CONVERSATION_ID`, `CODEX_THREAD_ID`, or `CODEX_SESSION_ID`), as
+`tell` does:
 
 ```bash
 node "$ROOT/scripts/mailbox.js" send --to <id> --note "<text>"     # --note - reads stdin

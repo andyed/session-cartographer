@@ -123,8 +123,46 @@ const SEP = sep === '\\' ? '[\\\\/]' : '\\/';
 const NAME = sep === '\\' ? '[^\\\\/]+' : '[^/]+';
 const WORKTREE_SEGMENT = new RegExp(`${SEP}\\.claude${SEP}worktrees${SEP}${NAME}(?=${SEP})`);
 const CODEX_WORKTREE = new RegExp(`${SEP}\\.codex${SEP}worktrees${SEP}${NAME}${SEP}${NAME}(?=${SEP})`);
-const codexWorktreeRoots = new Map();
+const worktreeRoots = new Map();
+const dirWorktreeCache = new Map();
 export const unmappedWorktrees = new Set();
+
+function resolveGitMainRoot(worktreeRoot) {
+  if (!worktreeRoots.has(worktreeRoot)) {
+    let mainRoot = null;
+    try {
+      const common = execFileSync('git', ['-C', worktreeRoot, 'rev-parse', '--path-format=absolute', '--git-common-dir'], {
+        encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000,
+      }).trim();
+      if (common.endsWith('/.git') || common.endsWith(`${sep}.git`)) {
+        const candidate = dirname(common);
+        if (candidate !== worktreeRoot) mainRoot = candidate;
+      }
+    } catch { /* A vanished worktree cannot be matched safely. */ }
+    worktreeRoots.set(worktreeRoot, mainRoot);
+  }
+  return worktreeRoots.get(worktreeRoot);
+}
+
+function findLinkedWorktree(filePath) {
+  const visited = [];
+  let result = null;
+  for (let dir = dirname(filePath); dir !== dirname(dir); dir = dirname(dir)) {
+    if (dirWorktreeCache.has(dir)) { result = dirWorktreeCache.get(dir); break; }
+    visited.push(dir);
+    let st = null;
+    try { st = statSync(join(dir, '.git')); } catch { continue; }
+    if (st.isDirectory()) { result = null; break; }
+    if (st.isFile()) {
+      const mainRoot = resolveGitMainRoot(dir);
+      result = mainRoot ? { worktreeRoot: dir, mainRoot } : null;
+      break;
+    }
+  }
+  for (const dir of visited) dirWorktreeCache.set(dir, result);
+  return result;
+}
+
 export function contentionKey(absolutePath) {
   // Git resolves macOS's /var alias to /private/var. Canonicalise an existing
   // file first so the worktree's common-dir and a main-checkout edit share a key.
@@ -133,19 +171,12 @@ export function contentionKey(absolutePath) {
   const claudePath = filePath.replace(WORKTREE_SEGMENT, '');
   if (claudePath !== filePath) return claudePath;
   const match = CODEX_WORKTREE.exec(filePath);
-  if (!match) return filePath;
-  const worktreeRoot = filePath.slice(0, match.index + match[0].length);
-  if (!codexWorktreeRoots.has(worktreeRoot)) {
-    let mainRoot = null;
-    try {
-      const common = execFileSync('git', ['-C', worktreeRoot, 'rev-parse', '--path-format=absolute', '--git-common-dir'], {
-        encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000,
-      }).trim();
-      if (common.endsWith('/.git')) mainRoot = dirname(common);
-    } catch { /* A vanished worktree cannot be matched safely. */ }
-    codexWorktreeRoots.set(worktreeRoot, mainRoot);
+  if (match) {
+    const worktreeRoot = filePath.slice(0, match.index + match[0].length);
+    const mainRoot = resolveGitMainRoot(worktreeRoot);
     if (!mainRoot) unmappedWorktrees.add(worktreeRoot);
+    return mainRoot ? join(mainRoot, filePath.slice(worktreeRoot.length)) : filePath;
   }
-  const mainRoot = codexWorktreeRoots.get(worktreeRoot);
-  return mainRoot ? join(mainRoot, filePath.slice(worktreeRoot.length)) : filePath;
+  const linked = findLinkedWorktree(filePath);
+  return linked ? join(linked.mainRoot, filePath.slice(linked.worktreeRoot.length)) : filePath;
 }

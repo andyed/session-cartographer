@@ -324,6 +324,41 @@ test('send from a shell names the Antigravity conversation as sender, and refuse
   }
 });
 
+test('send from a Codex shell resolves CODEX_THREAD_ID as sender and refuses self-send', () => {
+  const fx = fixture();
+  try {
+    const now = Date.now();
+    const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+    const row = (id, sid, provider, project, ago) => ({ event_id: id, timestamp: iso(now - ago * 60e3), type: 'tool_bash',
+      provider, project, session_id: sid, summary: 'Ran: ls' });
+    const rows = [
+      row('evt-c-1', CLAUDE, 'claude', 'session-cartographer', 20),
+      row('evt-c-2', CLAUDE, 'claude', 'session-cartographer', 15),
+      row('evt-c-3', CODEX, 'codex', 'mavericks', 10),
+      row('evt-c-4', CODEX, 'codex', 'mavericks', 5),
+    ];
+    fs.writeFileSync(path.join(fx.dev, 'changelog.jsonl'), `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`);
+    for (const name of ['session-milestones.jsonl', 'research-log.jsonl', 'tool-use-log.jsonl']) fs.writeFileSync(path.join(fx.dev, name), '');
+
+    const cli = (args, overrides = {}) => spawnSync(process.execPath, [MAILBOX_CLI, 'send', ...args],
+      { env: { ...env(fx, { ...OFFLINE_INDEX_ENV, ...overrides }) }, encoding: 'utf8' });
+    const asCodex = { CODEX_THREAD_ID: CODEX };
+
+    const ok = cli(['--to', CLAUDE.slice(0, 8), '--note', 'Pushed fix to origin.'], asCodex);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.match(ok.stdout, new RegExp(`from codex session ${CODEX}`));
+    const pending = pendingNotes({ dev: fx.dev, session: CLAUDE }).map((x) => x.note);
+    assert.equal(pending.length, 1);
+    assert.deepEqual([pending[0].from.session_id, pending[0].from.provider, pending[0].from.project], [CODEX, 'codex', 'mavericks']);
+
+    const self = cli(['--to', CODEX.slice(0, 8), '--note', 'self'], asCodex);
+    assert.equal(self.status, 1);
+    assert.match(self.stderr, /that is this session/);
+  } finally {
+    fx.cleanup();
+  }
+});
+
 test('the delivered note tells an Antigravity recipient how to answer from a shell', () => {
   const text = renderDelivery([{ sent_at: new Date().toISOString(), text: 'hi',
     from: { session_id: CLAUDE, provider: 'claude', project: 'dev' } }]);
