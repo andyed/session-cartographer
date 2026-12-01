@@ -17,7 +17,7 @@ where you discussed it in Antigravity. Use `/remember` to find the source, or
 browse it in the Explorer. A read-only adapter also brings in Hermes history.
 
 [Download a release](https://github.com/andyed/session-cartographer/releases) ·
-[Setup guide](docs/SETUP.md) · [Changelog](CHANGELOG.md) ·
+[Install](#install) · [Setup guide](docs/SETUP.md) · [Changelog](CHANGELOG.md) ·
 [Related projects](docs/landscape-survey.md)
 
 <!-- The "Try the Explorer demo" link is out of the opening until gh-pages is
@@ -48,8 +48,10 @@ the Explorer are optional. The default setup keeps your history on your machine.
 
 These are Claude Code command names. In Codex, invoke the corresponding skill,
 for example `$session-cartographer:remember` or `$session-cartographer:turbo`,
-and describe the query or action. Project orientation replaces the retired
-Cartographer `/focus` skill.
+and describe the query or action. In Google Antigravity, the plugin registers
+the same bundled skills alongside the `cartographer` MCP tools (`recall`,
+`standup`, `tell`, `orient`, `facts`, etc.), so you can invoke a skill or ask
+naturally. Project orientation replaces the retired Cartographer `/focus` skill.
 
 Additional skills: Codex's `$session-cartographer:setup` diagnoses local semantic
 service access; `/trustmap` proposes Claude Code auto-mode environment settings
@@ -137,11 +139,15 @@ session started without jq prints a notice saying so.
 
 Download and extract `session-cartographer-<version>.tar.gz` from
 [Releases](https://github.com/andyed/session-cartographer/releases), keeping the
-extracted directory in a stable location. For Google Antigravity, follow the
-[Antigravity install and first recall](docs/RELEASE_INSTALL.md#antigravity).
-For Codex or Claude Code, run the matching commands from that directory:
+extracted directory in a stable location. Run the matching commands from that
+directory:
 
 ```bash
+# Google Antigravity (macOS / Linux)
+mkdir -p ~/.gemini/config/plugins
+cp -R "$PWD/plugins/session-cartographer" ~/.gemini/config/plugins/
+# (or with the agy CLI: agy plugin install ./plugins/session-cartographer)
+
 # Codex
 codex plugin marketplace add "$PWD"
 codex plugin add session-cartographer@session-cartographer
@@ -151,7 +157,9 @@ claude plugin marketplace add "$PWD"
 claude plugin install session-cartographer@session-cartographer
 ```
 
-A source checkout can be registered with the same commands.
+A source checkout can be registered with the same commands. For Antigravity
+verification, first-recall steps, and historical backfill, see
+[Antigravity install and first recall](docs/RELEASE_INSTALL.md#antigravity).
 
 **Codex hook approval:** launch the Codex CLI, run `/hooks`, select Session
 Cartographer, and approve its hook definitions. Repeat when an update changes
@@ -279,9 +287,9 @@ standup skill.
 ### Turbo Mode
 
 Turbo keeps the search index in memory so each recall avoids rereading the corpus.
-One setting covers both agents, in `~/.config/session-cartographer/config.json`.
-Use `/turbo enable`, `/turbo status`, or `/turbo disable` in Claude Code; in Codex,
-invoke `$session-cartographer:turbo` and request the action.
+One setting covers all three agents, in `~/.config/session-cartographer/config.json`.
+Use `/turbo enable`, `/turbo status`, or `/turbo disable` in Claude Code or
+Antigravity; in Codex, invoke `$session-cartographer:turbo` and request the action.
 
 Turbo starts disabled. The `/carto` skill enables it automatically on machines
 with at least 16 GB RAM when the estimated index fits within 8% of RAM; otherwise
@@ -318,11 +326,12 @@ repairs; [turn migration](docs/MIGRATION_TURNS.md) explains transcript indexing.
 ## How it works
 
 ```text
-Claude Code / Codex hooks → shared JSONL event logs
-                            ├── /remember: keyword + optional semantic recall
-                            ├── Explorer: browse sessions and inspect work
-                            ├── digests and /wrapup: activity and judgment
-                            └── Qdrant indexer: semantic event and turn search
+Antigravity / Claude Code / Codex hooks → shared JSONL event logs
+                                          ├── /remember & MCP recall: keyword + optional semantic search
+                                          ├── /standup & tell: peer activity, edit collisions, and live notes
+                                          ├── Explorer: browse sessions, diffs, and the flow map
+                                          ├── digests and /wrapup: activity and judgment
+                                          └── Qdrant indexer: semantic event and turn search
 ```
 
 The portable keyword scorer is bash + awk. The API has a separate JavaScript
@@ -331,7 +340,7 @@ Reciprocal Rank Fusion. Transcript turns are grouped at indexing time; the
 original transcripts remain the source for full context.
 
 The default configuration keeps capture, storage, search, and embeddings local.
-Hooks preserve provider provenance while both agents search the shared corpus.
+Hooks preserve provider provenance while all three agents search the shared corpus.
 The [co-occurrence graph](docs/COOCCURRENCE.md) uses structured project and
 procedure signals to support orientation and procedural recall.
 
