@@ -54,6 +54,7 @@ import { fileURLToPath } from 'node:url';
 import { isResolved } from './sentinels.js';
 import { renderText as renderFactsText } from './facts-render.js';
 import { sendNote, checkNoteText, pickRecipient, senderFromEnv, sentReport, topProject, TARGET_PATTERN } from './mailbox.js';
+import { renderExpandedRecall, EXPANDED_MAX_HITS } from './recall-presentation.js';
 
 // Resolve physically, as cartographer-search.sh does: a skills symlink into the
 // checkout makes a lexical `..` point somewhere else than the kernel's.
@@ -469,7 +470,7 @@ function hitLines(hit) {
  * Run one standard search through the CLI and read back what it served. The
  * call row is read, never written: the script already wrote it.
  */
-async function servedSearch({ query, project, since, before, limit, intent, includeSeen, signal }) {
+async function servedSearch({ query, project, since, before, limit, intent, includeSeen, signal, detail }) {
   const callId = mintCallId();
   const args = [SEARCH, query, '--format', 'jsonl', '--limit', String(limit), '--call-id', callId];
   if (project) args.push('--project', project);
@@ -477,7 +478,12 @@ async function servedSearch({ query, project, since, before, limit, intent, incl
   if (before) args.push('--before', before);
   if (intent) args.push('--intent', intent);
   if (includeSeen) args.push('--all');
-  const result = await run('bash', args, { signal });
+  const env = childEnv();
+  // The existing CLI telemetry writer records the experimental cohort. An
+  // expanded display must not manufacture result_fetched/result_used rows.
+  if (detail) env.CARTOGRAPHER_RECALL_PRESENTATION = `${detail}-v1`;
+  else delete env.CARTOGRAPHER_RECALL_PRESENTATION;
+  const result = await run('bash', args, { signal, env });
   const { rows, notes } = parseJsonl(result.stdout);
   const hits = rows.filter((row) => row && row.event_id).map(normalizeHit);
   const call = tailRows(searchCallLog(), (row) => row.call_id === callId).pop() || null;
@@ -514,8 +520,13 @@ async function toolRecall(args, { signal }) {
     throw new ToolInputError(`intent must be one of: ${INTENTS.join(', ')}.`);
   }
   const includeSeen = readBool(args, 'include_seen');
+  const detail = readString(args, 'detail', { max: 16 }) || process.env.CARTOGRAPHER_MCP_RECALL_DETAIL || 'compact';
+  if (!['compact', 'expanded'].includes(detail)) throw new ToolInputError('detail must be compact or expanded.');
+  if (detail === 'expanded' && limit > EXPANDED_MAX_HITS) {
+    throw new ToolInputError('expanded recall accepts limit 1–10 to preserve every served id within its response budget.');
+  }
 
-  const search = await servedSearch({ query, project, since, before, limit, intent, includeSeen, signal });
+  const search = await servedSearch({ query, project, since, before, limit, intent, includeSeen, signal, detail });
   if (search.result.code !== 0) return errorResult(failure('recall', search.result));
 
   const { callId, hits, call, semanticStatus } = search;
@@ -528,6 +539,9 @@ async function toolRecall(args, { signal }) {
   if (hits.length) {
     const mix = sourceMix(hits);
     lines.push(`sources: keyword ${mix.keyword} · semantic ${mix.semantic} · both ${mix.both}`);
+    if (detail === 'expanded') {
+      return okResult(renderExpandedRecall({ header: lines[0], sourceLine: lines[1], hits, query, callId, notes: search.notes }));
+    }
     for (const hit of hits) lines.push(...hitLines(hit));
     lines.push('');
     lines.push(`Summaries are truncated. Next: get(event_ids, call_id="${callId}") for full records and transcript paths;`
@@ -908,6 +922,9 @@ const TOOLS = [
       'keyword/semantic source mix; a conversation-turn hit (turn-…) also prints its transcript path.',
       'Summaries are truncated: follow with get(event_ids, call_id) for full records, whole turns and transcript',
       'paths, then mark_used(event_ids, call_id) for the hits that informed your answer.',
+      'Experimental detail="expanded" returns query-focused indexed-text excerpts for the top two hits,',
+      'plus supporting hits, within 6,000 characters (limit 1–10). It does not fetch full records or mark use.',
+      'detail="compact" retains the one-line display. The server defaults to compact unless configured otherwise.',
       '',
       'Query with the words the original work used (file, component, error text, commit phrasing), not a',
       'question. Cost: about 0.3-1 s with the warm Turbo service, 10-20 s on the portable fallback; about 600',
@@ -921,7 +938,8 @@ const TOOLS = [
         project: { type: 'string', description: 'Scope to a project; case-insensitive substring, and a family name covers its repos.' },
         since: { type: 'string', description: 'Lower time bound: today, yesterday, "this morning", "this week", "last week", 7d, 2h, 2026-10-01.' },
         before: { type: 'string', description: 'Upper time bound, same forms as since.' },
-        limit: { type: 'integer', minimum: 1, maximum: 50, default: 10, description: 'Hits to return (default 10).' },
+        limit: { type: 'integer', minimum: 1, maximum: 50, default: 10, description: 'Hits to return (default 10; expanded accepts at most 10).' },
+        detail: { type: 'string', enum: ['compact', 'expanded'], description: 'Response detail: compact summaries or experimental expanded excerpts (6,000-character cap). Defaults to the server setting, initially compact.' },
         intent: { type: 'string', enum: INTENTS, description: 'Only conversation turns whose prompt had this intent. Semantic leg only.' },
         include_seen: { type: 'boolean', default: false, description: 'Re-show hits already returned earlier in this session.' },
       },

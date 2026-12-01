@@ -139,6 +139,7 @@ function cleanEnv(fx, overrides = {}) {
     CARTOGRAPHER_SEMANTIC: '0',
     // Turbo ignores the caller's semantic flag; keep recall on the portable path.
     CARTOGRAPHER_TURBO: '0',
+    CARTOGRAPHER_MCP_RECALL_DETAIL: 'compact',
     // Delta-serving lists land in the fixture, not the shared /tmp.
     TMPDIR_BASE: fx.dev,
     ...overrides,
@@ -376,7 +377,7 @@ test('the plugin registers the server for Claude Code, Codex, and Antigravity, a
   const agy = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'mcp_config.json'), 'utf8')).mcpServers.cartographer;
   assert.deepEqual(agy, { command: 'node', args: ['${PLUGIN_ROOT}/scripts/cartographer-mcp.js'] });
 
-  for (const name of ['cartographer-mcp.js', 'facts-render.js', 'cartographer-facts.js', 'sentinels.js']) {
+  for (const name of ['cartographer-mcp.js', 'recall-presentation.js', 'facts-render.js', 'cartographer-facts.js', 'sentinels.js']) {
     // Buffer.equals, not deepEqual: on a drift, deepEqual diffs two ~50 KB
     // byte arrays and runs the test process out of heap instead of failing.
     assert.ok(fs.readFileSync(path.join(ROOT, 'scripts', name)).equals(fs.readFileSync(path.join(PLUGIN, 'scripts', name))),
@@ -459,6 +460,7 @@ test('recall hits fetch back through get, and mark_used joins the same call unde
       const callRows = readJsonl(fx.calls).filter((row) => row.call_id === callId);
       assert.equal(callRows.length, 1, 'one search-call row per recall, written by the CLI');
       assert.equal(callRows[0].purpose, 'mcp');
+      assert.equal(callRows[0].recall_presentation, 'compact-v1');
       assert.equal(callRows[0].result_count, hits.length, 'the model sees every hit the CLI served');
 
       const fetched = await client.call('get', { event_ids: [HIT, 'evt-mcp-missing'], call_id: callId });
@@ -601,6 +603,52 @@ const LONG_SUMMARY = `Wrapup: ${QUERY} long record ${'with a great deal of detai
 // project, agent, type, a 180-character clip and the id.
 const RECALL_FIXED_BUDGET = 900;
 const RECALL_HIT_BUDGET = 330;
+
+test('expanded recall exposes indexed evidence with the same ranked ids and no implicit access credit', async () => {
+  const evidence = `${QUERY} approval is pending: the saved transaction must survive restart`;
+  const fx = makeFixture({ freshRows: [{ event_id: LONG, timestamp: day(4), type: 'milestone_session_wrapup',
+    provider: 'claude', project: 'mcpfixture', session_id: 'sess-expanded',
+    summary: `${'Context before the finding. '.repeat(80)}${evidence}. ${'Unrelated ending. '.repeat(80)}` }] });
+  try {
+    await withServer(fx, { CARTOGRAPHER_SESSION_ID: freshSid('expanded') }, async (client) => {
+      const compact = modelSees(await client.call('recall', { query: QUERY, limit: 5, detail: 'compact' }));
+      const expanded = modelSees(await client.call('recall', { query: QUERY, limit: 5, detail: 'expanded', include_seen: true }));
+      assert.deepEqual(hitsIn(expanded).map((h) => h.event_id), hitsIn(compact).map((h) => h.event_id),
+        'the presentation arm must not change selection or rank');
+      assert.ok(!compact.includes(evidence), 'the compact arm must hide the evidence this fixture tests');
+      assert.ok(expanded.includes(evidence), expanded);
+      assert.ok(expanded.includes(HIT_SUMMARY), 'a short record is returned intact');
+      assert.ok(expanded.length <= 6000, expanded.length);
+      const id = callIdIn(expanded);
+      const row = readJsonl(fx.calls).find((r) => r.call_id === id);
+      assert.equal(row.recall_presentation, 'expanded-v1');
+      assert.equal(row.result_count, hitsIn(expanded).length);
+      assert.deepEqual(readJsonl(fx.ledger), [], 'rendering excerpts is neither an explicit fetch nor a use');
+      await client.call('mark_used', { event_ids: [LONG], call_id: id });
+      const uses = readJsonl(fx.ledger);
+      assert.equal(uses.length, 1);
+      assert.equal(uses[0].source, 'result_used');
+      assert.equal(uses[0].call_id, id, 'using an excerpt still joins the original serve');
+    });
+  } finally { fx.cleanup(); }
+});
+
+test('expanded defaults can be overridden, and invalid detail/limits serve nothing', async () => {
+  const fx = makeFixture();
+  try {
+    await withServer(fx, { CARTOGRAPHER_MCP_RECALL_DETAIL: 'expanded' }, async (client) => {
+      assert.match(modelSees(await client.call('recall', { query: QUERY })), /detail expanded-v1/);
+      const compact = modelSees(await client.call('recall', { query: QUERY, detail: 'compact', include_seen: true }));
+      assert.doesNotMatch(compact, /detail expanded-v1/);
+      const count = readJsonl(fx.calls).length;
+      for (const args of [{ detail: 'expanded', limit: 11 }, { detail: 'invented' }]) {
+        assert.equal((await client.call('recall', { query: QUERY, ...args })).isError, true);
+      }
+      assert.equal(readJsonl(fx.calls).length, count, 'validation must precede serving');
+      assert.deepEqual(readJsonl(fx.ledger), []);
+    }, { client: 'codex-mcp-client' });
+  } finally { fx.cleanup(); }
+});
 
 test('what the model receives from recall fits its budget and names the call_id and every event_id', async () => {
   const freshRows = [{ event_id: LONG, timestamp: day(4), type: 'milestone_session_wrapup', provider: 'claude',
@@ -840,6 +888,13 @@ test('a facts census through the server agrees with an independent count', async
       assert.deepEqual(missingIn(fetched), []);
       assert.equal(recordsIn(fetched).length, sampleIds.length);
       assert.ok(recordsIn(fetched).every((r) => r.project === 'mcpfixture'));
+    });
+    await withServer(fx, { CARTOGRAPHER_TURBO_URL: turboEnv.CARTOGRAPHER_TURBO_URL, CARTOGRAPHER_TURBO: '1' }, async (client) => {
+      const text = modelSees(await client.call('recall', { query: QUERY, detail: 'expanded' }));
+      assert.ok(text.includes(HIT_SUMMARY), text);
+      const call = readJsonl(fx.calls).find((r) => r.call_id === callIdIn(text));
+      assert.equal(call.selected_backend, 'explorer', 'this must exercise Turbo, not a portable fallback');
+      assert.equal(call.recall_presentation, 'expanded-v1', 'the cohort survives the warm path');
     });
   } finally {
     try { await runAsync(process.execPath, [CONTROL, 'stop'], { env: turboEnv }); } catch {}

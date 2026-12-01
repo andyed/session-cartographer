@@ -20,7 +20,7 @@ its arguments cannot be put in the wrong order.
 
 | Tool | What it answers | Runs | Cost | Writes |
 |---|---|---|---|---|
-| `recall(query, project?, since?, before?, limit?, intent?, include_seen?)` | What earlier sessions did about this | `cartographer-search.sh --format jsonl` | 0.3–1 s on Turbo, 10–20 s portable; ~600 tokens at 3 hits, ~1,650 at 10 | served + search-call rows |
+| `recall(query, project?, since?, before?, limit?, intent?, include_seen?, detail?)` | What earlier sessions did about this | `cartographer-search.sh --format jsonl` | 0.3–1 s on Turbo, 10–20 s portable; compact ~600 tokens at 3 hits, ~1,650 at 10; expanded at most 6,000 characters | served + search-call rows |
 | `get(event_ids, call_id?)` | The full records behind ids, with transcript paths | `cartographer-search.sh --get` | ~0.1 s; ~600 tokens per commit record | `result_fetched` access rows |
 | `mark_used(event_ids, call_id)` | Records that a hit informed the answer | `cartographer-search.sh --touch` | ~0.1 s | `result_used` access rows |
 | `thread(event_id)` | The work arc around one event | `cartographer-search.sh --thread` | 10–20 s on a 180k-event changelog | nothing |
@@ -29,7 +29,7 @@ its arguments cannot be put in the wrong order.
 | `standup(window?, project?, commit?)` | Who else is working, which files collide | `cartographer-standup.js` | ~0.2 s | nothing |
 | `tell(to, note)` | Leaves a note for a session standup lists | `mailbox.js`, after a standup roster check | ~0.2 s | one note file + one `milestone_note_sent` event |
 
-Every answer is compact text and nothing else, one line per hit
+Every answer is text and nothing else. Compact recall uses one line per hit
 (`date · project · agent · event type · summary · event_id`), and always names
 the `call_id`. A conversation-turn hit (`turn-…`) also prints its transcript
 path on the next line. `get` fetches the whole turn from the semantic index
@@ -41,6 +41,29 @@ declares an `outputSchema`; the next section says why.
 The workflow the descriptions teach is the `/remember` workflow: `recall`, then
 `get` with the recall's `call_id`, then read the transcript if the record is not
 enough, then `mark_used` for the hits that actually informed the answer.
+
+### Expanded recall experiment
+
+`recall` accepts `detail: "expanded"` to show query-focused excerpts from the
+indexed text already returned by search. The top two hits receive up to 1,000
+characters each; supporting hits retain short summaries. The entire response
+is capped at 6,000 characters, including provenance and guidance. Expanded
+recall accepts at most 10 hits so every served ID can remain visible. Ranking
+and retrieval are unchanged. These excerpts are contiguous source text with
+whitespace normalized, not generated summaries or automatic full-record fetches.
+
+The default remains `compact`. For a local dogfood server, set
+`CARTOGRAPHER_MCP_RECALL_DETAIL=expanded` in its environment and restart it;
+an explicit `detail: "compact"` overrides that setting. Updating this checkout
+does not update an installed plugin cache or a running server.
+
+Canonical search-call rows carry `recall_presentation: "compact-v1"` or
+`"expanded-v1"` on both portable and Turbo recall. Displaying an excerpt writes
+no `result_fetched` or `result_used` access row. Call `get` when more context is
+needed, and `mark_used` only when evidence actually informed the work, including
+when it was sufficient directly in an excerpt. Existing session-attribution
+limitations still apply. See the [experiment protocol](RECALL_PRESENTATION_EXPERIMENT.md)
+for the comparison and interpretation limits.
 
 Tool descriptions are the product. Claude Code's tool search loads only tool
 names and the server's `instructions` at session start and fetches a schema on

@@ -336,6 +336,8 @@ appendJsonl(args['call-log'], {
   min_score: Number.isFinite(minScore) && minScore > 0 ? minScore : null,
   top_score: topScore,
   below_min_score: belowMinScore,
+  ...(request.purpose === 'mcp' && /^(compact|expanded)-v1$/.test(process.env.CARTOGRAPHER_RECALL_PRESENTATION || '')
+    ? { recall_presentation: process.env.CARTOGRAPHER_RECALL_PRESENTATION } : {}),
 });
 
 process.stdout.write(outputFormat === 'jsonl' ? renderJsonl(response) : renderText(response, transport));

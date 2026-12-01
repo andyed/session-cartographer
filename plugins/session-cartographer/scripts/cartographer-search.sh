@@ -141,13 +141,16 @@ append_portable_call_log() {
         # min_score/top_score/below_min_score match turbo-search-client.js.
         floor = min_score == "" ? "null" : sprintf("%s", min_score + 0)
         top = floor_top == "" ? "null" : sprintf("%.6f", floor_top + 0)
-        printf "{\"timestamp\":%s,\"request_started_at\":%s,\"results_served_at\":%s,\"request_started_ms\":%.0f,\"results_served_ms\":%.0f,\"call_id\":%s,\"requested_backend\":%s,\"selected_backend\":\"cli\",\"transport\":\"process\",\"purpose\":%s,\"session_id\":%s,\"provider\":%s,\"attribution_status\":%s,\"session_source\":%s,\"query\":%s,\"project\":%s,\"since\":%s,\"before\":%s,\"result_count\":%d,\"elapsed_ms\":%d,\"stages_ms\":{\"total\":%d},\"index_generation\":null,\"semantic_status\":\"unknown\",\"fallback_reason\":%s,\"fallback_detail\":%s,\"min_score\":%s,\"top_score\":%s,\"below_min_score\":%d}\n", \
+        presentation = ENVIRON["CARTOGRAPHER_RECALL_PRESENTATION"]
+        extra = purpose == "mcp" && presentation ~ /^(compact|expanded)-v1$/ \
+          ? ",\"recall_presentation\":" quoted(presentation) : ""
+        printf "{\"timestamp\":%s,\"request_started_at\":%s,\"results_served_at\":%s,\"request_started_ms\":%.0f,\"results_served_ms\":%.0f,\"call_id\":%s,\"requested_backend\":%s,\"selected_backend\":\"cli\",\"transport\":\"process\",\"purpose\":%s,\"session_id\":%s,\"provider\":%s,\"attribution_status\":%s,\"session_source\":%s,\"query\":%s,\"project\":%s,\"since\":%s,\"before\":%s,\"result_count\":%d,\"elapsed_ms\":%d,\"stages_ms\":{\"total\":%d},\"index_generation\":null,\"semantic_status\":\"unknown\",\"fallback_reason\":%s,\"fallback_detail\":%s,\"min_score\":%s,\"top_score\":%s,\"below_min_score\":%d%s}\n", \
           quoted(timestamp), quoted(request_started_at), quoted(timestamp), request_started_ms + 0, results_served_ms + 0, \
           quoted(call_id), quoted(requested_backend), quoted(purpose), \
           quoted(session_id), quoted(provider), quoted(attribution_status), quoted(session_source), \
           quoted(query), quoted(project), quoted(since), \
           quoted(before), result_count + 0, elapsed_ms + 0, stage_total_ms + 0, fallback, detail, \
-          floor, top, floor_below + 0
+          floor, top, floor_below + 0, extra
       }
     ' 2>/dev/null)
   if [ -z "$row" ] || ! { cartographer_append "$SEARCH_CALL_LOG" "$row"; } 2>/dev/null; then
