@@ -120,7 +120,8 @@ see <a href="docs/FLOW_MAP.md">the flow map</a>.
 <td colspan="2">
 <a href="docs/screenshots/image-wall.webp"><img src="docs/screenshots/image-wall.webp" alt="Image wall grouped by project"></a>
 <br><b>Browse every image sessions wrote.</b> 728 from the last 7 days, read
-from 90 transcripts in 0.8 s and grouped by project.
+from 90 transcripts in 0.8 s and grouped by project, powered by
+<a href="https://github.com/andyed/wunderkammer">Wunderkammer</a>.
 </td>
 </tr>
 </table>
