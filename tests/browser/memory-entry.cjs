@@ -48,6 +48,9 @@ async function port() {
     CARTOGRAPHER_EMBED_URL: 'http://127.0.0.1:1/v1/embeddings',
     CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR: path.join(work, 'codex-sessions'),
     CARTOGRAPHER_CODEX_ARCHIVED_DIR: path.join(work, 'codex-archives'),
+    // Stripping CARTOGRAPHER_* above would otherwise leave the real
+    // ~/Library/Caches thumbnail folder in play.
+    CARTOGRAPHER_THUMBNAIL_DIR: path.join(work, 'thumbnails'),
   });
   const transcriptRoot = path.join(work, 'transcripts');
   fs.mkdirSync(transcriptRoot);
