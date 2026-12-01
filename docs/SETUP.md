@@ -276,12 +276,35 @@ When a prompt matches one of the named cues in `recallCue()`
 (`scripts/classify-prompt-intent.js`), the hook removes the cue phrase, searches
 the remaining topic in the session's project over the last 30 days, and injects
 up to three single-line hits with their event ids and the `call_id` to carry to
-`--get` and `--touch`. It stays silent on the first prompt of a session
-(SessionStart covers turn one), on slash commands, on text that starts with
-`<`, on compaction continuations, on a cue with no topic left ("didn't we fix
+`--get` and `--touch`. A cued first prompt is eligible: SessionStart orientation
+does not answer a specific history question. Complete leading
+`<in-app-browser-context>` blocks and their `## My request:` separator are
+removed before classification; the browser metadata is never a search query.
+Existing-artifact assertions and references to prior work also count as cues.
+Recall stays silent on slash commands, other text that starts with
+`<`, compaction continuations, a cue with no topic left ("didn't we fix
 this?"), when the search outruns its budget, and when no hit clears the score
 floor. Sessions started in the workspace root or the home directory search every
 project rather than scoping to `dev`.
+
+Under the same opt-in gate, explicit code/snippet/implementation requests also
+receive up to 6,000 characters of **current project instruction excerpts**.
+`prepare-prompt-context.js` normalizes the request; `project-guidance.js` reads
+only the actual cwd Git worktree's root-to-cwd instruction chain. In each
+directory a nonempty `AGENTS.override.md` replaces `AGENTS.md`; `CLAUDE.md`
+provides additional repository guidance. Selection favors normative sections
+and prompt overlap, with exact source lines and explicit omission notices.
+It does not infer sibling projects, follow symlinked instruction files, or
+claim to have read deeper directory instructions. Reads are bounded to 64 KiB
+per file, 256 KiB total, and 16 directories. This is a reminder of selected
+constraints, not a replacement for reading the applicable instructions.
+
+Project guidance and recall are emitted in one hook output. Guidance can arrive
+without a recall cue and survives a recall timeout. Arithmetic and identical-label
+comparison controls receive neither. The trial log separately records
+`guidance_reason`, source paths/ranges, and character count; it does not copy
+the instruction text into the log. Existing `reason`/`fired` fields still describe
+the recall branch. Neither branch runs when the gate is off.
 
 The floor is applied inside the search (`--min-score`), so the served rows and
 the session's delta-serving list hold exactly what the agent was shown, and a

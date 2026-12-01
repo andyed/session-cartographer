@@ -364,6 +364,14 @@ const RECALL_CUES = [
     re: /(?<!\bwhy( \w+){0,2} )\b(didn'?t|did not|haven'?t|have not|hadn'?t) we\b/u },
   { name: 'do-we-have', strong: false,
     re: /\b(do|don'?t|dont|do not) we (already |still )?(have|ahve) (a|an|any|one|the|some|this|that|something|anything)\b/u },
+  // Assertions of an existing artifact are also requests to use our context.
+  // Keep the assertion as the cue span so the artifact stays in the query.
+  { name: 'existing-artifact', strong: false,
+    re: /\bwe(?: have(?: got)?|'ve got)\b(?= (?:an? |the |our )(?:[\w-]+ ){0,5}(?:wordmark|logo|animation|asset|prototype|demo|design|implementation|version)\b)/u },
+  { name: 'prior-work', strong: false,
+    re: /\bwe (?:did|had done) (?:some |the |a bit of )?work (?:on|to)\b/u },
+  { name: 'did-it-land', strong: false,
+    re: /\bdid (?:that|it|the fix|the change) (?:ever |actually |already )?land\b/u },
   { name: 'we-tried', strong: false,
     re: /\bwe (tried|attempted) (to|this|that|it)\b|\bwe had (this|it|that) (working|before|fixed|done|solved)\b|\bwe had (this|it)[.!?]*$/u },
   { name: 'where-we-tried', strong: false,
@@ -388,6 +396,23 @@ const RECALL_NOISE = /^(the app was quit while you were working|the following is
 // otherwise fire on every paste.
 export const RECALL_CUE_MAX_CHARS = 1200;
 
+/** Remove only the host's complete, leading ambient browser envelope.
+ * Its URLs and examples are not the user's question. Other runtime envelopes,
+ * incomplete blocks, and quoted/pasted material retain their existing guards.
+ */
+export function userPromptText(message) {
+  let text = String(message ?? '').trim();
+  let stripped = false;
+  while (/^<in-app-browser-context(?:\s[^>]*|)>/u.test(text)) {
+    const end = text.indexOf('</in-app-browser-context>');
+    if (end < 0) return text;
+    text = text.slice(end + '</in-app-browser-context>'.length).trim();
+    stripped = true;
+  }
+  if (stripped) text = text.replace(/^## My request:\s*/u, '');
+  return text;
+}
+
 /**
  * Name the recall cue in a prompt, or return null.
  *
@@ -397,7 +422,7 @@ export const RECALL_CUE_MAX_CHARS = 1200;
  * neither is a prompt that already invokes /remember itself.
  */
 export function recallCue(message) {
-  const literal = normalizeLiteralPrompt(String(message ?? '')).replace(/[\u2018\u2019]/gu, "'");
+  const literal = normalizeLiteralPrompt(userPromptText(message)).replace(/[\u2018\u2019]/gu, "'");
   if (!literal || literal.startsWith('<') || isNonPromptNoise(literal) || RECALL_NOISE.test(literal)) return null;
   if (literal.length > RECALL_CUE_MAX_CHARS) return null;
   if (/(^|\s)[./]remember\b/u.test(literal)) return null;
@@ -427,7 +452,7 @@ const TOPICLESS = new Set(`
   previously really same see seen session she should so some still such sure than that the their
   them then there these they thing things think this those thought though time to too tried try
   up us use used very was wasn we were what when where which while who why will with would yet
-  you your yeah yes hey hmm um
+  you your yeah yes hey hmm um land landed work
 `.trim().split(/\s+/u));
 
 /**
@@ -436,7 +461,7 @@ const TOPICLESS = new Set(`
  * that survive the stoplist; zero means there is nothing to search for.
  */
 export function recallQuery(message, cue, max = 240) {
-  let text = String(message ?? '')
+  let text = userPromptText(message)
     .replace(/\[image\b[^\]]*\]/giu, ' ')
     .replace(/[\u2018\u2019]/gu, "'")
     .replace(/\s+/gu, ' ')

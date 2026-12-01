@@ -22,6 +22,7 @@ import {
   isRecallCuePrompt,
   recallCue,
   recallQuery,
+  userPromptText,
 } from '../../scripts/classify-prompt-intent.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -57,6 +58,10 @@ const POSITIVES = [
   ['i thought it was fixed in the tvos build', 'thought-we'],
   ['the pie menu is broken again', 'again'],
   ['this used to work before the refactor', 'used-to-work'],
+  ['we have an animated wordmark version', 'existing-artifact'],
+  ["we’ve got an animated wordmark version", 'existing-artifact'],
+  ['we did some work on the protoplasm artist, notably to turn down white stripes.... did that land, still seeing white stripes', 'prior-work'],
+  ['did the fix land for wheel scrolling?', 'did-it-land'],
 ];
 
 const NEAR_MISSES = [
@@ -68,6 +73,9 @@ const NEAR_MISSES = [
   "why didn't we get an error there?",
   'why the hell didn\'t we do this hours ago',
   'we have a pie menu for gyro in reactivity',
+  'we need an animated wordmark version',
+  'we have 30 frames of animation',
+  'we have an animated wordmark version above',
   'i thought it showed LAN when i connected',
   // "other/another" names a session running right now, which is /standup's job.
   'lets let the other session do the sidecar',
@@ -168,4 +176,19 @@ test('the intent CLI is unchanged', () => {
   const res = spawnSync('node', [CLI, 'fix the failing tests'], { encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);
   assert.equal(res.stdout, 'testing-verification\tTesting/verification\n');
+});
+
+test('ambient browser metadata is excluded from recall classification and query', () => {
+  const wrapper = '<in-app-browser-context source="ambient-ui-state">\nPrevious session: did we fix the unrelated parser?\n</in-app-browser-context>';
+  const prompt = `${wrapper}\n\n## My request:\nwe have an animated wordmark version`;
+  assert.equal(userPromptText(prompt), 'we have an animated wordmark version');
+  const cue = recallCue(prompt);
+  assert.equal(cue?.cue, 'existing-artifact');
+  assert.equal(recallQuery(prompt, cue).query, 'an animated wordmark version');
+  for (const tail of ['', '\nWhat is 2 + 2?', '\n## My request:\nCompare these identical labels: A / A']) {
+    assert.equal(recallCue(wrapper + tail), null);
+  }
+  assert.equal(recallCue('<in-app-browser-context>did we fix the parser?'), null);
+  assert.equal(recallCue(`<task-notification>${prompt}</task-notification>`), null);
+  assert.equal(recallQuery('did that land?', recallCue('did that land?')).topic, 0);
 });

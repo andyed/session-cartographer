@@ -15,13 +15,14 @@
 #   Bake out:  remove this file + its UserPromptSubmit block in both hook files
 #
 # What counts as a cue: recallCue() in scripts/classify-prompt-intent.js, a list
-# of named, rule-based patterns. Never the first prompt of a session (SessionStart
-# orients turn one), a slash command, tooling text that starts with "<", or a
+# of named, rule-based patterns. A cued first prompt is eligible. Never a slash
+# command, tooling text (after stripping a complete host browser envelope), or a
 # compaction continuation. A cue whose prompt has no topic left once the cue is
 # removed ("didn't we fix this?") abstains rather than search for "fix".
 #
-# Cost: a non-cue prompt pays a jq to read, a node to classify and a jq to log
-# (~75 ms measured). A cue runs cartographer-search.sh under a hard budget
+# Cost: local preparation, classification and logging run on enabled prompts.
+# Code requests additionally read bounded instruction files. A cue runs
+# cartographer-search.sh under a hard budget
 # (default 1500 ms); past it the search and its children are killed and the hook
 # abstains. A cue answered by warm Turbo took 630-670 ms end to end.
 #
@@ -50,13 +51,15 @@
 # and search-call rows (purpose "prompt-cue"), including the pre-floor top_score
 # an abstention never sees; join on call_id. This hook writes neither.
 #
-# Silent-fail by design: every error path exits 0 with no output. It never exits
+# Code requests also receive bounded, exact project instruction excerpts from
+# the actual cwd worktree. Both paths share this opt-in gate and one JSON output.
+# Silent-fail by design: a recall error may still deliver project guidance. It never exits
 # 2, which would block the prompt.
 #
 # Env: CARTOGRAPHER_RECALL_ON_PROMPT (gate), CARTOGRAPHER_RECALL_ON_PROMPT_BUDGET_MS
 #      (1500), CARTOGRAPHER_RECALL_ON_PROMPT_MIN_SCORE (0.010), CARTOGRAPHER_DEV_DIR
 #      (~/Documents/dev), CARTOGRAPHER_RECALL_ON_PROMPT_LOG (the trial log path),
-#      TMPDIR_BASE (/tmp; per-session first-prompt markers).
+#      TMPDIR_BASE (/tmp; scratch search output).
 
 # Gate first, before touching stdin: the dormant path costs a bash start and nothing else.
 [ "${CARTOGRAPHER_RECALL_ON_PROMPT:-0}" = "1" ] || exit 0
@@ -82,6 +85,30 @@ FIELDS=$(printf '%s' "$INPUT" | jq -r '
 [ -n "$FIELDS" ] || exit 0
 eval "set -- $FIELDS"
 PROMPT=$1 PAYLOAD_SID=$2 TRANSCRIPT=$3 CWD=$4 TURN_ID=$5 MODEL=$6 TS=$7
+
+# Normalize host metadata before checking prompt shape. Prepare local project
+# guidance independently of recall so a no-cue result cannot suppress it.
+GUIDANCE="" GUIDANCE_REASON="unavailable" GUIDANCE_SOURCES='[]' RECALL_CONTEXT=""
+PREPARE=$(cartographer_script prepare-prompt-context.js)
+if [ -n "$PREPARE" ]; then
+  PREPARED=$(printf '%s' "$INPUT" | node "$PREPARE")
+  if [ $? -eq 0 ]; then
+    FIELDS=$(printf '%s' "$PREPARED" | jq -r '[.prompt, .guidance.context, .guidance.reason, (.guidance.sources | tojson)] | @sh')
+    if [ $? -eq 0 ] && [ -n "$FIELDS" ]; then
+      eval "set -- $FIELDS"
+      PROMPT=$1 GUIDANCE=$2 GUIDANCE_REASON=$3 GUIDANCE_SOURCES=$4
+    fi
+  fi
+fi
+# Emit at most one valid hook object, including on abstention/error paths.
+emit_context() {
+  if [ -n "$GUIDANCE" ] || [ -n "$RECALL_CONTEXT" ]; then
+    jq -nc --arg guidance "$GUIDANCE" --arg recall "$RECALL_CONTEXT" '
+      {hookSpecificOutput: {hookEventName: "UserPromptSubmit",
+        additionalContext: ([$guidance, $recall] | map(select(length > 0)) | join("\n\n"))}}'
+  fi
+}
+trap emit_context EXIT
 
 DEV="${CARTOGRAPHER_DEV_DIR:-$HOME/Documents/dev}"
 TRIAL="${CARTOGRAPHER_RECALL_ON_PROMPT_LOG:-$DEV/recall-on-prompt-trial.jsonl}"
@@ -120,7 +147,9 @@ record() {
     --arg reason "$2" --argjson fired "$1" --arg latency "$LATENCY" \
     --arg count "$COUNT" --arg top "$TOP" --arg call_id "$CALL_ID" --arg ids "$IDS" \
     --arg prompt "$excerpt" --arg query "$QUERY" --arg chars "${#PROMPT}" \
-    --arg budget "$BUDGET_MS" --arg min_score "$MIN_SCORE" --arg searched "$SEARCHED" '
+    --arg budget "$BUDGET_MS" --arg min_score "$MIN_SCORE" --arg searched "$SEARCHED" \
+    --arg guidance_reason "$GUIDANCE_REASON" --argjson guidance_sources "$GUIDANCE_SOURCES" \
+    --argjson guidance_chars "${#GUIDANCE}" '
     def num: if . == "" then null else tonumber end;
     def str: if . == "" then null else . end;
     {timestamp: $ts, session_id: ($session | str), session_source: ($session_source | str),
@@ -130,23 +159,11 @@ record() {
      top_score: ($top | num), event_ids: (if $ids == "" then [] else ($ids | split(",")) end),
      call_id: (if $searched == "" then null else $call_id end),
      budget_ms: ($budget | tonumber), min_score: ($min_score | tonumber),
-     prompt_chars: ($chars | tonumber), prompt: ($prompt | str), query: ($query | str)}' 2>/dev/null)
+     prompt_chars: ($chars | tonumber), prompt: ($prompt | str), query: ($query | str),
+     guidance_reason: $guidance_reason, guidance_sources: $guidance_sources,
+     guidance_chars: $guidance_chars}' 2>/dev/null)
   if [ -n "$row" ]; then cartographer_append "$TRIAL" "$row" 2>/dev/null; fi
 }
-
-# First prompt of the session: SessionStart already oriented this turn. Checked
-# before the prompt's shape, because turn one is turn one whatever it says.
-KEY="$SID"
-[ -n "$KEY" ] || KEY="$TRANSCRIPT"
-if [ -n "$KEY" ]; then
-  MARK="$STATE_DIR/${KEY//[!A-Za-z0-9._-]/_}"
-  if [ ! -e "$MARK" ]; then
-    [ -d "$STATE_DIR" ] || mkdir -p "$STATE_DIR"
-    : > "$MARK"
-    record false first_prompt
-    exit 0
-  fi
-fi
 
 LEAD="${PROMPT#"${PROMPT%%[![:space:]]*}"}"
 case "$LEAD" in
@@ -292,5 +309,5 @@ case "$COUNT" in ''|*[!0-9]*) record false search_error; exit 0 ;; esac
 [ "$COUNT" -gt 0 ] || { record false no_confident_hit; exit 0; }
 
 record true injected
-printf '%s\n' "${RENDERED#*$'\n'}"
+RECALL_CONTEXT=$(printf '%s' "${RENDERED#*$'\n'}" | jq -r '.hookSpecificOutput.additionalContext // ""')
 exit 0

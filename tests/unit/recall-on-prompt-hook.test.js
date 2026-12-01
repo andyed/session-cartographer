@@ -115,12 +115,6 @@ function runHook(corpus, prompt, { sid = SID, cwd = 'widget-web', env = {} } = {
   return { stdout: res.stdout, trial: readJsonl(corpus.trial).at(-1) };
 }
 
-// The first prompt of a session is SessionStart's; mark it seen.
-function primed(corpus, sid = SID) {
-  fs.mkdirSync(corpus.marks, { recursive: true });
-  fs.writeFileSync(path.join(corpus.marks, sid), '');
-}
-
 function withCorpus(fn) {
   return () => {
     const corpus = makeCorpus();
@@ -140,20 +134,59 @@ test('dormant without the gate: no output, no trial row, no marker', withCorpus(
   assert.equal(fs.existsSync(corpus.marks), false);
 }));
 
-test('the first prompt of a session is skipped even when it carries a cue', withCorpus((corpus) => {
+test('a cued first prompt retrieves; an uncued first prompt stays quiet', withCorpus((corpus) => {
   const first = runHook(corpus, CUE);
-  assert.equal(first.stdout, '');
-  assert.equal(first.trial.reason, 'first_prompt');
-  assert.equal(first.trial.fired, false);
-  assert.equal(readJsonl(corpus.served).length, 0, 'no search ran');
+  assert.equal(first.trial.reason, 'injected');
+  assert.equal(first.trial.fired, true);
+  assert.ok(readJsonl(corpus.served).length > 0);
+  const plain = runHook(corpus, 'What is 2 + 2?', { sid: 'new-session' });
+  assert.equal(plain.stdout, '');
+  assert.equal(plain.trial.reason, 'no_cue');
+}));
 
-  // The same cue on the next prompt fires: the skip is about turn one, not the prompt.
-  const second = runHook(corpus, CUE);
-  assert.equal(second.trial.reason, 'injected');
+test('wrapped prompts retrieve the same evidence without searching browser metadata', withCorpus((corpus) => {
+  const wrapper = '<in-app-browser-context source="ambient-ui-state">https://example.test/unrelated-parser</in-app-browser-context>';
+  const { stdout, trial } = runHook(corpus, `${wrapper}\n\n## My request:\n${CUE}`);
+  assert.equal(trial.reason, 'injected');
+  assert.deepEqual([...trial.event_ids].sort(), ['evt-wheelfix01', 'evt-wheelmine3', 'evt-wheelnote2']);
+  assert.doesNotMatch(trial.query, /browser|example|unrelated/);
+  assert.doesNotMatch(stdout, /example.test/);
+}));
+
+test('code requests receive current scoped instructions without a recall cue or search', withCorpus((corpus) => {
+  const cwd = path.join(corpus.dir, 'widget-web');
+  assert.equal(spawnSync('git', ['init', '-q', cwd]).status, 0);
+  fs.writeFileSync(path.join(cwd, 'CLAUDE.md'), '# Coding conventions\n\nUse projectDiagnostics.info() for diagnostic snippets.\n');
+  const { stdout, trial } = runHook(corpus, 'Write a JavaScript diagnostic snippet for the wheel handler.');
+  const ctx = JSON.parse(stdout).hookSpecificOutput.additionalContext;
+  assert.match(ctx, /projectDiagnostics.info\(\)/);
+  assert.match(ctx, /CLAUDE.md/);
+  assert.match(ctx, /3: Use projectDiagnostics/);
+  assert.equal(trial.reason, 'no_cue');
+  assert.equal(trial.guidance_reason, 'project_instructions');
+  assert.equal(trial.guidance_sources.length, 1);
+  assert.equal(readJsonl(corpus.calls).length, 0);
+  for (const prompt of ['What is 2 + 2?', 'Compare these identical labels: Alpha / Alpha']) {
+    assert.equal(runHook(corpus, prompt).stdout, '');
+  }
+}));
+
+test('guidance and recall share one output and guidance survives a recall timeout', withCorpus((corpus) => {
+  const cwd = path.join(corpus.dir, 'widget-web');
+  assert.equal(spawnSync('git', ['init', '-q', cwd]).status, 0);
+  fs.writeFileSync(path.join(cwd, 'AGENTS.md'), '# Coding rules\n\nUse projectDiagnostics.info() for diagnostic snippets.\n');
+  const prompt = 'Write a JavaScript snippet to check the wheel scroll jank we fixed last week.';
+  const both = runHook(corpus, prompt);
+  const ctx = JSON.parse(both.stdout).hookSpecificOutput.additionalContext;
+  assert.match(ctx, /projectDiagnostics/);
+  assert.match(ctx, /\[carto recall/);
+  assert.ok(ctx.length <= 6602);
+  const timeout = runHook(corpus, prompt, { env: { CARTOGRAPHER_RECALL_ON_PROMPT_BUDGET_MS: '1' } });
+  assert.equal(timeout.trial.reason, 'timeout');
+  assert.match(JSON.parse(timeout.stdout).hookSpecificOutput.additionalContext, /projectDiagnostics/);
 }));
 
 test('a cue injects the confident hits, and the served rows are exactly what was injected', withCorpus((corpus) => {
-  primed(corpus);
   const { stdout, trial } = runHook(corpus, CUE);
   const output = JSON.parse(stdout);
   assert.equal(output.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
@@ -195,7 +228,6 @@ test('a cue injects the confident hits, and the served rows are exactly what was
 }));
 
 test('a prompt without a cue stays silent and runs no search', withCorpus((corpus) => {
-  primed(corpus);
   const { stdout, trial } = runHook(corpus, 'rename the wheel handler to onWheel');
   assert.equal(stdout, '');
   assert.equal(trial.reason, 'no_cue');
@@ -206,7 +238,6 @@ test('a prompt without a cue stays silent and runs no search', withCorpus((corpu
 }));
 
 test('a cue with no topic left abstains before searching', withCorpus((corpus) => {
-  primed(corpus);
   const { stdout, trial } = runHook(corpus, "didn't we fix this already?");
   assert.equal(stdout, '');
   assert.equal(trial.reason, 'no_topic');
@@ -215,7 +246,6 @@ test('a cue with no topic left abstains before searching', withCorpus((corpus) =
 }));
 
 test('a cue whose best hit is under the floor abstains, and serves nothing', withCorpus((corpus) => {
-  primed(corpus);
   const { stdout, trial } = runHook(corpus, 'did we try zzweakqq faders?');
   assert.equal(stdout, '');
   assert.equal(trial.reason, 'no_confident_hit');
@@ -228,7 +258,6 @@ test('a cue whose best hit is under the floor abstains, and serves nothing', wit
 }));
 
 test('a search that outruns the budget is killed and the hook abstains', withCorpus((corpus) => {
-  primed(corpus);
   const { stdout, trial } = runHook(corpus, CUE, { env: { CARTOGRAPHER_RECALL_ON_PROMPT_BUDGET_MS: '1' } });
   assert.equal(stdout, '');
   assert.equal(trial.reason, 'timeout');
@@ -237,7 +266,6 @@ test('a search that outruns the budget is killed and the hook abstains', withCor
 }));
 
 test('"unknown" in the session chain does not shadow the payload session', withCorpus((corpus) => {
-  primed(corpus);
   const { trial } = runHook(corpus, CUE, { env: { CARTOGRAPHER_SESSION_ID: 'unknown' } });
   assert.equal(trial.reason, 'injected');
   assert.equal(trial.session_id, SID);
@@ -247,7 +275,6 @@ test('"unknown" in the session chain does not shadow the payload session', withC
 }));
 
 test('a resolved chain session wins over the payload, matching what the search reads', withCorpus((corpus) => {
-  primed(corpus, 'sess-from-chain');
   const { trial } = runHook(corpus, CUE, { env: { CLAUDE_CODE_SESSION_ID: 'sess-from-chain' } });
   assert.equal(trial.session_id, 'sess-from-chain');
   assert.equal(trial.session_source, 'CLAUDE_CODE_SESSION_ID');
@@ -256,7 +283,6 @@ test('a resolved chain session wins over the payload, matching what the search r
 }));
 
 test('slash commands, tooling text and compaction continuations are skipped by shape', withCorpus((corpus) => {
-  primed(corpus);
   assert.equal(runHook(corpus, '/remember did we fix the wheel jank').trial.reason, 'slash_command');
   assert.equal(runHook(corpus, '<task-notification>did we fix the wheel jank</task-notification>').trial.reason, 'tooling');
   assert.equal(runHook(corpus, 'This session is being continued from a previous conversation. did we fix the wheel').trial.reason, 'compaction');
@@ -265,7 +291,6 @@ test('slash commands, tooling text and compaction continuations are skipped by s
 }));
 
 test('a session in the workspace root searches every project and names each hit\'s project', withCorpus((corpus) => {
-  primed(corpus);
   const { stdout, trial } = runHook(corpus, CUE, { cwd: 'dev' });
   assert.equal(trial.project, 'dev');
   assert.equal(trial.scope, null, '--project dev would be a substring filter over unrelated repos');
