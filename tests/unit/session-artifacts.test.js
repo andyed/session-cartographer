@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { artifactHeaders, canonicalSessionArtifacts, createSessionArtifactCache, discoverSessionArtifacts, documentHeaders, openSessionArtifact, openSessionDocument } from '../../explorer/server/session-artifacts.js';
+import { artifactHeaders, canonicalSessionArtifacts, createSessionArtifactCache, discoverSessionArtifacts, documentHeaders, imageOpenPath, openSessionArtifact, openSessionDocument } from '../../explorer/server/session-artifacts.js';
 import { OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
 import { createGuardedInspector } from '../../explorer/server/guarded-open.js';
 
@@ -18,6 +18,46 @@ const msg = (uuid, role, content) => ({ type: role, uuid, sessionId: 'artifact-s
 const call = (id, name, input) => ({ type: 'tool_use', id, name, input });
 const result = (id, content, extra = {}) => ({ type: 'tool_result', tool_use_id: id, content, ...extra });
 const read = (file, id = 'read') => msg(id, 'assistant', [call(id, 'Read', { file_path: file })]);
+
+test('Codex ImageView events recover viewed images with navigable evidence, without inventing creation', t => {
+  const f = fixture(t), image = f.image('viewed image.png'), missing = path.join(f.dir, 'missing.png');
+  const rows = [
+    { type: 'session_meta', payload: { id: 'codex-images' } },
+    { type: 'event_msg', timestamp: '2026-10-31T10:00:00Z', payload: { type: 'item_completed', item: { type: 'ImageView', id: 'view-1', path: pathToFileURL(image).href } } },
+    { type: 'event_msg', timestamp: '2026-10-31T10:01:00Z', payload: { type: 'item_completed', item: { type: 'ImageView', id: 'view-2', path: pathToFileURL(missing).href } } },
+    { type: 'event_msg', payload: { type: 'item_completed', item: { type: 'ImageView', id: 'remote', path: 'https://example.com/remote.png' } } },
+    { type: 'event_msg', payload: { type: 'item_completed', item: { type: 'Other', id: 'other', path: pathToFileURL(f.image('unreferenced.png')).href } } },
+  ];
+  const artifacts = discoverSessionArtifacts(rows).artifacts;
+  assert.equal(artifacts.length, 2);
+  const viewed = artifacts.find(a => a.path === image);
+  assert.equal(viewed.status, 'available');
+  assert.equal(viewed.source, 'referenced');
+  assert.deepEqual(viewed.evidence.map(e => [e.messageId, e.blockId, e.label]), [['view-1', 'view-1--block-0', 'Recorded image view']]);
+  assert.equal(artifacts.find(a => a.path === missing).status, 'missing');
+  const opened = openSessionArtifact(rows, viewed.id);
+  try { assert.deepEqual(fs.readFileSync(opened.fd), PNG); } finally { fs.closeSync(opened.fd); }
+});
+
+test('only the standard macOS /tmp alias is resolved before the symlink guard', t => {
+  const opts = { platform: 'darwin', readlink: () => 'private/tmp' };
+  assert.equal(imageOpenPath('/tmp/image.png', opts), '/private/tmp/image.png');
+  assert.equal(imageOpenPath('/tmp-other/image.png', opts), '/tmp-other/image.png');
+  assert.equal(imageOpenPath('/tmp/image.png', { ...opts, readlink: () => '/elsewhere' }), '/tmp/image.png');
+  assert.equal(imageOpenPath('/tmp/image.png', { ...opts, platform: 'linux' }), '/tmp/image.png');
+  if (process.platform !== 'darwin' || fs.readlinkSync('/tmp') !== 'private/tmp') return;
+  const dir = fs.mkdtempSync('/tmp/carto-alias-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const image = path.join(dir, 'image.png'); fs.writeFileSync(image, PNG);
+  const link = path.join(dir, 'link.png'); fs.symlinkSync(image, link);
+  const rows = [read(image)];
+  const artifact = discoverSessionArtifacts(rows).artifacts[0];
+  assert.equal(artifact.path, image, 'recorded path remains the identity');
+  assert.equal(artifact.status, 'available');
+  const opened = openSessionArtifact(rows, artifact.id);
+  try { assert.deepEqual(fs.readFileSync(opened.fd), PNG); } finally { fs.closeSync(opened.fd); }
+  assert.equal(discoverSessionArtifacts([read(link)]).artifacts[0].status, 'unavailable');
+});
 
 test('lists explicit image references with stable IDs and exact conversation provenance', t => {
   const f = fixture(t), image = f.image(), image2 = f.image('graphic two.png');

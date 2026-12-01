@@ -289,6 +289,11 @@ export function normalizeEvidenceEntries(entries) {
         if (legacyPrompts.has(`${e.timestamp || ''}\0${text}`)) return;
         role = 'user';
       }
+      else if (e.type === 'event_msg' && p.type === 'item_completed' && p.item?.type === 'ImageView' && typeof p.item.path === 'string') {
+        // Codex records images viewed inside functions.exec as their own events.
+        // Keep a navigable source block without treating the view as creation.
+        rawBlocks = [{ type: 'ImageView', path: p.item.path }]; role = 'tool';
+      }
       else if (e.type === 'response_item' && p.type === 'message') { rawBlocks = p.content || []; role = p.role || 'assistant'; }
       else if (e.type === 'response_item' && p.type === 'agent_message') { rawBlocks = p.content || []; role = 'assistant'; }
       else if (e.type === 'response_item' && (CALL_TYPES.has(p.type) || isResult(p))) { rawBlocks = [p]; role = 'tool'; }

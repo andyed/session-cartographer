@@ -106,9 +106,19 @@ function assertNoSymlink(file) {
   }
 }
 
+// macOS exposes /tmp as a fixed system alias for /private/tmp. Resolve only
+// that exact alias, then apply all the usual no-symlink checks to its target.
+export function imageOpenPath(file, { platform = process.platform, readlink = fs.readlinkSync } = {}) {
+  if (platform === 'darwin' && file.startsWith('/tmp/')) {
+    try { if (readlink('/tmp') === 'private/tmp') return `/private${file}`; } catch { /* not the standard alias */ }
+  }
+  return file;
+}
+
 export function openArtifactFile(file) {
   let fd;
   try {
+    file = imageOpenPath(file);
     assertNoSymlink(file);
     fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
     const stat = fs.fstatSync(fd);
@@ -333,7 +343,9 @@ export function discoverSessionArtifacts(entries, { transcriptPath = '', inspect
     if (!artifact.evidence.some(e => e.blockId === block.id && e.source === source)) artifact.evidence.push({ messageId: message.uuid, blockId: block.id, ...(block.callId ? { callId: block.callId } : {}), source, label, operation });
   };
   for (const message of normalized.messages) for (const block of message.blocks) {
-    if (block.type === 'tool_call') {
+    if (block.type === 'attachment' && block.blockType === 'ImageView') {
+      add(block.metadata?.path, message, block, 'tool-output', 'Recorded image view');
+    } else if (block.type === 'tool_call') {
       let input = block.input;
       if (typeof input === 'string') { try { input = JSON.parse(input); } catch { continue; } }
       if (!input || typeof input !== 'object' || !/(?:^|[._])(?:Read|Write|view_image|SendUserFile|read_file|write_file)$/i.test(block.name)) continue;
