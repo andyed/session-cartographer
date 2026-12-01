@@ -95,6 +95,66 @@ inputs: wrapups with `decisions[]`, `unresolved[]`, `gotchas[]` and
 - **[ ] Coverage cross-check.** List material sessions in the window that left
   no wrapup, or whose work ran past their wrapup's window (`rewrap`).
 
+## Self-serve recall dogfood (2026-10-20)
+
+- **[ ] Evaluate bounded expanded MCP recall.** Compare `detail: "compact"`
+  with `detail: "expanded"` on comparable real tasks. The expanded arm quotes
+  query-focused indexed text for the top two hits within a 6,000-character
+  response cap; ranking and explicit fetch/use accounting stay unchanged.
+  Track evidence actually applied, repeated searches, follow-up fetches,
+  response cost, and agent-initiated recall separately from user-requested
+  recall. Cohorts are `recall_presentation` on canonical search-call rows.
+  See [the experiment protocol](docs/RECALL_PRESENTATION_EXPERIMENT.md).
+- **[ ] Architecture review: preserve decisions when they settle.** Review a
+  small MCP write surface for a decision, its reason, scope, and supporting
+  event/file references. Reuse existing event, wrapup, investigation, and
+  indexing/receipt paths rather than adding a parallel memory store. Resolve
+  ownership, user memory preferences, deduplication, correction/supersession,
+  and capture-vs-verified-evidence semantics. Define how a later agent's use
+  will be measured. This item authorizes a review proposal, not implementation
+  of decision capture.
+
+## XERJ effectiveness evaluation (backlogged 2026-10-29)
+
+- **[ ] Trial XERJ for coding work, starting with Psychodeli.** Compare current
+  tools plus Cartographer and the existing codebase maps against the same setup
+  with optional local XERJ retrieval. Psychodeli is the recommended first target
+  because its audio/AE/parameter/UI/native paths cross many modules; this is a
+  fit hypothesis, not a measured benefit. Start with one source snapshot and a
+  bounded local-media or audio-to-parameter slice, including relevant tests and
+  architecture docs. Exclude generated output, packaged apps, media assets and
+  duplicate worktrees. Record commit, dirty-source fingerprint, index generation
+  and worktree identity; verify retrieved passages against current source.
+  Keep this corpus local and separate from the public Corpus Hub.
+- **[ ] Measure task outcomes before adopting.** Use held-out real tasks and
+  fresh sessions with the same model, instructions and task budget. Include
+  cross-file behavior tracing, unfamiliar APIs, exact-symbol lookups and simple
+  tasks where retrieval may add overhead. Measure correct completion, unnecessary
+  edits/rework, total input/output tokens, elapsed time, retrieval calls and
+  index build/refresh CPU, RAM and disk costs. Include autonomous tool choice;
+  pre-injecting a good passage alone does not test actual workflow effectiveness.
+  Keep historical-task evidence at its cutoff and report per-task regressions.
+  Heavy CPU evaluation belongs on BIGFU; Chrome/Metal/WebGPU checks stay local.
+- **[ ] Use Scrutinizer as the second, research-to-code trial.** Test whether
+  retrieval connects a model assumption to its implementation, source evidence
+  and validation script/data. Begin with scrutinizer2025; add selected research
+  sources explicitly. Score preservation of qualifications and known validation
+  gaps, not just finding a plausible paper or shader passage.
+- **[ ] Separately compare full-turn retrieval for Cartographer.** On a frozen
+  corpus, compare current recall with XERJ indexing the same canonical events
+  and conversation turns. Hold embeddings and presentation constant where
+  supported, then isolate any benefit from broader lexical turn coverage.
+  Test decisions, corrections, old named records, cross-session reasoning and
+  missing evidence; preserve IDs, provenance, scope, exact fetch and explicit
+  use accounting. Evaluate answer quality after retrieval quality. Backend
+  replacement remains contingent on demonstrated benefit over improving the
+  existing path; XERJ's default lexical embeddings are not a neural substitute.
+
+Sources: [XERJ](https://github.com/xerj-org/xerj),
+[reference-coding methodology](https://github.com/xerj-org/xerj/blob/main/docs/case-studies/reference-coding/CASE_STUDY.md),
+and [Carto's presentation experiment](docs/RECALL_PRESENTATION_EXPERIMENT.md).
+Status: backlog only; no installation, integration or comparative run performed.
+
 ## [x] Indexing outcomes are unobservable — reject vs fail vs skip (resolved 2026-08-30)
 
 Before this fix, `index-event.sh` had **three** `exit 0` paths and a caller that

@@ -18,7 +18,7 @@ browse it in the Explorer. A read-only adapter also brings in Hermes history.
 
 [Download a release](https://github.com/andyed/session-cartographer/releases) ·
 [Install](#install) · [Setup guide](docs/SETUP.md) · [Changelog](CHANGELOG.md) ·
-[Related projects](docs/landscape-survey.md)
+[Related projects](#related-projects)
 
 <!-- The "Try the Explorer demo" link is out of the opening until gh-pages is
      rebuilt: the live build predates the Memory Desk and serves real March
@@ -395,6 +395,21 @@ To capture the Explorer with randomized names over your own activity, use the
   beside the chat and the Explorer's `/flow` page
 - [Demo and evaluation](docs/GHPAGES_DEMO_SPEC.md) and
   [related projects](docs/landscape-survey.md)
+
+## Related projects
+
+- [sessions](https://github.com/nicknisi/sessions) — One local index over Claude
+  Code, Codex, Pi and OpenCode transcripts, with CLI search and resume, MCP
+  recall, and usage reports. The closest neighbor in passive recall. It keeps a
+  durable vault of transcripts past Claude Code's 30-day cleanup, builds a
+  continuation brief that reports what changed in a session's files since it
+  ended, and maps a commit or line back to the sessions that produced it.
+- [XERJ](https://github.com/xerj-org/xerj) — A local search engine and MCP server
+  for code and documents, with symbol-aware indexing and hybrid retrieval.
+  Relevant to retrieving implementation references alongside Cartographer's
+  session-history recall. An effectiveness evaluation is backlogged.
+
+See the [landscape survey](docs/landscape-survey.md) for more related projects.
 
 ## Credits and license
 
