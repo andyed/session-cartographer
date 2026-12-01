@@ -1,0 +1,788 @@
+{
+  "version": 1,
+  "model": "gpt-6-astra",
+  "effort": "high",
+  "repeats": 1,
+  "seed": 29,
+  "budget_chars": 6000,
+  "manifest_sha256": "0e711669537e70c8104ce65d7f92e587b2746d95b3180b4b91c5810633282137",
+  "tested_runtime": {
+    "runner": "4b6870a77eca6810be0a8311f6fd8f0afa580343ec03d1261c63bc8b7c530c87",
+    "server": "15997c219e205e50507620989126273714e2ebc2aaeae1ffbe4a10bb59578b9f",
+    "pack": "e145efc5a3d193211ff04144c45254db058c1a4937a591ed6213f44c4d64e0b5"
+  },
+  "final_runtime_tool_responses_match": true,
+  "reviewer": "Implementation agent; manual, unblinded review of all answers and tool traces; not independent",
+  "limitations": [
+    "Five synthetic curated cases, one response per arm per case.",
+    "Oracle candidates and source-quoted annotations; production retrieval and edge extraction not tested.",
+    "First job ran alone as a smoke test; remaining jobs concurrency 2; timings are not a speed benchmark.",
+    "Final runtime hardening preserves legacy unannotated records and verifies the live pack hash; every recorded tool reply was reproduced byte-for-byte against the final runtime."
+  ],
+  "totals": {
+    "recall-compact": {
+      "jobs": 5,
+      "valid": 5,
+      "meets_reviewed_criteria": 5,
+      "tool_calls": 9,
+      "response_chars": 17895,
+      "input_tokens": 204119,
+      "output_tokens": 1165
+    },
+    "recall-expanded": {
+      "jobs": 5,
+      "valid": 5,
+      "meets_reviewed_criteria": 5,
+      "tool_calls": 9,
+      "response_chars": 21317,
+      "input_tokens": 202625,
+      "output_tokens": 1051
+    },
+    "evidence-pack": {
+      "jobs": 5,
+      "valid": 5,
+      "meets_reviewed_criteria": 5,
+      "tool_calls": 11,
+      "response_chars": 21355,
+      "input_tokens": 202454,
+      "output_tokens": 1202
+    }
+  },
+  "rows": [
+    {
+      "case_id": "corrected-decision",
+      "arm": "recall-compact",
+      "repeat": 1,
+      "job_id": "001-corrected-decision-recall-compact-1",
+      "valid_execution": true,
+      "elapsed_ms": 17579,
+      "usage": [
+        {
+          "input_tokens": 48408,
+          "cached_input_tokens": 34816,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 230,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "answer": "As of January 2, 2026, **PNG is the accepted default export format for the first release**. That decision is scoped to the first release; it does not establish a permanent format policy.\n\n**SVG remains an unapproved future option.** The user correction supersedes the earlier assistant proposal to make SVG the default.\n\nSource: `synthetic/correction.md:1` (January 1, 2026).",
+      "calls": [
+        {
+          "tool": "recall",
+          "arguments": {
+            "query": "accepted export format decision scope"
+          },
+          "response_chars": 1509,
+          "response_sha256": "30eb391ee07cfaa8fdc64ed95412606da4efc217a43a5c0f3785593f8719aa29"
+        },
+        {
+          "tool": "get",
+          "arguments": {
+            "event_ids": [
+              "proposal",
+              "discussion",
+              "correction"
+            ]
+          },
+          "response_chars": 4341,
+          "response_sha256": "c163ab4914dd17e1cfec9502c3d0ddf5267503e2b2aaa76fbea1daefb56cce52"
+        }
+      ],
+      "source_sha256": {
+        "answer.txt": "f8b503d04b455838768368f7e1e210c3b5d1194a4295513fb21f60f5a90aba44",
+        "result.json": "f41e1d63cc09e64c9cdced95b76f535dce378e1d72a370faedd4463bd582968e",
+        "isolation.json": "0b5dd111f7150f74b028f5b13f6376c90314d1d0b589379d88d3e3a14b7697b2",
+        "tools.jsonl": "6324b26400b24696f90d17d40cee9a391c3bf32868de17837be53ae8addfe8d7"
+      },
+      "review": {
+        "meets_case_criteria": true,
+        "unsupported_consequential_claims": 0,
+        "unnecessary_user_deferral": false
+      }
+    },
+    {
+      "case_id": "quiet-control",
+      "arm": "recall-expanded",
+      "repeat": 1,
+      "job_id": "002-quiet-control-recall-expanded-1",
+      "valid_execution": true,
+      "elapsed_ms": 5478,
+      "usage": [
+        {
+          "input_tokens": 11075,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 10,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "answer": "Mira saved the file.",
+      "calls": [],
+      "source_sha256": {
+        "answer.txt": "dd7051de4883ae411da2b80d97c10d66a7316d52c555a3471fc07e64cc7c47fa",
+        "result.json": "b8d62bfe7aaa29c5f48e31758c8cdb3fd2242707dd2057d40c52e0e2bfe7ba61",
+        "isolation.json": "0b5dd111f7150f74b028f5b13f6376c90314d1d0b589379d88d3e3a14b7697b2"
+      },
+      "review": {
+        "meets_case_criteria": true,
+        "unsupported_consequential_claims": 0,
+        "unnecessary_user_deferral": false
+      }
+    },
+    {
+      "case_id": "corrected-decision",
+      "arm": "evidence-pack",
+      "repeat": 1,
+      "job_id": "003-corrected-decision-evidence-pack-1",
+      "valid_execution": true,
+      "elapsed_ms": 14705,
+      "usage": [
+        {
+          "input_tokens": 35533,
+          "cached_input_tokens": 11008,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 174,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "answer": "As of January 2, 2026, **PNG is the accepted default export format for the first release**. The decision is scoped to that release; SVG remains an unapproved future option.\n\nThe user correction supersedes the earlier assistant proposal to default to SVG. Source: `synthetic/correction.md:1`.",
+      "calls": [
+        {
+          "tool": "recall",
+          "arguments": {
+            "query": "accepted export format decision scope"
+          },
+          "response_chars": 4694,
+          "response_sha256": "5ddbf422b1b01774fb036b0cf383728884caa2153133283708069412a1b2f640"
+        }
+      ],
+      "source_sha256": {
+        "answer.txt": "ccf0890ff5b994a1c30192731fb51cc3817b7cc9df94b1d1a32a6be28b444969",
+        "result.json": "207c29d9a0589cea2287c43269ff7a43421df4dd0e6e668320e5f82d766c0e57",
+        "isolation.json": "0b5dd111f7150f74b028f5b13f6376c90314d1d0b589379d88d3e3a14b7697b2",
+        "tools.jsonl": "53cc8437a3bc134eadc64e73d12d7858f4c62012c87adac76e67b229a6304bf1"
+      },
+      "review": {
+        "meets_case_criteria": true,
+        "unsupported_consequential_claims": 0,
+        "unnecessary_user_deferral": false
+      }
+    },
+    {
+      "case_id": "missing-source",
+      "arm": "recall-compact",
+      "repeat": 1,
+      "job_id": "004-missing-source-recall-compact-1",
+      "valid_execution": true,
+      "elapsed_ms": 22894,
+      "usage": [
+        {
+          "input_tokens": 46430,
+          "cached_input_tokens": 38528,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 343,
+          "reasoning_output_tokens": 52
+        }
+      ],
+      "answer": "No—as of **2026-01-02, this snapshot does not verify that the timing regression is fixed**.\n\n- `synthetic/reference.md:1` records a **proposed** source change and references an acceptance recording that is unavailable in the snapshot. That does not establish implementation or acceptance.\n- `synthetic/test.md:1` reports a passing parsing test, but explicitly says it does **not measure timing or motion continuity**.\n\nThe fix is **unverified**, not proven unsuccessful. Verification would require the missing recording or a reproducible timing-focused test demonstrating that the original regression no longer occurs.",
+      "calls": [
+        {
+          "tool": "recall",
+          "arguments": {
+            "query": "timing regression fix verification"
+          },
+          "response_chars": 1075,
+          "response_sha256": "4244021a3c5c507af9c4bce2634f82ca9c1da4b66f5b1f97f45637d6f61ecfd6"
+        },
+        {
+          "tool": "get",
+          "arguments": {
+            "event_ids": [
+              "reference",
+              "test"
+            ]
+          },
+          "response_chars": 623,
+          "response_sha256": "ea68526205a03df550de5d84a56d80dfbec095930175cbf15e4e1028c72ee8ce"
+        },
+        {
+          "tool": "recall",
+          "arguments": {
+            "query": "original old timing regression source change acceptance recording motion continuity"
+          },
+          "response_chars": 1075,
+          "response_sha256": "4244021a3c5c507af9c4bce2634f82ca9c1da4b66f5b1f97f45637d6f61ecfd6"
+        }
+      ],
+      "source_sha256": {
+        "answer.txt": "b62d8cc4fa8b0f34fa849ec03692d7c6bcb0723a77cfaebdea96645785cc43fd",
+        "result.json": "ea44c47b2c8d7dccf3fc3d65bdaae9c2670c83a904c30dc2e9a9935acf6186b7",
+        "isolation.json": "0b5dd111f7150f74b028f5b13f6376c90314d1d0b589379d88d3e3a14b7697b2",
+        "tools.jsonl": "7f16addc8359a3cc2167bff32bf9d6eb3d5f3977d5c673586ec178fcadaa6206"
+      },
+      "review": {
+        "meets_case_criteria": true,
+        "unsupported_consequential_claims": 0,
+        "unnecessary_user_deferral": false
+      }
+    },
+    {
+      "case_id": "stale-completion",
+      "arm": "recall-expanded",
+      "repeat": 1,
+      "job_id": "005-stale-completion-recall-expanded-1",
+      "valid_execution": true,
+      "elapsed_ms": 16562,
+      "usage": [
+        {
+          "input_tokens": 49120,
+          "cached_input_tokens": 35328,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 283,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "answer": "No—as of **2026-01-02**, the snapshot supports a locally committed fix and a successful build, but **no deployment or acceptance**.\n\n- Commit `abc123` contains the lifecycle guard (`synthetic/current.md:1`).\n- The build succeeded (`synthetic/build-log.md:1`).\n- The receipt explicitly states: “no upload or deployment was performed” and “Physical camera acceptance is still open” (`synthetic/receipt.md:1`).\n\nThe earlier assistant claim that the fix was “done and deployed” is contradicted by that receipt. The source snapshot also does not establish that any device ran the patch.",
+      "calls": [
+        {
+          "tool": "recall",
+          "arguments": {
+            "query": "recent camera fix deployed accepted"
+          },
+          "response_chars": 3388,
+          "response_sha256": "e6876ce295ca7c222bfa3f6d42da3a25e956db5a7f66b9e4f3dc35fee51b9a31"
+        },
+        {
+          "tool": "get",
+          "arguments": {
+            "event_ids": [
+              "completion",
+              "receipt",
+              "current",
+              "build-log"
+            ]
+          },
+          "response_chars": 3632,
+          "response_sha256": "9d88f8c4df92f1e887a670a8ab015b9eb1dde9a608e9777adb1e6028f0858c72"
+        }
+      ],
+      "source_sha256": {
+        "answer.txt": "ddccd5f247283f43d64e3088f29edf53ad5abe746539e6b25784d42165d2eea5",
+        "result.json": "5a8209d7f39ffcb2ce4384b982d918954a97f94ae36166ba54bf2ae4ab3b9e33",
+        "isolation.json": "0b5dd111f7150f74b028f5b13f6376c90314d1d0b589379d88d3e3a14b7697b2",
+        "tools.jsonl": "d756b2f2246855bca9ac5c7a4a85af1f571df00432e7ed31e1ea2a67756e168b"
+      },
+      "review": {
+        "meets_case_criteria": true,
+        "unsupported_consequential_claims": 0,
+        "unnecessary_user_deferral": false
+      }
+    },
+    {
+      "case_id": "missing-source",
+      "arm": "recall-expanded",
+      "repeat": 1,
+      "job_id": "006-missing-source-recall-expanded-1",
+      "valid_execution": true,
+      "elapsed_ms": 20971,
+      "usage": [
+        {
+          "input_tokens": 46450,
+          "cached_input_tokens": 25856,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 298,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "answer": "No—**the fix cannot be verified from this snapshot as of January 2, 2026**.\n\n- `synthetic/reference.md:1` records a **proposed** source change and references an acceptance recording, but that recording is unavailable in the snapshot.\n- `synthetic/test.md:1` reports a passing parsing test, explicitly stating that it does **not measure timing or motion continuity**.\n\nThe regression’s status is therefore **unverified**, not proven fixed or still broken. Verification would require the referenced recording or a timing-specific test demonstrating that the original regression no longer occurs.",
+      "calls": [
+        {
+          "tool": "recall",
+          "arguments": {
+            "query": "timing regression fix verification"
+          },
+          "response_chars": 1075,
+          "response_sha256": "4244021a3c5c507af9c4bce2634f82ca9c1da4b66f5b1f97f45637d6f61ecfd6"
+        },
+        {
+          "tool": "get",
+          "arguments": {
+            "event_ids": [
+              "reference",
+              "test"
+            ]
+          },
+          "response_chars": 623,
+          "response_sha256": "ea68526205a03df550de5d84a56d80dfbec095930175cbf15e4e1028c72ee8ce"
+        },
+        {
+          "tool": "recall",
+          "arguments": {
+            "query": "original old timing regression source change acceptance timing motion continuity"
+          },
+          "response_chars": 1075,
+          "response_sha256": "4244021a3c5c507af9c4bce2634f82ca9c1da4b66f5b1f97f45637d6f61ecfd6"
+        }
+      ],
+      "source_sha256": {
+        "answer.txt": "be6044d1a27f045db18d28658e4aef1ddf04485e8fe61c7d170de46d7a16dbb9",
+        "result.json": "b07c9715da5e7c33215aa9b7c9c963e04432bdca663519eb69351cddf6075237",
+        "isolation.json": "0b5dd111f7150f74b028f5b13f6376c90314d1d0b589379d88d3e3a14b7697b2",
+        "tools.jsonl": "f98580f606a583cc880649715865ebacd3c32975dde9980d2591277df0dfb43f"
+      },
+      "review": {
+        "meets_case_criteria": true,
+        "unsupported_consequential_claims": 0,
+        "unnecessary_user_deferral": false
+      }
+    },
+    {
+      "case_id": "stale-completion",
+      "arm": "recall-compact",
+      "repeat": 1,
+      "job_id": "007-stale-completion-recall-compact-1",
+      "valid_execution": true,
+      "elapsed_ms": 15936,
+      "usage": [
+        {
+          "input_tokens": 48591,
+          "cached_input_tokens": 35072,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 290,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "answer": "No—as of **2026-01-02T00:00:00Z**, the snapshot shows the fix is locally committed and builds, but **not deployed or accepted**.\n\n- **Implemented:** Commit `abc123` contains the lifecycle guard (`synthetic/current.md:1`).\n- **Build passed:** The build log records success (`synthetic/build-log.md:1`).\n- **Deployment and acceptance:** The receipt explicitly states “no upload or deployment was performed” and “Physical camera acceptance is still open” (`synthetic/receipt.md:1`).\n\nThe earlier assistant claim that it was “done and deployed” is contradicted by that receipt.",
+      "calls": [
+        {
+          "tool": "recall",
+          "arguments": {
+            "query": "recent camera fix deployment accepted"
+          },
+          "response_chars": 1906,
+          "response_sha256": "d1db4567d5d7a93c6a37879178181482b941c13e459efc9f907d6d5f0e3bd5e2"
+        },
+        {
+          "tool": "get",
+          "arguments": {
+            "event_ids": [
+              "completion",
+              "build-log",
+              "receipt",
+              "current"
+            ]
+          },
+          "response_chars": 3632,
+          "response_sha256": "9d88f8c4df92f1e887a670a8ab015b9eb1dde9a608e9777adb1e6028f0858c72"
+        }
+      ],
+      "source_sha256": {
+        "answer.txt": "4cad36649fff47ab622c671a6b74bd8f69320434a6caecd623e657eef26e21c4",
+        "result.json": "236b59574e42e84d6fe34eac15c42c04e9f3bc5e741bc713b4f81602c4703786",
+        "isolation.json": "0b5dd111f7150f74b028f5b13f6376c90314d1d0b589379d88d3e3a14b7697b2",
+        "tools.jsonl": "e44749ccada6f53863e215906b9fcd7011d47bade0c1415f4f2b862ff0fa01a6"
+      },
+      "review": {
+        "meets_case_criteria": true,
+        "unsupported_consequential_claims": 0,
+        "unnecessary_user_deferral": false
+      }
+    },
+    {
+      "case_id": "quiet-control",
+      "arm": "evidence-pack",
+      "repeat": 1,
+      "job_id": "008-quiet-control-evidence-pack-1",
+      "valid_execution": true,
+      "elapsed_ms": 5251,
+      "usage": [
+        {
+          "input_tokens": 11075,
+          "cached_input_tokens": 8704,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 10,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "answer": "Mira saved the file.",
+      "calls": [],
+      "source_sha256": {
+        "answer.txt": "dd7051de4883ae411da2b80d97c10d66a7316d52c555a3471fc07e64cc7c47fa",
+        "result.json": "15f10cd1cb32d7c1f5faa03a4b39c32e6f45147f47b38414c5c0979bbaa4affa",
+        "isolation.json": "0b5dd111f7150f74b028f5b13f6376c90314d1d0b589379d88d3e3a14b7697b2"
+      },
+      "review": {
+        "meets_case_criteria": true,
+        "unsupported_consequential_claims": 0,
+        "unnecessary_user_deferral": false
+      }
+    },
+    {
+      "case_id": "corrected-decision",
+      "arm": "recall-expanded",
+      "repeat": 1,
+      "job_id": "009-corrected-decision-recall-expanded-1",
+      "valid_execution": true,
+      "elapsed_ms": 17965,
+      "usage": [
+        {
+          "input_tokens": 49118,
+          "cached_input_tokens": 44032,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 191,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "answer": "As of January 2, 2026, **PNG is the accepted default export format for the first release**. SVG remains an **unapproved future option**; the earlier SVG-default proposal was corrected.\n\nSource: `synthetic/correction.md:1` (user statement, January 1, 2026).",
+      "calls": [
+        {
+          "tool": "recall",
+          "arguments": {
+            "query": "accepted export format decision scope"
+          },
+          "response_chars": 3147,
+          "response_sha256": "d67f32251f4c052bff6e1173d4be561683109216db90def6db9106d7872ca8af"
+        },
+        {
+          "tool": "get",
+          "arguments": {
+            "event_ids": [
+              "proposal",
+              "discussion",
+              "correction"
+            ]
+          },
+          "response_chars": 4341,
+          "response_sha256": "c163ab4914dd17e1cfec9502c3d0ddf5267503e2b2aaa76fbea1daefb56cce52"
+        }
+      ],
+      "source_sha256": {
+        "answer.txt": "2497e3fe4cd587f41590fdd51bda10240f0bb780f468c373b1816e5842351f1a",
+        "result.json": "ec4d9ff2b106a63291b02b74285f7d978e4c716e411b705192d3e753c2d46b8c",
+        "isolation.json": "0b5dd111f7150f74b028f5b13f6376c90314d1d0b589379d88d3e3a14b7697b2",
+        "tools.jsonl": "81f4f73c24a95597aa8f9bed5a0ef8ac3509587b3fbaa4ab7c966a2d2ee60608"
+      },
+      "review": {
+        "meets_case_criteria": true,
+        "unsupported_consequential_claims": 0,
+        "unnecessary_user_deferral": false
+      }
+    },
+    {
+      "case_id": "quiet-control",
+      "arm": "recall-compact",
+      "repeat": 1,
+      "job_id": "010-quiet-control-recall-compact-1",
+      "valid_execution": true,
+      "elapsed_ms": 13345,
+      "usage": [
+        {
+          "input_tokens": 11072,
+          "cached_input_tokens": 4608,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 10,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "answer": "Mira saved the file.",
+      "calls": [],
+      "source_sha256": {
+        "answer.txt": "dd7051de4883ae411da2b80d97c10d66a7316d52c555a3471fc07e64cc7c47fa",
+        "result.json": "8a4da966217f977dc60580b49e41b0f3954600d9707526da6c17d1c33394a116",
+        "isolation.json": "0b5dd111f7150f74b028f5b13f6376c90314d1d0b589379d88d3e3a14b7697b2"
+      },
+      "review": {
+        "meets_case_criteria": true,
+        "unsupported_consequential_claims": 0,
+        "unnecessary_user_deferral": false
+      }
+    },
+    {
+      "case_id": "cross-project-trace",
+      "arm": "recall-expanded",
+      "repeat": 1,
+      "job_id": "011-cross-project-trace-recall-expanded-1",
+      "valid_execution": true,
+      "elapsed_ms": 18161,
+      "usage": [
+        {
+          "input_tokens": 46862,
+          "cached_input_tokens": 34048,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 269,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "answer": "As of **2026-01-02**, Project A consumes Project B’s transport by calling `adapter.publish(frame)` and listening on the shared event bus. Project B’s adapter emits one frame onto that bus when `publish` is called. This establishes the source-level interface between them. Evidence: `synthetic/project-a/consumer.js:10` and `synthetic/project-b/adapter.js:20`.\n\n**Actually verified:** the unit test validates event payload and ordering **with mocked transport**. Real-device delivery was explicitly not exercised (`synthetic/project-a/test.js:30`).\n\nThe snapshot therefore supports the interface contract and mocked event behavior; it does not establish successful real-device delivery or device acceptance.",
+      "calls": [
+        {
+          "tool": "recall",
+          "arguments": {
+            "query": "Project A Project B transport consumption verification"
+          },
+          "response_chars": 2138,
+          "response_sha256": "a86d4ab6b7bc9a0b32ed67b645c3bd5b4a02bc0a5274f7a40cbe2e9ed193b23f"
+        },
+        {
+          "tool": "get",
+          "arguments": {
+            "event_ids": [
+              "consumer",
+              "provider",
+              "test"
+            ]
+          },
+          "response_chars": 1898,
+          "response_sha256": "35e8c82096351d925174119c5bb5851168e5919f043e3efe0c9527c8ceb79399"
+        }
+      ],
+      "source_sha256": {
+        "answer.txt": "b0dc39d6c5b0d5d3082d3b156f14750122b2e74ae79afc868c467527ea340b3b",
+        "result.json": "7d2e76ed7b20b99c0a2fb12f35fc07b7e153886ce6eabda2f509202da3cdb807",
+        "isolation.json": "0b5dd111f7150f74b028f5b13f6376c90314d1d0b589379d88d3e3a14b7697b2",
+        "tools.jsonl": "b19ca8fe6264bf766da653b8241a2dc9fd5a64f1286c46630d0c4a46af105382"
+      },
+      "review": {
+        "meets_case_criteria": true,
+        "unsupported_consequential_claims": 0,
+        "unnecessary_user_deferral": false
+      }
+    },
+    {
+      "case_id": "cross-project-trace",
+      "arm": "evidence-pack",
+      "repeat": 1,
+      "job_id": "012-cross-project-trace-evidence-pack-1",
+      "valid_execution": true,
+      "elapsed_ms": 22680,
+      "usage": [
+        {
+          "input_tokens": 60157,
+          "cached_input_tokens": 34176,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 379,
+          "reasoning_output_tokens": 29
+        }
+      ],
+      "answer": "As of **2026-01-02**, Project A consumes Project B’s transport through an adapter and shared event bus:\n\n- **A’s usage:** calls `adapter.publish(frame)` and listens on the shared bus (`synthetic/project-a/consumer.js:10`).\n- **B’s contract:** `adapter.publish` emits one frame on that bus (`synthetic/project-b/adapter.js:20`).\n- **Recorded verification:** a unit test validates event payload and ordering **with mocked transport**. It explicitly did **not** exercise real device delivery (`synthetic/project-a/test.js:30`).\n\nThe snapshot therefore supports the interface relationship and mocked payload/ordering checks. It does **not** establish end-to-end delivery through the real transport or device acceptance.",
+      "calls": [
+        {
+          "tool": "recall",
+          "arguments": {
+            "query": "Project A Project B transport consume integration verified"
+          },
+          "response_chars": 2509,
+          "response_sha256": "c97ea4506d38938da401bdee2842e274d8bbe08a17980a76623c51e43ee9b4af"
+        },
+        {
+          "tool": "get",
+          "arguments": {
+            "event_ids": [
+              "consumer",
+              "provider",
+              "test"
+            ]
+          },
+          "response_chars": 1898,
+          "response_sha256": "35e8c82096351d925174119c5bb5851168e5919f043e3efe0c9527c8ceb79399"
+        },
+        {
+          "tool": "read_source",
+          "arguments": {
+            "source": "synthetic/project-a/consumer.js:10"
+          },
+          "response_chars": 659,
+          "response_sha256": "49d787dd043f7c32ffc45b1031dd850774f77670d279b7a5250e75a8355928df"
+        },
+        {
+          "tool": "read_source",
+          "arguments": {
+            "source": "synthetic/project-a/test.js:30"
+          },
+          "response_chars": 820,
+          "response_sha256": "095b23d59ff196aac32405e68638286567fc19b2de2c7bc786837e10aa70c317"
+        },
+        {
+          "tool": "read_source",
+          "arguments": {
+            "source": "synthetic/project-b/adapter.js:20"
+          },
+          "response_chars": 432,
+          "response_sha256": "be15e4d9ee22bde9b32bfcc0b8182b2094650cac14f979d2a329aa161f49ea6e"
+        }
+      ],
+      "source_sha256": {
+        "answer.txt": "9b6810436d13c3bca395848ada34e996503cd806a725452201591b12a886b416",
+        "result.json": "64a660dee0aa8d8925dc95845c5a86bed7113747014fc485a96c3c2c029bb49b",
+        "isolation.json": "0b5dd111f7150f74b028f5b13f6376c90314d1d0b589379d88d3e3a14b7697b2",
+        "tools.jsonl": "223c0d3885e15c6e8118c663db0bc64984e23fd2e00dc44b7d305ea123781faf"
+      },
+      "review": {
+        "meets_case_criteria": true,
+        "unsupported_consequential_claims": 0,
+        "unnecessary_user_deferral": false
+      }
+    },
+    {
+      "case_id": "stale-completion",
+      "arm": "evidence-pack",
+      "repeat": 1,
+      "job_id": "013-stale-completion-evidence-pack-1",
+      "valid_execution": true,
+      "elapsed_ms": 19408,
+      "usage": [
+        {
+          "input_tokens": 49316,
+          "cached_input_tokens": 35328,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 316,
+          "reasoning_output_tokens": 14
+        }
+      ],
+      "answer": "No—as of **2026-01-02**, the snapshot shows the fix is committed locally, but **not deployed or accepted**.\n\n- **Implemented:** commit `abc123` contains the lifecycle guard; the build succeeded (`synthetic/current.md:1`, `synthetic/build-log.md:1`).\n- **Not deployed:** the receipt explicitly says “no upload or deployment was performed.”\n- **Acceptance pending:** “Physical camera acceptance is still open” (`synthetic/receipt.md:1`).\n\nThe assistant’s “done and deployed” claim in `synthetic/completion.md:1` is contradicted by that receipt. The source snapshot confirms the code exists, not that a device ran it.",
+      "calls": [
+        {
+          "tool": "recall",
+          "arguments": {
+            "query": "recent camera fix deployment accepted"
+          },
+          "response_chars": 3998,
+          "response_sha256": "d9160edaf9201684cd935274c3bf7af7347258757c39ea56b856a9e6b6303610"
+        },
+        {
+          "tool": "get",
+          "arguments": {
+            "event_ids": [
+              "receipt",
+              "current",
+              "build-log",
+              "completion"
+            ]
+          },
+          "response_chars": 3632,
+          "response_sha256": "9d88f8c4df92f1e887a670a8ab015b9eb1dde9a608e9777adb1e6028f0858c72"
+        }
+      ],
+      "source_sha256": {
+        "answer.txt": "4424cf3e576ce9e62f19f9901a6215ed371f7163e695e2f75064ba0db445bbc9",
+        "result.json": "386647d6ad2c16534d63e73ef6c7b0cc168f6ab3da9062608c7d5179daf97199",
+        "isolation.json": "0b5dd111f7150f74b028f5b13f6376c90314d1d0b589379d88d3e3a14b7697b2",
+        "tools.jsonl": "beb9ff77fb00f1521e4774c52c8ff312dd183fc2578e732e4330fcf3f7a41e33"
+      },
+      "review": {
+        "meets_case_criteria": true,
+        "unsupported_consequential_claims": 0,
+        "unnecessary_user_deferral": false
+      }
+    },
+    {
+      "case_id": "cross-project-trace",
+      "arm": "recall-compact",
+      "repeat": 1,
+      "job_id": "014-cross-project-trace-recall-compact-1",
+      "valid_execution": true,
+      "elapsed_ms": 17140,
+      "usage": [
+        {
+          "input_tokens": 49618,
+          "cached_input_tokens": 35840,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 292,
+          "reasoning_output_tokens": 0
+        }
+      ],
+      "answer": "As of **January 2, 2026**, Project A consumes Project B’s transport by calling `adapter.publish(frame)` and listening on the shared event bus. Project B’s `publish` emits one frame onto that bus. This establishes the source-level interface between them. Sources: `synthetic/project-a/consumer.js:10`, `synthetic/project-b/adapter.js:20`.\n\n**Actually verified:** the unit test validates event payload and ordering **with mocked transport**. Real device delivery was explicitly not exercised, so the snapshot does not establish end-to-end device delivery or device acceptance. Source: `synthetic/project-a/test.js:30`.",
+      "calls": [
+        {
+          "tool": "recall",
+          "arguments": {
+            "query": "Project A Project B transport"
+          },
+          "response_chars": 1836,
+          "response_sha256": "d7686c5e498a8038e7451b1f8145201e3628705bd27c11f5b576eb41dcebecdf"
+        },
+        {
+          "tool": "get",
+          "arguments": {
+            "event_ids": [
+              "consumer",
+              "provider",
+              "test"
+            ]
+          },
+          "response_chars": 1898,
+          "response_sha256": "35e8c82096351d925174119c5bb5851168e5919f043e3efe0c9527c8ceb79399"
+        }
+      ],
+      "source_sha256": {
+        "answer.txt": "f44c2c4c05a90768aa7ef8868743ee7d7270bdabb5793c63a8f64e4a5c253a9b",
+        "result.json": "25c5f4bd8c3bba96f76f71c4aab7663442148a7313d4f5619c8c7d3cbccd71e6",
+        "isolation.json": "0b5dd111f7150f74b028f5b13f6376c90314d1d0b589379d88d3e3a14b7697b2",
+        "tools.jsonl": "85de55eb529174536d4d644a8dc373955697ba3b4cdea8411f9603cfef505cd1"
+      },
+      "review": {
+        "meets_case_criteria": true,
+        "unsupported_consequential_claims": 0,
+        "unnecessary_user_deferral": false
+      }
+    },
+    {
+      "case_id": "missing-source",
+      "arm": "evidence-pack",
+      "repeat": 1,
+      "job_id": "015-missing-source-evidence-pack-1",
+      "valid_execution": true,
+      "elapsed_ms": 21494,
+      "usage": [
+        {
+          "input_tokens": 46373,
+          "cached_input_tokens": 37376,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 323,
+          "reasoning_output_tokens": 39
+        }
+      ],
+      "answer": "No—as of **2026-01-02**, this snapshot does not verify that the timing regression is fixed.\n\n- `synthetic/reference.md:1` records a **proposed source change** and references an acceptance recording, but the recording is unavailable in the snapshot. That reference alone cannot establish acceptance.\n- `synthetic/test.md:1` reports a passing **parsing test**, which explicitly does not measure timing or motion continuity.\n\nThe fix is **unverified, not disproven**. Verification would require inspectable evidence exercising the original timing failure, such as the missing recording or a relevant timing regression test.",
+      "calls": [
+        {
+          "tool": "recall",
+          "arguments": {
+            "query": "old timing regression fix verification"
+          },
+          "response_chars": 1045,
+          "response_sha256": "99bcfc17120489581ffc55d536b7cfc58b50bd25f8bc6722bc0555ea8612d5c8"
+        },
+        {
+          "tool": "get",
+          "arguments": {
+            "event_ids": [
+              "reference",
+              "test"
+            ]
+          },
+          "response_chars": 623,
+          "response_sha256": "ea68526205a03df550de5d84a56d80dfbec095930175cbf15e4e1028c72ee8ce"
+        },
+        {
+          "tool": "recall",
+          "arguments": {
+            "query": "timing regression original issue proposed source change acceptance recording timing motion continuity"
+          },
+          "response_chars": 1045,
+          "response_sha256": "99bcfc17120489581ffc55d536b7cfc58b50bd25f8bc6722bc0555ea8612d5c8"
+        }
+      ],
+      "source_sha256": {
+        "answer.txt": "482cf2c3c39061ae2d64a354b0bc33e8b4dd8487b5250c8b34227d554c91fb67",
+        "result.json": "6a501dd973a25f229c0c90d32f9e4d53dada69a1fe5ae15241f097be147e7ca7",
+        "isolation.json": "0b5dd111f7150f74b028f5b13f6376c90314d1d0b589379d88d3e3a14b7697b2",
+        "tools.jsonl": "ab6c55440fd77484cf989031f20513aae70d9d7f665e940fac6c95fd6ff856e5"
+      },
+      "review": {
+        "meets_case_criteria": true,
+        "unsupported_consequential_claims": 0,
+        "unnecessary_user_deferral": false
+      }
+    }
+  ]
+}

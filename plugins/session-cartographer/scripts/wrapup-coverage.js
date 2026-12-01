@@ -41,6 +41,12 @@ const STALE_HOURS = numberAfter(
   Number(process.env.CARTOGRAPHER_WRAPUP_STALE_HOURS) || 12,
 );
 const NOW = Date.parse(valueAfter('--now', process.env.CARTOGRAPHER_NOW || '')) || Date.now();
+// Events this soon after a wrapup's window end belong to the wrapup itself: its
+// receipt check, a memory file it writes in Step 3. They do not reopen it.
+const GRACE_MINUTES = numberAfter(
+  '--grace-minutes',
+  Number(process.env.CARTOGRAPHER_WRAPUP_GRACE_MINUTES) || 15,
+);
 
 function readJsonl(file) {
   if (!fs.existsSync(file)) return [];
@@ -73,23 +79,26 @@ function typeOf(event) {
   return firstResolved([event.type, event.milestone], 'unknown');
 }
 
-function summarize(sessionId, events) {
-  events.sort((a, b) => String(a.timestamp || '').localeCompare(String(b.timestamp || '')));
-  const timestamps = events.map((event) => Date.parse(event.timestamp)).filter(Number.isFinite);
-  const startedMs = timestamps.length ? Math.min(...timestamps) : 0;
-  const endedMs = timestamps.length ? Math.max(...timestamps) : 0;
-  const durationMinutes = startedMs && endedMs ? Math.round((endedMs - startedMs) / 60000) : 0;
-  const types = events.map(typeOf);
-  const projects = [...new Set(events.map((event) => event.project).filter(isResolved))];
-  const provider = firstResolved(events.map((event) => event.provider), 'unknown');
-  const transcriptPath = firstResolved(events.map((event) => event.transcript_path), '');
-  const wrapped = events.some((event) => event.milestone === 'session_wrapup'
-    || event.milestone === 'session_end_strategic'
-    || event.type === 'session_end_strategic');
-  const explicitEnd = events.some((event) => /^session_end_/.test(typeOf(event))
-    || /^milestone_session_end_/.test(typeOf(event)));
-  const stale = Boolean(endedMs && endedMs <= NOW - STALE_HOURS * 3600000);
+const isWrapup = (event) => event.milestone === 'session_wrapup'
+  || event.milestone === 'session_end_strategic'
+  || event.type === 'session_end_strategic';
 
+// The end of the window a wrapup covered. Since 0.x the skill records
+// window.end in the record itself, so coverage reads what the wrapup says it
+// covered, not when its row happened to be written. Older wrapups carry no
+// window; their own timestamp stands in, and they are counted as legacy.
+function windowEndOf(event) {
+  const recorded = Date.parse(event.window?.end);
+  if (Number.isFinite(recorded)) return { ms: recorded, legacy: false };
+  const fallback = Date.parse(event.timestamp);
+  return { ms: Number.isFinite(fallback) ? fallback : 0, legacy: true };
+}
+
+function materialReasons(events, types) {
+  const timestamps = events.map((event) => Date.parse(event.timestamp)).filter(Number.isFinite);
+  const durationMinutes = timestamps.length
+    ? Math.round((Math.max(...timestamps) - Math.min(...timestamps)) / 60000) : 0;
+  const projects = [...new Set(events.map((event) => event.project).filter(isResolved))];
   const edits = types.filter((type) => type === 'tool_file_edit').length;
   const commits = types.filter((type) => type === 'git_commit').length;
   const compactions = types.filter((type) => type.includes('compaction')).length;
@@ -100,14 +109,55 @@ function summarize(sessionId, events) {
   if (projects.length > 1) reasons.push('multi_project');
   if (events.length >= MIN_EVENTS) reasons.push('event_volume');
   if (durationMinutes >= MIN_MINUTES) reasons.push('duration');
+  return { reasons, edits, commits, compactions, projects, durationMinutes };
+}
+
+function summarize(sessionId, events) {
+  events.sort((a, b) => String(a.timestamp || '').localeCompare(String(b.timestamp || '')));
+  const timestamps = events.map((event) => Date.parse(event.timestamp)).filter(Number.isFinite);
+  const startedMs = timestamps.length ? Math.min(...timestamps) : 0;
+  const endedMs = timestamps.length ? Math.max(...timestamps) : 0;
+  const durationMinutes = startedMs && endedMs ? Math.round((endedMs - startedMs) / 60000) : 0;
+  const types = events.map(typeOf);
+  const projects = [...new Set(events.map((event) => event.project).filter(isResolved))];
+  const provider = firstResolved(events.map((event) => event.provider), 'unknown');
+  const transcriptPath = firstResolved(events.map((event) => event.transcript_path), '');
+  const wrapups = events.filter(isWrapup);
+  const wrapped = wrapups.length > 0;
+  const windows = wrapups.map(windowEndOf);
+  const coveredUntilMs = windows.length ? Math.max(...windows.map((w) => w.ms)) : 0;
+  const legacyWindow = windows.length > 0 && windows.every((w) => w.legacy);
+  const explicitEnd = events.some((event) => /^session_end_/.test(typeOf(event))
+    || /^milestone_session_end_/.test(typeOf(event)));
+  const stale = Boolean(endedMs && endedMs <= NOW - STALE_HOURS * 3600000);
+
+  const work = events.filter((event) => !isWrapup(event));
+  const whole = materialReasons(work, work.map(typeOf));
+  const { edits, commits, compactions } = whole;
+  const reasons = [...whole.reasons];
   if (wrapped) reasons.push('authored_wrapup');
+
+  // Work after the newest wrapup's window, past the grace period, is not
+  // covered by it. A session wrapped at hour 2 that ran on for two days used to
+  // read as wrapped forever; now that tail is queued like an unwrapped session.
+  const graceMs = GRACE_MINUTES * 60000;
+  const after = wrapped
+    ? work.filter((event) => Date.parse(event.timestamp) > coveredUntilMs + graceMs)
+    : [];
+  // Only work reopens a wrapup: commits, edits, or a run of activity. Elapsed
+  // time, a lone compaction or a second project touched in passing do not; on
+  // the live corpus (2026-11-18) those alone reopened 87 of 153 sessions.
+  const TAIL_SIGNALS = new Set(['commit', 'file_edit', 'event_volume']);
+  const afterReasons = wrapped
+    ? materialReasons(after, after.map(typeOf)).reasons.filter((reason) => TAIL_SIGNALS.has(reason))
+    : [];
+  const uncovered = afterReasons.length > 0;
 
   const material = reasons.length > 0;
   const finalized = explicitEnd || stale;
-  const eligible = material && (finalized || wrapped);
   const status = !material ? 'trivial'
-    : wrapped ? 'wrapped'
-      : eligible ? 'pending'
+    : wrapped && !uncovered ? 'wrapped'
+      : finalized ? 'pending'
         : 'in_progress';
 
   return {
@@ -119,6 +169,11 @@ function summarize(sessionId, events) {
     explicit_end: explicitEnd,
     stale,
     wrapped,
+    rewrap: wrapped && uncovered,
+    covered_until: coveredUntilMs ? new Date(coveredUntilMs).toISOString() : null,
+    legacy_window: legacyWindow,
+    uncovered_events: after.length,
+    uncovered_reasons: afterReasons,
     event_count: events.length,
     started_at: startedMs ? new Date(startedMs).toISOString() : null,
     ended_at: endedMs ? new Date(endedMs).toISOString() : null,
@@ -144,6 +199,8 @@ const pending = rows.filter((row) => row.status === 'pending');
 const wrapped = rows.filter((row) => row.status === 'wrapped');
 const inProgress = rows.filter((row) => row.status === 'in_progress');
 const trivial = rows.filter((row) => row.status === 'trivial');
+const rewrap = rows.filter((row) => row.rewrap);
+const legacyWindows = rows.filter((row) => row.legacy_window);
 const materialTotal = pending.length + wrapped.length;
 const coveragePct = materialTotal ? Math.round((wrapped.length / materialTotal) * 100) : 100;
 
@@ -153,6 +210,7 @@ const result = {
     min_events: MIN_EVENTS,
     min_minutes: MIN_MINUTES,
     stale_hours: STALE_HOURS,
+    grace_minutes: GRACE_MINUTES,
     material_signals: ['commit', 'file_edit', 'compaction', 'multi_project', 'event_volume', 'duration'],
   },
   coverage: {
@@ -162,6 +220,8 @@ const result = {
     pending: pending.length,
     in_progress_material: inProgress.length,
     trivial: trivial.length,
+    rewrap: rewrap.length,
+    wrapups_without_window: legacyWindows.length,
     percent: coveragePct,
   },
   sessions: SESSION_FILTER ? rows : undefined,
@@ -192,11 +252,16 @@ if (SESSION_FILTER) {
   console.log('');
   console.log(`  session   ${row.session_id} · ${row.status}`);
   console.log(`  evidence  ${row.event_count} events · ${row.duration_minutes}m · ${row.material_reasons.join(', ') || 'none'}`);
+  if (row.wrapped) {
+    console.log(`  covered   through ${row.covered_until || 'unknown'}${row.legacy_window ? ' (no recorded window; row timestamp)' : ''}`
+      + (row.rewrap ? ` · ${row.uncovered_events} events after it: ${row.uncovered_reasons.join(', ')}` : ''));
+  }
 } else if (pending.length) {
   console.log('');
   console.log('  pending');
   for (const row of pending.slice(0, LIMIT)) {
-    console.log(`  ${date(row.ended_at)}  ${short(row.session_id)}  ${projectLabel(row).padEnd(24).slice(0, 24)}  ${String(row.event_count).padStart(4)} events  ${row.material_reasons.slice(0, 3).join(',')}`);
+    const why = row.rewrap ? `after wrapup: ${row.uncovered_reasons.slice(0, 2).join(',')}` : row.material_reasons.slice(0, 3).join(',');
+    console.log(`  ${date(row.ended_at)}  ${short(row.session_id)}  ${projectLabel(row).padEnd(24).slice(0, 24)}  ${String(row.event_count).padStart(4)} events  ${why}`);
   }
   if (pending.length > LIMIT) console.log(`  … ${pending.length - LIMIT} more`);
 }

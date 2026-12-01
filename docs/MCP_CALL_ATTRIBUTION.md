@@ -1,3 +1,7 @@
+---
+summary: "Exact read-time sessionless MCP attribution from Codex rollouts."
+read_when: ["Debugging missing MCP session attribution, fetched or used result marks"]
+---
 # Attributing sessionless MCP recall calls from Codex transcripts
 
 Codex gives an MCP child no session id ([MCP.md](MCP.md)), so a recall made

@@ -93,6 +93,15 @@ export async function fetchInternals({ window = '30d', purpose = 'remember', ref
   return apiFetch(`/api/internals?${params}`, { signal });
 }
 
+// Who started each recall call (you, the agent, or a hook), per agent and day.
+// The server answers {status: 'scanning'} until it has read every transcript.
+export async function fetchInternalsOrigins({ window = '30d', signal } = {}) {
+  if (isDemoMode) {
+    throw new Error('Internals telemetry is not included in the static demo');
+  }
+  return apiFetch(`/api/internals/origins?${new URLSearchParams({ window })}`, { signal });
+}
+
 // Which working-memory comparison axes the running corpus can support. Live
 // data can populate all of them; the static fixture says which ones it carries,
 // so an axis that would read flat zero is never offered as if it had data.

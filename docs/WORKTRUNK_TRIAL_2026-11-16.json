@@ -1,0 +1,597 @@
+{
+  "version": "wt v0.82.0",
+  "fixture_root": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4",
+  "binary_sha256": "2ed548e658ddbbe2e55b93c9733ec1f9947edd1275175648b1b30948e890b6e0",
+  "archive_sha256": "6945bc82e0513d0b974c99fb1d30de24e448697fd533ed6b3f442c66a1b3620c",
+  "checks": {
+    "exact_commits_preserved": true,
+    "merge_kept_tree_until_explicit_cleanup": true,
+    "foreground_cleanup_observed": true,
+    "unmerged_clean_tree_removed_branch_retained": true,
+    "dirty_tree_refused": true,
+    "divergent_target_refused_without_rewrite": true,
+    "secondary_invocation_uses_canonical_repo_name": true,
+    "locked_tree_refused": true
+  },
+  "commands": [
+    {
+      "argv": [
+        "git",
+        "init",
+        "-b",
+        "main"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "Initialized empty Git repository in /private/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget/.git/\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "init",
+        "--bare",
+        "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/origin.git"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "Initialized empty Git repository in /private/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/origin.git/\n",
+      "stderr": "hint: Using 'master' as the name for the initial branch. This default branch name\nhint: will change to \"main\" in Git 3.0. To configure the initial branch name\nhint: to use in all of your new repositories, which will suppress this warning,\nhint: call:\nhint:\nhint: \tgit config --global init.defaultBranch <name>\nhint:\nhint: Names commonly chosen instead of 'master' are 'main', 'trunk' and\nhint: 'development'. The just-created branch can be renamed via this command:\nhint:\nhint: \tgit branch -m <name>\nhint:\nhint: Disable this message with \"git config set advice.defaultBranchName false\"\n"
+    },
+    {
+      "argv": [
+        "git",
+        "remote",
+        "add",
+        "origin",
+        "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/origin.git"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "add",
+        "base.txt"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-m",
+        "base.txt"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "[main (root-commit) b140ffd] base.txt\n 1 file changed, 1 insertion(+)\n create mode 100644 base.txt\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "rev-parse",
+        "HEAD"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "b140ffda2afaea8b4ac7adc1260badad9b4e34a0\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/private/tmp/worktrunk-practice-integration/vendor/worktrunk-aarch64-apple-darwin/wt",
+        "--config",
+        "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/wt.toml",
+        "switch",
+        "--create",
+        "codex/preserve",
+        "--base",
+        "main",
+        "--no-cd",
+        "--no-hooks",
+        "--format",
+        "json"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "{\n  \"action\": \"created\",\n  \"branch\": \"codex/preserve\",\n  \"path\": \"/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-preserve\",\n  \"created_branch\": true,\n  \"base_branch\": \"main\"\n}\n",
+      "stderr": "\u2713 Created branch codex/preserve from main and worktree @ /var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-preserve\n"
+    },
+    {
+      "argv": [
+        "git",
+        "add",
+        "one.txt"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-preserve",
+      "exit": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-m",
+        "one.txt"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-preserve",
+      "exit": 0,
+      "stdout": "[codex/preserve df58ab9] one.txt\n 1 file changed, 1 insertion(+)\n create mode 100644 one.txt\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "rev-parse",
+        "HEAD"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-preserve",
+      "exit": 0,
+      "stdout": "df58ab91ade6f05c9a6d730462dccc92db3971ee\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "add",
+        "two.txt"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-preserve",
+      "exit": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-m",
+        "two.txt"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-preserve",
+      "exit": 0,
+      "stdout": "[codex/preserve e7e81a1] two.txt\n 1 file changed, 1 insertion(+)\n create mode 100644 two.txt\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "rev-parse",
+        "HEAD"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-preserve",
+      "exit": 0,
+      "stdout": "e7e81a12b3770e5138c1b2512c7aef91891611b9\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/private/tmp/worktrunk-practice-integration/vendor/worktrunk-aarch64-apple-darwin/wt",
+        "--config",
+        "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/wt.toml",
+        "merge",
+        "main",
+        "--format",
+        "json"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-preserve",
+      "exit": 0,
+      "stdout": "{\n  \"branch\": \"codex/preserve\",\n  \"target\": \"main\",\n  \"committed\": false,\n  \"squashed\": false,\n  \"rebased\": false,\n  \"merged\": true,\n  \"removed\": false\n}\n",
+      "stderr": "\u25ce Merging 2 commits to main @ e7e81a1 (no commit/squash/rebase needed)\n  * e7e81a1 two.txt\n  * df58ab9 one.txt\n   one.txt | 1 +\n   two.txt | 1 +\n   2 files changed, 2 insertions(+)\n\u2713 Merged to main (2 commits, 2 files, +2)\n\u25cb Worktree preserved (--no-remove)\n"
+    },
+    {
+      "argv": [
+        "git",
+        "rev-parse",
+        "main"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "e7e81a12b3770e5138c1b2512c7aef91891611b9\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "rev-parse",
+        "e7e81a12b3770e5138c1b2512c7aef91891611b9^"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "df58ab91ade6f05c9a6d730462dccc92db3971ee\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/private/tmp/worktrunk-practice-integration/vendor/worktrunk-aarch64-apple-darwin/wt",
+        "--config",
+        "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/wt.toml",
+        "remove",
+        "codex/preserve",
+        "--foreground",
+        "--no-hooks",
+        "--format",
+        "json"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "[\n  {\n    \"kind\": \"worktree\",\n    \"branch\": \"codex/preserve\",\n    \"path\": \"/private/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-preserve\",\n    \"branch_outcome\": \"not_attempted\",\n    \"branch_checked_out_at\": null\n  }\n]\n",
+      "stderr": "\u25ce Removing codex/preserve worktree...\n\u2713 Removed codex/preserve worktree (4 files \u00b7 149 B)\n\u21b3 Branch integrated (same commit as main, _); retained with --no-delete-branch\n"
+    },
+    {
+      "argv": [
+        "git",
+        "rev-parse",
+        "codex/preserve"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "e7e81a12b3770e5138c1b2512c7aef91891611b9\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/private/tmp/worktrunk-practice-integration/vendor/worktrunk-aarch64-apple-darwin/wt",
+        "--config",
+        "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/wt.toml",
+        "switch",
+        "--create",
+        "codex/unmerged",
+        "--base",
+        "main",
+        "--no-cd",
+        "--no-hooks",
+        "--format",
+        "json"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "{\n  \"action\": \"created\",\n  \"branch\": \"codex/unmerged\",\n  \"path\": \"/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-unmerged\",\n  \"created_branch\": true,\n  \"base_branch\": \"main\"\n}\n",
+      "stderr": "\u2713 Created branch codex/unmerged from main and worktree @ /var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-unmerged\n"
+    },
+    {
+      "argv": [
+        "git",
+        "add",
+        "unmerged.txt"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-unmerged",
+      "exit": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-m",
+        "unmerged.txt"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-unmerged",
+      "exit": 0,
+      "stdout": "[codex/unmerged f73e664] unmerged.txt\n 1 file changed, 1 insertion(+)\n create mode 100644 unmerged.txt\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "rev-parse",
+        "HEAD"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-unmerged",
+      "exit": 0,
+      "stdout": "f73e66447bf99c5c3199f428ab3cb097672a797f\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/private/tmp/worktrunk-practice-integration/vendor/worktrunk-aarch64-apple-darwin/wt",
+        "--config",
+        "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/wt.toml",
+        "remove",
+        "codex/unmerged",
+        "--foreground",
+        "--no-hooks",
+        "--format",
+        "json"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "[\n  {\n    \"kind\": \"worktree\",\n    \"branch\": \"codex/unmerged\",\n    \"path\": \"/private/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-unmerged\",\n    \"branch_outcome\": \"not_attempted\",\n    \"branch_checked_out_at\": null\n  }\n]\n",
+      "stderr": "\u25ce Removing codex/unmerged worktree...\n\u2713 Removed codex/unmerged worktree (5 files \u00b7 154 B)\n"
+    },
+    {
+      "argv": [
+        "git",
+        "rev-parse",
+        "codex/unmerged"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "f73e66447bf99c5c3199f428ab3cb097672a797f\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/private/tmp/worktrunk-practice-integration/vendor/worktrunk-aarch64-apple-darwin/wt",
+        "--config",
+        "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/wt.toml",
+        "switch",
+        "--create",
+        "codex/dirty",
+        "--base",
+        "main",
+        "--no-cd",
+        "--no-hooks",
+        "--format",
+        "json"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "{\n  \"action\": \"created\",\n  \"branch\": \"codex/dirty\",\n  \"path\": \"/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-dirty\",\n  \"created_branch\": true,\n  \"base_branch\": \"main\"\n}\n",
+      "stderr": "\u2713 Created branch codex/dirty from main and worktree @ /var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-dirty\n"
+    },
+    {
+      "argv": [
+        "/private/tmp/worktrunk-practice-integration/vendor/worktrunk-aarch64-apple-darwin/wt",
+        "--config",
+        "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/wt.toml",
+        "remove",
+        "codex/dirty",
+        "--foreground",
+        "--no-hooks",
+        "--format",
+        "json"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 1,
+      "stdout": "",
+      "stderr": "\u2717 Cannot remove worktree: codex/dirty has uncommitted changes\n  ?? dirty.txt\n\u21b3 Commit or run git stash -u in the dirty worktree first, or to lose uncommitted changes, run wt remove --force codex/dirty\n"
+    },
+    {
+      "argv": [
+        "/private/tmp/worktrunk-practice-integration/vendor/worktrunk-aarch64-apple-darwin/wt",
+        "--config",
+        "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/wt.toml",
+        "switch",
+        "--create",
+        "codex/diverged",
+        "--base",
+        "main",
+        "--no-cd",
+        "--no-hooks",
+        "--format",
+        "json"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "{\n  \"action\": \"created\",\n  \"branch\": \"codex/diverged\",\n  \"path\": \"/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-diverged\",\n  \"created_branch\": true,\n  \"base_branch\": \"main\"\n}\n",
+      "stderr": "\u2713 Created branch codex/diverged from main and worktree @ /var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-diverged\n"
+    },
+    {
+      "argv": [
+        "git",
+        "add",
+        "branch.txt"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-diverged",
+      "exit": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-m",
+        "branch.txt"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-diverged",
+      "exit": 0,
+      "stdout": "[codex/diverged c924f65] branch.txt\n 1 file changed, 1 insertion(+)\n create mode 100644 branch.txt\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "rev-parse",
+        "HEAD"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-diverged",
+      "exit": 0,
+      "stdout": "c924f655769c5ece6f0a4d4931291a8b6957d14d\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "add",
+        "main.txt"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-m",
+        "main.txt"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "[main 6339844] main.txt\n 1 file changed, 1 insertion(+)\n create mode 100644 main.txt\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "rev-parse",
+        "HEAD"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "63398444b2181ff03bf836eac39efddfa5997502\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/private/tmp/worktrunk-practice-integration/vendor/worktrunk-aarch64-apple-darwin/wt",
+        "--config",
+        "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/wt.toml",
+        "merge",
+        "main",
+        "--format",
+        "json"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-diverged",
+      "exit": 1,
+      "stdout": "{\n  \"branch\": \"codex/diverged\",\n  \"target\": \"main\",\n  \"committed\": false,\n  \"squashed\": false,\n  \"rebased\": false,\n  \"merged\": false,\n  \"removed\": null\n}\n",
+      "stderr": "\u2717 Branch not rebased onto main\n\u21b3 To rebase first, run wt step rebase main; or remove --no-rebase\n"
+    },
+    {
+      "argv": [
+        "git",
+        "rev-parse",
+        "main"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "63398444b2181ff03bf836eac39efddfa5997502\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "git",
+        "rev-parse",
+        "HEAD"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-diverged",
+      "exit": 0,
+      "stdout": "c924f655769c5ece6f0a4d4931291a8b6957d14d\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/private/tmp/worktrunk-practice-integration/vendor/worktrunk-aarch64-apple-darwin/wt",
+        "--config",
+        "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/wt.toml",
+        "switch",
+        "--create",
+        "codex/from-secondary",
+        "--base",
+        "main",
+        "--no-cd",
+        "--no-hooks",
+        "--format",
+        "json"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-diverged",
+      "exit": 0,
+      "stdout": "{\n  \"action\": \"created\",\n  \"branch\": \"codex/from-secondary\",\n  \"path\": \"/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-from-secondary\",\n  \"created_branch\": true,\n  \"base_branch\": \"main\"\n}\n",
+      "stderr": "\u2713 Created branch codex/from-secondary from main and worktree @ /var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-from-secondary\n"
+    },
+    {
+      "argv": [
+        "/private/tmp/worktrunk-practice-integration/vendor/worktrunk-aarch64-apple-darwin/wt",
+        "--config",
+        "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/wt.toml",
+        "switch",
+        "--create",
+        "codex/runtime",
+        "--base",
+        "main",
+        "--no-cd",
+        "--no-hooks",
+        "--format",
+        "json"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "{\n  \"action\": \"created\",\n  \"branch\": \"codex/runtime\",\n  \"path\": \"/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-runtime\",\n  \"created_branch\": true,\n  \"base_branch\": \"main\"\n}\n",
+      "stderr": "\u2713 Created branch codex/runtime from main and worktree @ /var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-runtime\n"
+    },
+    {
+      "argv": [
+        "git",
+        "worktree",
+        "lock",
+        "--reason",
+        "fixture live runtime",
+        "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-runtime"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/private/tmp/worktrunk-practice-integration/vendor/worktrunk-aarch64-apple-darwin/wt",
+        "--config",
+        "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/wt.toml",
+        "remove",
+        "codex/runtime",
+        "--foreground",
+        "--no-hooks",
+        "--format",
+        "json"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 1,
+      "stdout": "",
+      "stderr": "\u2717 Cannot remove codex/runtime, worktree is locked (fixture live runtime)\n\u21b3 To unlock, run git worktree unlock /private/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/worktrees/widget-codex-runtime\n"
+    },
+    {
+      "argv": [
+        "/private/tmp/worktrunk-practice-integration/vendor/worktrunk-aarch64-apple-darwin/wt",
+        "--config",
+        "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/wt.toml",
+        "--version"
+      ],
+      "cwd": "/var/folders/4t/krtzm0ys1zx8kf91bh7prqg40000gn/T/worktrunk-fixture-ks1uo6m4/widget",
+      "exit": 0,
+      "stdout": "wt v0.82.0\n",
+      "stderr": ""
+    }
+  ],
+  "source_commit": "66f0bf981ec2fad1feef8a1d816f20710d2bdb0d",
+  "release_url": "https://github.com/max-sixty/worktrunk/releases/tag/v0.82.0",
+  "archive_url": "https://github.com/max-sixty/worktrunk/releases/download/v0.82.0/worktrunk-aarch64-apple-darwin.tar.xz",
+  "fixture_removed": true
+}

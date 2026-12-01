@@ -208,6 +208,27 @@ test('a legacy wrapup yields the threads of its "Unfinished:" clause and nothing
   } finally { fs.rmSync(f.base, { recursive: true, force: true }); }
 });
 
+test('a debrief-shaped wrapup lists Next, then gotchas, then open questions', () => {
+  const f = fixture();
+  try {
+    fs.appendFileSync(path.join(f.dev, 'session-milestones.jsonl'), jsonl([
+      { event_id: 'evt-plain-debrief', timestamp: new Date(Date.now() - 60e3).toISOString(),
+        milestone: 'session_wrapup', project: 'plain', session_id: 'w9', description: 'Debrief.',
+        unresolved: ['Rerun the parity suite'], gotchas: ['The fixture clock is UTC'],
+        open_questions: ['Keep the legacy cursor?'] },
+    ]));
+    const { note } = run(f, f.plain);
+    assert.match(note, /evt-plain-debrief/);
+    const lines = note.split('\n').filter((line) => line.startsWith('- '));
+    assert.deepEqual(lines, [
+      '- Rerun the parity suite',
+      '- Gotcha: The fixture clock is UTC',
+      '- Question: Keep the legacy cursor?',
+    ]);
+    assert.equal(trialRows(f)[0].open_threads, 3);
+  } finally { fs.rmSync(f.base, { recursive: true, force: true }); }
+});
+
 test('a wrapup with no marker shows no threads rather than a guess', () => {
   const f = fixture();
   try {

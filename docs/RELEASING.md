@@ -1,3 +1,7 @@
+---
+summary: "Source mirroring, release checks, tagging and publication workflow."
+read_when: ["Preparing a release, packaging marketplace archives or publishing tags"]
+---
 # Releasing Session Cartographer
 
 Use the repository's unified marketplace archive and tag-triggered

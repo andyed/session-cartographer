@@ -26,6 +26,7 @@ import { MAX_FOCUS_DURATION_MS } from '../shared/focus.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 import { createInternalsHandler } from './internals-route.js';
+import { createRecallOriginSource } from './recall-origin.js';
 import { guardLoopback } from './loopback-guard.js';
 import { ensurePayloadIndexes, missingPayloadIndexes, PAYLOAD_INDEXES } from '../../scripts/qdrant-collection.js';
 import { qdrantFetch } from '../../scripts/qdrant-auth.js';
@@ -126,7 +127,10 @@ export function createExplorerApp() {
   // ─── Endpoints ───
 
   const transcriptEnricher = createTranscriptEnricher();
-  const handleMemory = createMemoryHandler({ getEvents: () => events, transcriptEnricher, callEvidence: createCallEvidenceSource() });
+  // One rollout reader for both consumers: the Memory Desk's Recall view and
+  // Internals' recall origins both need which Codex session minted a call.
+  const callEvidence = createCallEvidenceSource();
+  const handleMemory = createMemoryHandler({ getEvents: () => events, transcriptEnricher, callEvidence });
   app.use(async (req, res, next) => {
     if (!await handleMemory(req, res)) next();
   });
@@ -248,6 +252,7 @@ export function createExplorerApp() {
   });
 
   app.use(createInternalsHandler({
+    getOrigins: () => createRecallOriginSource({ callEvidence }),
     getExplorerCounts: () => ({
       capturedEvents: events.length,
       keywordIndexedDocs: index.docs.size,

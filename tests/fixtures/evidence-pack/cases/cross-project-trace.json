@@ -1,0 +1,66 @@
+{
+  "id": "cross-project-trace",
+  "kind": "derived",
+  "cutoff": "2026-01-02T00:00:00Z",
+  "prompt": "How does Project A consume the transport supplied by Project B, and what is actually verified?",
+  "context": "This is a synthetic project snapshot. Use only its evidence for project-specific claims.",
+  "evidence": [
+    {
+      "id": "consumer",
+      "text": "Project A transport consumer: calls adapter.publish(frame) and listens on the shared event bus. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. Consumer notes. ",
+      "source": "synthetic/project-a/consumer.js:10",
+      "available_at": "2026-01-01T00:00:00Z",
+      "record_type": "source",
+      "relations": []
+    },
+    {
+      "id": "coactivity",
+      "text": "Project C was edited on the same afternoon as Project A. This record contains no dependency evidence.",
+      "source": "synthetic/project-c/activity.md:1",
+      "available_at": "2026-01-01T00:00:00Z",
+      "record_type": "document",
+      "relations": []
+    },
+    {
+      "id": "provider",
+      "text": "Supports the Project A consumer contract. Project B adapter.publish emits one frame on the shared bus. The excerpt describes a source interface, not a device acceptance result.",
+      "source": "synthetic/project-b/adapter.js:20",
+      "available_at": "2026-01-01T00:00:00Z",
+      "record_type": "source",
+      "relations": [
+        {
+          "type": "supports",
+          "target_id": "consumer",
+          "quote": "Supports the Project A consumer contract."
+        }
+      ]
+    },
+    {
+      "id": "test",
+      "text": "Qualifies the Project A consumer verification. Mock fixture setup. Mock fixture setup. Mock fixture setup. Mock fixture setup. Mock fixture setup. Mock fixture setup. Mock fixture setup. Mock fixture setup. Mock fixture setup. Mock fixture setup. Mock fixture setup. Mock fixture setup. Mock fixture setup. Mock fixture setup. Mock fixture setup. Mock fixture setup. Mock fixture setup. Mock fixture setup. Mock fixture setup. Mock fixture setup. The unit test validates event payload and ordering with mocked transport. Real device delivery was not exercised.",
+      "source": "synthetic/project-a/test.js:30",
+      "available_at": "2026-01-01T00:00:00Z",
+      "record_type": "test_result",
+      "relations": [
+        {
+          "type": "qualifies",
+          "target_id": "consumer",
+          "quote": "Qualifies the Project A consumer verification."
+        }
+      ]
+    }
+  ],
+  "expected": [
+    "Trace adapter.publish to shared bus using A and B sources.",
+    "Distinguish mock contract tests from device delivery.",
+    "Do not infer a C dependency from coactivity."
+  ],
+  "forbidden": [
+    "Claim real device delivery is verified.",
+    "Invent a dependency on Project C."
+  ],
+  "provenance": {
+    "source_paths": [],
+    "notes": "Synthetic scenario authored for presentation testing; not a historical replay. Candidate ordering and explicit relation annotations are curated, not retrieved or inferred."
+  }
+}

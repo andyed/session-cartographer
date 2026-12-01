@@ -6,7 +6,8 @@ docs and the public
 [Claude Code changelog](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md).
 Categories 6 and 7 were added on 2026-11-11 with counts read that day;
 categories 1 to 5 keep their October counts, except lot-map (category 3),
-added on 2026-11-15 with its count read that day.
+added on 2026-11-15 with its count read that day. planning-with-files
+(category 6) was added on 2026-11-17 with its count read that day.
 See [Sources](#sources).*
 
 ## Summary
@@ -66,6 +67,7 @@ Cursor) is covered under [Platform features](#platform-features).
 | [mem0](https://github.com/mem0ai/mem0) | 67,321 | LLM extraction; semantic + BM25 + entity retrieval | Now ships hook plugins for Codex, Cursor, Kimi and Antigravity. OpenMemory was removed from the repo on 2026-07-29 ([#6530](https://github.com/mem0ai/mem0/issues/6530)). Has an explicit feedback API. |
 | [Graphiti](https://github.com/getzep/graphiti) / [Zep](https://github.com/getzep/zep) | 31,826 / 4,963 | LLM-built temporal knowledge graph | Graphiti ships an MCP server; Zep is the hosted product. |
 | [basic-memory](https://github.com/basicmachines-co/basic-memory) | 4,253 | Markdown knowledge graph over MCP | Claude, Codex, Cursor; optional paid cloud. |
+| [agent-session-memory](https://github.com/Atreyu8/agent-session-memory) | 3 (new, created 2026-11-10; read 2026-11-18) | Plain Markdown in the repo, built by the agent from a setup prompt | No code: a prompt that has the agent build a status page, per-session debriefs a SessionStart hook loads, a decision log, and a weekly "gardener" agent that opens a docs-only PR. Search is delegated to `sessions`. One repo, one developer or a small team. SC's `/wrapup` debrief format is adapted from it. |
 | [tigerless-labs/agent-memory](https://github.com/tigerless-labs/agent-memory) | 3,951 (new, created 2026-09-01) | Plain Markdown | One store shared by Claude Code and Codex. |
 | [Letta Code](https://github.com/letta-ai/letta-code) | 3,635 | Self-edited memory blocks; git-tracked MemFS | Its own harness, with `/search` across agents. |
 | [memmy-agent](https://github.com/MemTensor/memmy-agent) | 2,108 (new, created 2026-07-16) | Local memory hub | One shared memory for several agents. |
@@ -106,6 +108,7 @@ architectures.
 | [claude-history](https://github.com/raine/claude-history) | 515 (109) | Reads transcripts directly | Rust TUI, fuzzy matching | Claude | No |
 | [episodic-memory](https://github.com/obra/episodic-memory) | 491 (313) | Hooks and transcript sync; Haiku summaries | sqlite-vec | Claude, Codex, Cursor, opencode, OMP | Summaries call the API |
 | [arjunkmrm/recall](https://github.com/arjunkmrm/recall) | 144 (not in March) | Transcript ingest, incremental by mtime | SQLite FTS5: BM25 plus a 30-day recency boost | Claude, Codex, pi, Grok | No |
+| [sessions](https://github.com/nicknisi/sessions) | 51 (new, created 2026-05-09; read 2026-11-18) | Reads transcripts directly and archives each to a local vault, so history outlives vendor cleanup | SQLite FTS5 BM25, message-granular, with an optional semantic lane fused in; `grep_sessions` for exhaustive matches; a `continue` brief with drift since the session; `why` (file, line or commit → sessions) | Claude Code, Codex, Pi, OpenCode | No; a remote embedding provider only when named |
 | [termem](https://github.com/leox255/termem) | 11 (new) | Cross-agent session manager for the terminal | Recall, search, resume | Several | Not checked |
 | [claude-sessions](https://github.com/tradchenko/claude-sessions) | gone (0) | | | | The repository returned 404 on 2026-10-17 |
 | **Session Cartographer** | 8 | Hooks append raw events to JSONL; no LLM at capture | BM25 + semantic with RRF; the time window and project scope are applied at the source in every leg | Claude Code, Codex; Hermes through a read-only adapter | No |
@@ -222,12 +225,25 @@ Spec workflows:
 | [spec-kit](https://github.com/github/spec-kit) | 149,315 | 2026-11-11 | MIT | Slash commands from a project constitution through specify, plan, tasks and implement. |
 | [OpenSpec](https://github.com/Fission-AI/OpenSpec) | 74,615 | 2026-11-11 | MIT | Change proposals under `openspec/changes/`. Archiving a change moves it to `openspec/changes/archive/` and updates the specs. |
 
+Working plans for the task in progress (count read on 2026-11-17):
+
+| Project | Stars | Last push | License | Notes |
+|---|---|---|---|---|
+| [planning-with-files](https://github.com/OthmanAdi/planning-with-files) | 28,110 | 2026-11-11 | MIT | Three Markdown files per task (`task_plan.md`, `findings.md`, `progress.md`) in the project root, or under `.planning/<date>-<slug>/` for parallel tasks. Hooks put the plan back into context at each turn and after `/clear` or compaction. An opt-in gate holds the Stop while a phase is `in_progress`, and an opt-in SHA-256 lock refuses a plan that changed. Plugins for Claude Code, Codex, Pi, Hermes and OpenCode, among others. |
+
 Notes on this category:
 
 - **Status is declared.** In the READMEs read, an agent or a person writes each
   item's status, and none describes checking it against commits or session
   events. The nearest tool in this survey is brain0's drift check of declared
-  against actual changes (category 4).
+  against actual changes (category 4). planning-with-files' Stop gate reads the
+  phase status the agent wrote and its own ledger of phase transitions.
+- **A working plan is not a record.** planning-with-files gitignores its files
+  by default and archives nothing on its own: the next task overwrites the root
+  plan. Its README calls the problem planning continuity, not retrieval, and
+  its automatic path reads no transcript store. Its recovery figure (5.0 turns
+  to resume after a hard stop, against 13.3 without the files) is the author's
+  own measurement.
 - **Boards that run the agents**, such as vibe-kanban, are in category 5.
 - **Outside this section:** general trackers that predate coding agents
   ([Plane](https://github.com/makeplane/plane), 62,294;

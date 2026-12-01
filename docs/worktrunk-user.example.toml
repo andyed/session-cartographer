@@ -1,0 +1,21 @@
+# Optional user configuration; pass with `wt --config /absolute/path/to/this/file`.
+# It is not a project .config/wt.toml and is not installed automatically.
+# Exercised with Worktrunk 0.82.0. Existing project hooks still apply.
+worktree-path = "~/Documents/dev/worktrees/{{ repo }}-{{ branch | sanitize }}"
+
+[commit]
+stage = "none"
+
+[merge]
+commit = false
+squash = false
+rebase = false
+remove = false
+ff = true
+
+[remove]
+delete-branch = false
+
+[list]
+full = false
+json-schema = 2

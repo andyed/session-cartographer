@@ -1,178 +1,166 @@
-# Session Cartographer
+# Session Cartographer — development guidance
 
-Hooks are the foundation — they produce JSONL event logs. Everything else is an independent lens on that data.
+Hooks produce the event corpus. Recall, facts, the Explorer, indexing and
+diagnostics are independent readers or producers with explicit ownership.
+`AGENTS.md` owns the guide; `CLAUDE.md` is a byte-identical regular-file mirror
+so both providers can read it on hosts without usable Git symlinks. A parity
+test prevents drift; update both files together.
+Detailed rationale and historical measurements live in `docs/agent/`.
 
-```
-Hooks (produce JSONL)
-  ├── /remember (CLI search, bash + awk)
-  ├── /carto (web UI, Node + React)
-  ├── /wrapup (strategic session-end preservation)
-  └── Qdrant indexer (semantic search)
-```
+## Orient and retrieve only what the task needs
 
-- **`/remember`** — Codex uses this to recover context from past sessions. Agent's primary history tool.
-- **`/remember --project <name>`** (no query) — Orient on a project or family before diving in. Replaced `/focus`, now a Claude Code built-in; `skills/focus` is a retirement stub.
-- **`/carto`** — Opens the Explorer web app for the human. Not an agent tool.
-- **`/wrapup`** — End-of-session synthesis. Captures decisions, discoveries, and unfinished threads as a milestone event. Agent-initiated.
-- **CLI** (`cartographer-search.sh`) — Standalone search, no install needed. Used by all skills.
+- Read workspace guidance, inspect the branch and dirty state, and preserve
+  concurrent work. Use standup before shared edits; recent events do not prove
+  process liveness. Re-read contested files in their actual worktree.
+- For prior decisions, fixes or technical context, use recall → get → inspect
+  the transcript/current source → mark_used only for evidence actually applied.
+  Missing results are a coverage gap; a past assistant claim is not verification.
+  Do not invent session IDs or use marks to repair telemetry. Skip recall for
+  self-contained tasks. `/remember --project <name>` orients without a query.
+- Run `node scripts/docs-list.mjs "<task words>"` for a bounded route list.
+  `--json` returns source paths, summaries, read triggers and byte sizes;
+  `--check` validates metadata. Coverage is curated: use `rg` for an unindexed
+  topic. Open the selected owner before editing; the route is not its contents.
+- `/carto` opens the Explorer for the human; don't scrape it as an agent tool.
+  Use `/wrapup` for strategic session preservation. `/trustmap` derives proposed
+  environment entries from recorded usage; it is not permission to run them.
 
-## Project Structure
+| Before changing… | Required reading |
+|---|---|
+| Module ownership or plugin/source layout | [Project map](docs/agent/PROJECT_MAP.md) |
+| Hooks, JSONL writers, ingestion or checkpoints | [Capture contracts](docs/agent/INGESTION.md), [log schemas](docs/LOG_SCHEMAS.md) |
+| BM25/RRF, semantic search, decay, scope or time windows | [Retrieval contracts](docs/agent/RETRIEVAL.md), [scoring](docs/SCORING.md) |
+| Session/project identity, transcripts or provider adapters | [Identity/providers](docs/agent/IDENTITY_PROVIDERS.md), [compressed rollouts](docs/COMPRESSED_ROLLOUTS.md) |
+| Recall use, attribution, facts or derived profiles | [Telemetry/facts](docs/agent/TELEMETRY_FACTS.md), [MCP attribution](docs/MCP_CALL_ATTRIBUTION.md) |
+| MCP schema, client setup or installation | [MCP](docs/MCP.md), [setup](docs/SETUP.md), [release/install](docs/RELEASE_INSTALL.md) |
+| Turbo transport, timeouts or CLI output | [Operations](docs/agent/OPERATIONS.md), [Turbo](docs/TURBO_MODE_SPEC.md) |
+| Explorer routes, files, images or rendering | [Explorer contracts](docs/agent/EXPLORER.md) |
+| Interaction or artifact presentation | [Interaction guide](docs/INTERACTION_STYLE_GUIDE.md), [UI guards](docs/UI_REVIEW_GUARDS.md) |
+| Tests or validation claims | [Testing](docs/TESTING.md), [fixture isolation](docs/agent/TESTING.md) |
+| Routing, evaluation or neighboring tools | [Routing contract](docs/CONTEXT_ROUTING.md), [practice integration](docs/CODING_PRACTICE.md) |
 
-```
-scripts/
-  cartographer-search.sh        — CLI search: BM25 (awk) + semantic + RRF fusion
-  bm25-search.awk               — BM25 scorer (two-pass TF-IDF, pure awk)
-  transcript-to-turns.awk       — Turn-group transcripts (user→next-user boundary) before BM25
-  embed-events.js               — Batch index JSONL events into Qdrant
-  semantic-search.js             — Query Qdrant by vector similarity
-  index-event.sh                — Real-time single-event indexing (called by hooks)
-  record-wrapup.sh              — Durable wrapup write + verified index receipt
-  wrapup-coverage.js            — Derived material-session coverage + pending queue
-  cartographer-standup.js       — Peer-session roster + project/file contention (/standup)
-  backfill-git-history.sh       — Import git commits into event logs
-  backfill-memories.sh          — Index Codex memory files
-  backfill-app-sessions.js      — Import desktop-app/Cowork session metadata (titles + VM-session prompts)
-  retro-index.sh                — Backfill historical transcripts into Qdrant (turn-grouped)
-  catch-up-transcripts.sh       — Checkpointed/cooldown transcript refresh used by SessionStart
-  infer-codex-project.js        — Derive Codex repo attribution from tool workdirs when cwd is generic
-  reconstruct-history.js        — Deep transcript analysis for backfill (turn-grouped)
-  classify-prompt-intent.js     — Rule-based prompt-intent classifier (17 categories, zero-dep)
-  backfill-prompt-intents.js    — Tag already-indexed turns with prompt_intent (payload-only, no re-embed)
-  prompt-intent-report.js       — Corpus-wide intent distribution + per-bucket sampling (retuning tool)
-  hit-rate-report.js            — Joins served-log.jsonl + access-ledger.jsonl: search hit rate by rank/source/project
-project-registry.json             — Project aliases for multi-repo families (used by search + orientation)
-plugins/session-cartographer/
-  skills/remember/SKILL.md      — /remember skill (Codex's context recovery tool)
-  skills/focus/SKILL.md         — retirement stub pointing to /remember orientation
-  skills/carto/SKILL.md         — /carto skill (launches Explorer web app for humans)
-  skills/wrapup/SKILL.md        — /wrapup skill (strategic session-end preservation)
-  scripts/remember-search.sh    — Legacy keyword-only search (superseded by cartographer-search.sh)
-  hooks/
-    hooks.json                  — Hook registrations, including background transcript catch-up
-    log-research.sh             — WebFetch/WebSearch → research-log.jsonl + changelog.jsonl
-    log-session-milestones.sh   — Compactions, session ends, agent stops (with git context)
-    log-tool-use.sh             — Edit/Write/Bash + git commits with classification (opt-in)
-explorer/
-  server/
-    index.js                    — Express API (:2526), SSE stream, search proxy
-    bm25.js                     — BM25 scorer (JS port for API path)
-    search.js                   — Hybrid search: BM25 + Qdrant proxy + RRF
-    jsonl.js                    — Resilient JSONL reader with fs.watch
-  src/                          — React 19 + Vite + Tailwind UI (:2527)
-docs/
-  RANK_FUSION.md                — BM25 + RRF scoring architecture
-  SCORING.md                    — Score interpretation guide
-  SETUP.md                      — Install, Qdrant, cold start backfill, disk usage
-  MIGRATION_TURNS.md            — Existing-user guide for turn-based transcript migration
-  CUSTOM_HOOKS.md               — How to log your own events
-  EXPLORER_SPEC.md              — Explorer implementation spec
-  companion_explorer_spec.md    — Explorer product spec
-  CHANGELOG_SPEC.md             — Event log format
-  landscape-survey.md           — 30+ Codex memory projects compared
-tests/private/                  — Gitignored: test cases, fixtures, benchmarks
-```
+## Invariants: capture, identity and privacy
 
-## Implementation Constraints — READ THESE
+- **One source of each fact.** Keep root scripts and their existing plugin
+  distribution mirrors in sync. Preserve both provider hook manifests;
+  Codex excludes Claude-only events. Never write hook-trust approvals yourself.
+- **Keep the corpus reachable.** New event writers use `event_id`, `timestamp`,
+  searchable `summary`, one of the five searched logs, and `index-event.sh`.
+  Those logs are changelog, research, session-milestones, tool-use and
+  prompt-history JSONL. Prompt history is derived; never write Claude's history.
+- **Single-line, atomic JSONL.** Flatten summary newlines/tabs before writing.
+  Use `cartographer_append` in shell, `appendJsonl` in Node, and
+  `snapshotJsonl`/`replaceJsonl` for rewrites. Never hand-roll buffered appends,
+  truncate-and-write or plain rename over a live log. Preserve concurrent tails,
+  deduplicate by event ID, count malformed rows, and back up enrichment inputs.
+- **Keep hot hooks bounded.** One jq payload parse, existing batched awk facts,
+  byte cuts under `LC_ALL=C`; no Python dependency or graph build on the hot path.
+  Preserve the golden capture deliberately; don't replace expected rows with
+  new output merely to pass tests. Index failures remain recorded and must not
+  advance a backfill checkpoint; novelty rejection is distinct from indexing.
+- **Use canonical identity helpers.** `sentinels.js` owns unresolved values;
+  don't group `unknown`, empty or null as one actor. `cartographer_project()`
+  resolves Git's common directory, including worktrees. `edit-paths.js` parses
+  summaries; each consumer supplies its own appropriately confined resolver.
+- **Read the resolved session chain:** `CARTOGRAPHER_SESSION_ID` →
+  `CLAUDE_SESSION_ID` → `CLAUDE_CODE_SESSION_ID` → `CODEX_SESSION_ID`.
+  `HERMES_SESSION_ID` may infer provider but must not activate session identity
+  or delta serving. Wrappers opt in explicitly.
+- **Resolve transcripts across stores and compression.** Use
+  `resolve-transcript.sh`, `listCodexRollouts` and `transcript-file.js` for live,
+  archived, plain and `.jsonl.zst` inputs. Report unreadable/missing records;
+  never parse compressed bytes as text or checkpoint an unreadable rollout.
+- **Hermes requires its user's policy.** Read SQLite without mutation; preserve
+  session-level exclusion versus line-level redaction, omit cron prompts/tool
+  results, retain type-specific novelty gates and single-shot qualification.
+  Read its adapter contract before editing. Do not infer helper-thread parents
+  from time adjacency; fold short sessions without deleting their counts.
+- **Private and derived data stay so.** `.carto/` and project-families remain
+  ignored by default. Profiles are rebuilt, never hand-authored. Trust digests
+  emit identifiers/hosts, never full commands or secrets. Preserve author and
+  non-project filters. Startup handoffs use `unresolved[]`, parsed timestamps
+  and the existing trial gate, not a parallel open-thread store.
 
-- **BM25 in awk is intentional.** `bm25-search.awk` is the CLI search scorer. Zero dependencies (no Node, no jq). Do not port to Python. The JS port in `explorer/server/bm25.js` exists separately for the API path.
-- **Turn-grouping is an indexing-layer concern, not a query-layer concern.** `transcript-to-turns.awk` preprocesses transcripts into one document per turn (user prompt + assistant responses up to the next user prompt) and is used by `retro-index.sh` + hooks when ingesting into Qdrant. Event IDs are deterministic (`turn-<sid>-<idx>`). Do not run it per-query — the CLI keyword `--transcript` fallback is plain per-line grep by design; semantic search (Qdrant) owns turn-coherent transcript recall. See `docs/MIGRATION_TURNS.md` for historical context.
-- **Field extraction uses a fallback chain** (`summary → description → prompt → url → query → event_id → milestone`) across diverse JSONL schemas. Do not hardcode a single field.
-- **Event summaries are single-line.** Writers flatten `\n`/`\t` at the source (`tr` in hooks, gsub in the semantic TSV emitter, `index-event.sh`). The pipeline is TSV/line-based: a multi-line summary splits a TSV row, and the fragments mis-parse as rank/key/timestamp — rank coerces to 0 and outranks every real result. The fusion awk drops rows with an empty key or non-numeric rank as a backstop. Pretty-printed JSON must never be appended to the JSONL logs.
-- **Transcripts are first-class citizens in RRF.** They compete equally with event log results. Do not append them at the bottom.
-- **`LC_ALL=C` on grep and awk** prevents multibyte errors on unicode in JSONL.
-- **Transcript search uses `find -exec grep {} +`** to batch file matching in one process. Do not revert to per-file subprocess loops (1,839 files = 40x slower).
-- **Hooks call `index-event.sh` for real-time Qdrant indexing.** Qdrant remains optional, but failures are recorded in `.carto/index-errors.jsonl` and return nonzero so backfills do not checkpoint incomplete sessions. Novelty rejects are recorded separately in `.carto/index-rejects.jsonl`; synchronous callers opt into a JSON receipt with `CARTOGRAPHER_INDEX_RECEIPT=1`.
-- **Turbo opt-in is user-global and provider-neutral.** Claude Code and Codex read the same `~/.config/session-cartographer/config.json`; do not add separate agent settings as competing sources of truth. Ordinary recall may use HTTP or the sandbox-safe private file transport, while control operations retain the portable CLI path.
-- **Turbo awareness is guidance, not automatic retrieval.** When the shared preference is active, SessionStart may remind the agent to use `remember` for tasks that depend on prior work. Do not turn that into unconditional startup search; measure deduplicated session exposures against explicit result use.
-- **Explorer binds to 127.0.0.1 only.** Never 0.0.0.0. Binding does not stop DNS rebinding, so every listener (the API, headless Turbo, the UI host) also refuses a non-loopback `Host`, a foreign `Origin` and `Sec-Fetch-Site: cross-site` through `explorer/server/loopback-guard.js`; `api-loopback-guard.test.js` and `turbo-loopback-guard.test.js` send a forged Host to each port. Path traversal protection on transcript endpoints. Rendered content is never parsed as HTML, with no HTML sanitizer needed: markdown is emitted as React elements, nothing uses `dangerouslySetInnerHTML`, and every corpus URL that becomes an `href` (Memory Desk markdown links, `EventCard`'s event `url`) passes `safeArtifactLink` (`http(s)`, `mailto`, `#` only); a refused one renders as text. React 19 rewrites only a `javascript:` href, so it is not the guard; `event-card-links.test.js` fails if an `EventCard` href skips the allowlist. A render path that emits raw HTML must bring its own sanitizer. No browser code calls Qdrant (the API proxies it), so `start-services.sh` runs it with CORS off, because Qdrant's default reflects any `Origin`. CORS off stops a web page reading :6333, not writing to it — Qdrant 1.12.1 parses a preflight-free `text/plain` POST as JSON, so only an API key closes that, and the launcher provisions one: generated on first start into `$CARTOGRAPHER_QDRANT_STORAGE/api-key` (mode 600), written into its mode-600 config as `service.api_key`, and sent as the `api-key` header by every client through `scripts/qdrant-auth.js` or `qdrant-auth.sh`, which read that file (loopback URLs only) or `CARTOGRAPHER_QDRANT_API_KEY`. A new Qdrant client goes through one of the two, or it fails against a keyed Qdrant without erroring; `qdrant-api-key.test.js` lists every client and checks the header arrives, and `qdrant-start-services-key.test.js` sends the blind write to a launcher-started Qdrant and expects 401.
-- **Ports:** 2526 (API), 2527 (UI), 6333 (Qdrant), 8890 (embeddings).
-- **`project-families.json` is gitignored.** Run `generate-families.sh` to bootstrap from event logs.
-- **Enrichment scripts modify `changelog.jsonl` in place.** Back up before running on large datasets.
-- **Retrieval telemetry is exact for new calls.** Served rows and `--touch` records share `call_id`; purpose, session, and provider are carried alongside it. `access-ledger.jsonl` is append-only. Do not rewrite it in place, and keep the CLI/API activation implementations in sync. Legacy inference is report-only and opt-in.
-- **The noise trim runs on relevance, and decay is a switch, not a curve.** Both engines trim at 10% of the top RRF × salience score *before* any age weighting. Run after decay, as the API did until 2026-10-16, the trim cut old records for their age: 55 of 240 known items were absent from the pool, not merely ranked low. The CLI had no trim, so the engines also disagreed about the pool. Fusion is rank-based: rank 1 scores 1/61, rank 10 scores 1/70, and a rank-1 partial match in another ladder also scores 1/61. An old known item therefore survives the page only if its age factor stays within a few percent of 1. Measured on 204k events (240 known items, 40 recency cases, semantic off), known-item S@10 by age <7d/7-30d/30-90d/90d+ was exp λ=0.001 0.98/0.85/0.62/0.15; power-law t^-0.5 0.98/0.77/0.62/0.30; ACT-R base-level d=0.05 0.80/0.53/0.60/0.72, trading the week for the archive. So when ≤ `CARTOGRAPHER_DECAY_LOOKUP_MAX` (10) candidates hold every query token, those candidates skip decay: 0.98/1.00/0.98/1.00 on the API, with recency unchanged. On the CLI, measured on paired cases, past 90 days went 0.23 → 1.00. Everything else decays as before. Skipping decay keeps a named record on the page, not first: a recent 0.7–0.8-salience record sharing part of the query outranks a 0.25–0.5 one holding all of it. So the named candidates are also multiplied by `CARTOGRAPHER_DECAY_LOOKUP_LIFT` (3) after decay, as a score change so `--min-score` still cuts a sorted list. Live known S@1 went 148 → 221 of 240, S@10 234 → 240, no case lower, recency and topical identical (docs/SCORING.md, "Lifting named records"). "Holds every token" is presence-only (`full` on `scoreBM25` results, column 10 of `bm25-search.awk`), so the engines agree although their idf differs. `tests/unit/age-curve-gate.test.js` proves its fixture reproduces the loss before gating, and `scripts/age-curve.js` runs the same curve on the live corpus. Change λ, the trim, salience, the exemption or the lift only with both. A different browse curve also has to pass the topical kind (`age-curve.js --truth`, on the live corpus and `--as-of` the labels' date), because both gate metrics reward steeper decay. On 2026-10-17 every power-law form tested, ACT-R base-level included, lost topical P@10 there (0.40-0.42 against exp's 0.48), so exp stays (docs/SCORING.md). The truth scorer is `scripts/truth-score.js`, shared with `eval-search.js`; its word-overlap match needs two shared words, because at one it credited any recent row sharing a word with a short label, which is exactly what a steeper curve puts on the page.
-- **Diff-shape quadrant labels:** bootstrap, construct, surgical, rework. Not "dangerous."
+## Invariants: search and evidence
 
-## Two Search Paths
+- **Preserve both search paths.** CLI BM25 stays dependency-free awk; the API
+  has a separate JS scorer. Turn grouping is ingestion work, never per-query.
+  Transcripts compete equally in RRF. Keep the field fallback chain
+  `summary → description → prompt → url → query → event_id → milestone`.
+  Use `LC_ALL=C`, batched `find -exec grep {} +`, and `rg` for exact fetch when
+  available. Don't assume CLI/API IDF, duplicate-credit or timestamp parity.
+- **Bound before truncation.** Time/project filters apply at each source before
+  ranking limits. Awk's first-pass IDF pool stays intact. Compare timestamps
+  chronologically; retain semantic client backstops. `projectMatcher` owns
+  case-insensitive substring/family scope; Qdrant equality is not that scope.
+- **Do not casually tune ranking.** Relevance trim precedes age weighting;
+  named-record decay exemptions/lift require known-item, recency and topical
+  evaluation. Use existing truth scoring and preserve both implementations.
+  `qdrant-collection.js` owns project/timestamp indexes and bootstrap/backoff.
+- **Telemetry is append-only and exact.** Call/event IDs, purpose, provider and
+  session provenance join served/fetched/used records. Fetch is not use; use
+  marks are not proof of correct application. Legacy inference stays opt-in
+  and report-only. `buildRecallIndex` owns the join. Sessionless attribution
+  stays beside raw fields and requires a complete scan with a unique rollout
+  mint, never text occurrence or an echoed call ID. Never rewrite the ledger
+  or invent a corrective use that counts twice.
+- **Facts and ranking answer different questions.** Facts use existing folds,
+  carry fetchable sample IDs and write no telemetry. Do not present ranked
+  search as a census. Add indexes only after measuring the fold. Delta is a
+  log-position cursor with boundary hashes, not a timestamp; rewritten sources
+  are stale. Daily z-scores retain status and never score the incomplete day.
+- **Turbo is one optional, provider-neutral preference.** Awareness is guidance,
+  not unconditional startup recall. An HTTP rejection or client timeout is not
+  an outage: retry through the spool only when the service is unreachable.
+  Keep explicit opt-in boundaries and fallback/error semantics. CLI stdout
+  must drain before exit; prefer falling off the module after writes.
 
-1. **CLI** (`cartographer-search.sh`): bash + awk BM25. Used by `/remember` skill. No server needed.
-2. **API** (`explorer/server/`): JS BM25 + Express. In-memory index, but `scoreBM25` scans every document: 20–31 ms median per query over ~203k events (measured 2026-10-16). Used by the Explorer UI (`/carto`) and Turbo. Proxies Qdrant for semantic search.
+## Invariants: Explorer and interaction
 
-Both use BM25 (k1=1.2, b=0.75) and RRF (k=60), but they are not one ranker. The CLI computes IDF per log file, and the API over the deduplicated corpus. The CLI sums RRF credit for both copies of a dual-written event, and the API credits one. Both trim under 10% of the top score before decay. The awk timestamp parser ignores UTC offsets, and the API's does not. CLAUDE.md lists each difference.
+- Bind listeners to **127.0.0.1**, retain Host/Origin/Sec-Fetch-Site guards,
+  traversal confinement and corpus URL allowlists. Render corpus Markdown as
+  elements, not raw HTML; a new HTML path needs sanitization. Qdrant stays
+  behind the API with CORS off and authenticated clients via `qdrant-auth`.
+  Keys and generated config stay mode 600. Ports: API 2526, UI 2527, Qdrant 6333,
+  embeddings 8890.
+- Never open a corpus-named file on the Explorer main thread. Use the shared
+  guarded inspector/workers, preserve stalls/refusals, and only serve its
+  approved `openPath`. Protected copies retain provenance; Explorer cannot
+  manufacture copies it cannot read. Keep cache disposal and guarded route gates.
+- The image wall uses pinned Wunderkammer, its collection validator and facet
+  contract; don't fork it or collide clip field names. Every view retains
+  provider identity via shared attribution/palette logic and parity tests.
+- Show useful artifacts, documents, diffs, findings and failures—not raw JSON,
+  tool envelopes or prettier transcript dumps. Keep raw evidence for provenance
+  and export. Group related records around the reviewed object; retain retries,
+  errors, exact source navigation and unresolved evidence.
+- Omit empty optional categories; counts describe the displayed collection.
+  One timestamp is not a duration and a command is not proof of its outcome.
+  File-review diffs use the session's bounded commits, not generic `git diff HEAD`.
+- Read the interaction guide before changing a flow. Use stable native targets,
+  accessible labels, 44px hit areas, readable-text contrast of at least 8:1 and
+  complete journey checks. Test absent/sparse/mixed states and the repeated-copy
+  guard (at most 5% excess interface words); do not game it with hidden content
+  or filler. Artifact tests do not establish human comprehension or acceptance.
+- Diff-shape terms remain bootstrap, construct, surgical and rework.
 
-## How Codex should use this
+## Validate and finish
 
-When a user says "remember X" or needs context from a past session, use `/remember`. The skill runs the search, returns ranked results with transcript paths. **Read the transcript** to recover full context — the search result is the map, the transcript is the territory.
+Read `docs/TESTING.md` before writing tests. Assert composition, provenance,
+failure coverage and an independent count where relevant, not merely success.
+Unset inherited session IDs, use `withoutTrialGates`, pin fixture semantic
+retrieval off before imports and isolate corpora/config from live data.
+Use Node 22 for public CI parity. CPU suites go to BIGFU with a realistic
+timeout; follow workspace fallback rules. Browser/GPU and Mac-specific checks
+stay local. No MCP browser testing: use the checked-in harness and visual review.
+`tests/private/` is optional and cannot be a fresh-clone prerequisite.
 
-When a user says "explore" or wants to browse history visually, use `/carto` to start the web app and open the browser. That's a human tool — don't try to scrape it.
-
-At the end of a productive session — or when a user says "wrap up" — use `/wrapup` to synthesize decisions, discoveries, and open threads into a milestone event. The milestone gets indexed and becomes searchable via `/remember`.
-
-## Product gospel: useful summaries, never JSON dumps
-
-User directive, 2026-10-29: “There are a slew of tools that print the session
-out; our goal is to provide a more useful summary.” “If it's worth showing,
-it's worth rendering.”
-
-- The default review answers what was produced, what changed, what was found,
-  and what remains unresolved. A transcript printed with nicer typography does
-  not satisfy this product's purpose.
-- Never display raw JSON, serialized tool envelopes, orchestration JavaScript,
-  call/chunk IDs, wall-time wrappers or Promise settlement objects as session UI.
-  Parse worthwhile content into documents, diffs, links, images, findings and
-  actionable failures. Unsupported payloads stay out of the visible review;
-  retain their original evidence for export and exact provenance.
-- Source drill-down must also render meaningful content; disclosure is not a
-  license to dump JSON. Routine reads/searches belong in grouped activity,
-  subordinate to outputs and decisions.
-- A low repeated-copy score is insufficient. Test the real task: can someone
-  recover an output, understand a change, identify an unresolved issue, or
-  resume the work without decoding tool plumbing?
-
-## Session artifact presentation
-
-Before changing interactions, read [the interaction style guide](docs/INTERACTION_STYLE_GUIDE.md).
-The [2026-10-29 audit](docs/INTERACTION_AUDIT_2026-10-29.md) records current
-violations and acceptance probes. A single-action row uses its entire header as
-one native target; the icon signals that action rather than owning a tiny hit area.
-Copy scores and icon dimensions do not substitute for exercising the whole task.
-
-Session browsing should foreground what the work produced: documents created or
-edited, actual commits, and available images, before the raw event log.
-
-- Optional artifact categories render only when they contain useful evidence.
-  An empty category is absent: no heading, zero count, placeholder panel, or
-  sentence announcing that nothing was recorded. Loading optional categories
-  must not flash empty headings. A failed explicit action may show recovery.
-- Counts describe the displayed collection. Distinguish records in the current
-  focus from artifacts evidenced across the full session; one timestamp does
-  not establish a session duration.
-- Show named content first. Use compact, recognizable glyph actions for opening
-  an artifact or locating its evidence, with descriptive accessible names,
-  tooltips and 44px targets. Do not repeat instructional link prose on every row.
-- Preserve provenance: a referenced/read image is not proof of creation; a
-  commit command is not proof of a commit. Existing sources own those facts.
-- Verify absent, sparse and mixed-content states in the browser, including the
-  surrounding session card and inspector. Assert that empty categories are
-  absent, not merely that a populated fixture renders successfully.
-
-- Bundle related records around the object a person is reviewing: search result
-  plus subsequent fetch attempts, artifact plus its producing evidence, and
-  comparison rows under shared headers. Use explicit identities/URLs and call
-  links; retain errors, retries and exact source navigation. Do not infer intent.
-- Run the rendered repeated-copy audit in the Explorer browser harness. Keep
-  each tested page state at or below 5% excess repeated interface words. Glyphs
-  remove visible-word repetition, but still require accessible names, 44px
-  targets and recognizable meaning. Do not classify UI copy as source content
-  or add filler to reduce the score. See [UI review guards](docs/UI_REVIEW_GUARDS.md)
-  for the formula, exclusions and research limits.
-
-## Testing
-
-Read [docs/TESTING.md](docs/TESTING.md) before writing tests. Assert on result
-composition and provenance, not merely successful responses.
-
-- `env -u CLAUDE_SESSION_ID -u CLAUDE_CODE_SESSION_ID -u CODEX_SESSION_ID -u CARTOGRAPHER_SESSION_ID node --test tests/unit/*.test.js` — portable unit suite; use Node 22 to match CI.
-- `npm run build --prefix explorer` and `node tests/browser/memory-entry.cjs` — Explorer build and isolated headless Chromium regression; install locked root/Explorer dependencies and Chromium first as documented in the testing guide.
-- `bash tests/release-smoke.sh`, `bash tests/source-marketplace-smoke.sh` — packaging and available CLI installation checks.
-- `tests/private/` is gitignored and optional, not a fresh-clone prerequisite.
-- **No MCP-based browser testing.** Use the checked-in headless browser harness and manual visual review; don't puppet Chrome via desktop-control MCP.
+Keep one task worktree under the workspace's managed directory; dependencies
+may link only to the canonical checkout. Preserve original commits, commit
+scoped work, and remove the clean tree after landing. Do not publish or install
+without the task's authorization. Reconcile the owning roadmap at wrapup where
+one exists; Roadmaip intent, Cartographer history, Muriel design evaluation and
+Science Agent verification remain separate owners. Their route outputs are
+optional inputs, not permission to infer delivery or create another state store.
+This repo's own plan is `roadmap.toml`: backlog additions are items there,
+with TODO.md holding the detail under each.

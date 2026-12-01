@@ -1,3 +1,7 @@
+---
+summary: "Facts API contracts for deterministic census, tempo and arrival-cursor delta."
+read_when: ["Calling facts census tempo delta or changing deterministic aggregates"]
+---
 # Facts — deterministic aggregates over the warm corpus
 
 Status: implemented on the Turbo service for 0.7.x; speed measured, agent

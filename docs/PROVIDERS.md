@@ -1,3 +1,7 @@
+---
+summary: "Concurrent provider architecture and normalized event ownership."
+read_when: ["Adding a provider adapter or understanding Claude Codex Hermes coexistence"]
+---
 # Provider Architecture
 
 Session Cartographer has no process-wide Claude or Codex mode. Claude Code and

@@ -114,17 +114,20 @@ const handoffText = (value, limit) => {
 };
 const handoffList = value => (Array.isArray(value) ? value : []).map(item => handoffText(item, HANDOFF_ITEM_CHARS)).filter(Boolean).slice(0, HANDOFF_ITEMS);
 
-/** decisions / unresolved / key insight of a wrapup, plus its description when the note cut it. Null when it records none. */
+/** decisions / unresolved (Next) / gotchas / open questions / key insight of a wrapup, plus its description when the note cut it. Null when it records none. */
 export function wrapupHandoff(event, note = '') {
   const handoff = {
     keyInsight: handoffText(event.key_insight, HANDOFF_ITEM_CHARS * 2),
     decisions: handoffList(event.decisions),
     unresolved: handoffList(event.unresolved),
+    gotchas: handoffList(event.gotchas),
+    openQuestions: handoffList(event.open_questions),
     description: '',
   };
   const description = handoffText(event.description, HANDOFF_TEXT_CHARS);
   if (description.length > note.length) handoff.description = description;
-  return handoff.keyInsight || handoff.decisions.length || handoff.unresolved.length || handoff.description ? handoff : null;
+  return handoff.keyInsight || handoff.decisions.length || handoff.unresolved.length
+    || handoff.gotchas.length || handoff.openQuestions.length || handoff.description ? handoff : null;
 }
 
 function stableHash(values) {

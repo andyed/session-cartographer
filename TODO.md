@@ -26,6 +26,11 @@ fixtures plus live exact-use data — not another constant chosen by eye.
 
 # Session Cartographer — TODO
 
+The plan of record is [roadmap.toml](roadmap.toml) (since 2026-11-23): one item
+per checkbox below, under a parent item per section. Add new work there first;
+this file keeps the detail, evidence and settled notes under each item. View it
+with `node ../roadmaip/src/cli.mjs view --roadmap roadmap.toml`.
+
 ## Antigravity provider support (added 2026-11-25)
 
 Phased integration of Google Antigravity onto Session Cartographer's shared
@@ -56,6 +61,39 @@ environements?" Roadmap item `cross-agent-notes`.
   Antigravity conversation, but only a caller inside Antigravity has the
   address and CSRF token. Possible later: an Antigravity sender pushes to an
   Antigravity recipient from its own environment.
+
+## Gardener: a periodic reconciliation pass (added 2026-11-18, needs planning)
+
+Andy: "backlog the gardener, that needs some planning." The idea comes from
+[agent-session-memory](https://github.com/Atreyu8/agent-session-memory)
+(PROMPT.md, Phase 4): a scheduled agent reads what merged and what sessions
+concluded since its last run, rewrites a status page, files decisions, and opens
+one docs-only PR. It proposes; the human decides. Carto already holds its
+inputs: wrapups with `decisions[]`, `unresolved[]`, `gotchas[]` and
+`open_questions[]`, commits, `/investigate` hypotheses, and per-project
+`roadmap.toml` plans.
+
+- **[ ] Decide what it writes, and where.** Carto has no status page. Options:
+  a per-project report only (read, never written into repos); proposals against
+  the owning `roadmap.toml` (Roadmaip owns intent, so a PR there, not a carto
+  state store); or a `.carto/` derived page like `profile.md`.
+- **[ ] Reconciliation findings, the part nothing does today.** Two sessions
+  that concluded opposite things; a wrapup decision no commit carries
+  (`unverified`); a `/investigate` hypothesis left open after its fix landed;
+  Next items repeated across three or more wrapups without progress. Summarize
+  both sides with session ids and pick no winner.
+- **[ ] Window tracking.** The window starts where the last *landed* pass said
+  its window ended, read from a marker in that pass's output (for a PR:
+  `<!-- gardener-window-end: <ISO> -->` in the body), never from its merge
+  time, so a review that waits days loses no days. Without a marker, fall back
+  to the PR's opening time and warn. Put the window logic in one tested
+  function. `wrapup-coverage.js` applies the same rule to wrapups
+  (`window.end`, 2026-11-18).
+- **[ ] Guard and scheduling.** Stop when the previous pass's PR is still open;
+  run in its own clean worktree; decide between a Hermes cron, launchd and a
+  desktop scheduled task, and what makes it miss a week.
+- **[ ] Coverage cross-check.** List material sessions in the window that left
+  no wrapup, or whose work ran past their wrapup's window (`rewrap`).
 
 ## [x] Indexing outcomes are unobservable — reject vs fail vs skip (resolved 2026-08-30)
 

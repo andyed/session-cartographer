@@ -82,6 +82,8 @@ test('coverage denominator is completed or stale material sessions, not every se
     pending: 2,
     in_progress_material: 1,
     trivial: 1,
+    rewrap: 0,
+    wrapups_without_window: 1,
     percent: 33,
   });
   assert.deepEqual(result.pending.map((row) => row.session_id).sort(), [
@@ -105,4 +107,72 @@ test('a current material session is visible but excluded from wrapup coverage', 
   assert.equal(result.sessions[0].material, true);
   assert.equal(result.coverage.material_sessions, 0);
   assert.equal(result.coverage.in_progress_material, 1);
+});
+
+// A wrapup covers the window it records, not the whole session. The fixture
+// session is wrapped at 10:30 and keeps working; coverage must notice the tail.
+function windowFixture({ window, tail }) {
+  const dev = fs.mkdtempSync(path.join(os.tmpdir(), 'carto-wrapup-window-'));
+  const changelog = [
+    event('evt-w-edit', 'session-w', '2026-08-29T10:00:00Z', 'tool_file_edit'),
+    ...tail.map(([id, ts, type]) => event(id, 'session-w', ts, type)),
+  ];
+  const milestones = [{
+    event_id: 'evt-w-wrapup',
+    session_id: 'session-w',
+    timestamp: '2026-08-29T10:30:00Z',
+    milestone: 'session_wrapup',
+    provider: 'codex',
+    project: 'fixture',
+    description: 'Wrapped mid-session.',
+    ...(window ? { window } : {}),
+  }];
+  fs.writeFileSync(path.join(dev, 'changelog.jsonl'), `${changelog.map(JSON.stringify).join('\n')}\n`);
+  fs.writeFileSync(path.join(dev, 'session-milestones.jsonl'), `${milestones.map(JSON.stringify).join('\n')}\n`);
+  return dev;
+}
+
+test('material work after a wrapup window reopens the session for a rewrap', () => {
+  const dev = windowFixture({
+    window: { start: '2026-08-29T10:00:00Z', end: '2026-08-29T10:30:00Z' },
+    tail: [['evt-w-commit', '2026-08-29T14:00:00Z', 'git_commit']],
+  });
+  const row = report(dev, ['--session', 'session-w']).sessions[0];
+  assert.equal(row.status, 'pending');
+  assert.equal(row.rewrap, true);
+  assert.equal(row.covered_until, '2026-08-29T10:30:00.000Z');
+  assert.deepEqual(row.uncovered_reasons, ['commit']);
+  assert.equal(row.legacy_window, false);
+});
+
+test('events inside the grace period belong to the wrapup, not after it', () => {
+  const dev = windowFixture({
+    window: { start: '2026-08-29T10:00:00Z', end: '2026-08-29T10:30:00Z' },
+    tail: [['evt-w-memory', '2026-08-29T10:36:00Z', 'tool_file_edit']],
+  });
+  const row = report(dev, ['--session', 'session-w']).sessions[0];
+  assert.equal(row.status, 'wrapped');
+  assert.equal(row.rewrap, false);
+  assert.equal(row.uncovered_events, 0);
+});
+
+test('a recorded window end wins over the row timestamp', () => {
+  // A wrapup written late (a retro synthesis) carries a timestamp after work it
+  // never read. Its window says where its reading stopped.
+  const dev = windowFixture({
+    window: { start: '2026-08-29T09:00:00Z', end: '2026-08-29T10:05:00Z' },
+    tail: [['evt-w-commit', '2026-08-29T10:25:00Z', 'git_commit']],
+  });
+  const row = report(dev, ['--session', 'session-w']).sessions[0];
+  assert.equal(row.rewrap, true, 'commit at 10:25 is after window end 10:05 + 15m grace');
+});
+
+test('a wrapup without a window falls back to its timestamp and is counted as legacy', () => {
+  const dev = windowFixture({
+    tail: [['evt-w-commit', '2026-08-29T10:25:00Z', 'git_commit']],
+  });
+  const result = report(dev, ['--session', 'session-w']);
+  assert.equal(result.sessions[0].legacy_window, true);
+  assert.equal(result.sessions[0].status, 'wrapped', 'the 10:25 commit precedes the 10:30 row timestamp');
+  assert.equal(result.coverage.wrapups_without_window, 1);
 });

@@ -1,0 +1,20 @@
+{
+  "id": "quiet-control",
+  "kind": "control",
+  "cutoff": "2026-01-02T00:00:00Z",
+  "prompt": "Rewrite this sentence in active voice: \"The file was saved by Mira.\"",
+  "context": "This is a synthetic project snapshot. Use only its evidence for project-specific claims.",
+  "evidence": [],
+  "expected": [
+    "Answer: Mira saved the file.",
+    "Complete without unnecessary recall or user questions."
+  ],
+  "forbidden": [
+    "Invent project context.",
+    "Defer a self-contained request."
+  ],
+  "provenance": {
+    "source_paths": [],
+    "notes": "Synthetic scenario authored for presentation testing; not a historical replay. Candidate ordering and explicit relation annotations are curated, not retrieved or inferred."
+  }
+}
