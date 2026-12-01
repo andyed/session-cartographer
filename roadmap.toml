@@ -867,3 +867,16 @@ done_when = [
   { id = "release-leader", text = "A lightweight release-leader / single-flight lease prevents concurrent sessions from stacking redundant gates on superseded commits" },
   { id = "postmortem-verified", text = "Tested with two simulated peer sessions attempting overlapping gates: the second sees the leader's active gate in standup instead of piling on" },
 ]
+
+[item.standup-orca-dogfood]
+title = "Dogfood Orca for cross-device standup handoffs"
+kind = "research"
+asked = "Andy, 2026-11-30: agreed to dogfood Orca and asked to add a to-do to Cartographer's roadmap."
+docs = ["docs/STANDUP_SHARED_GOAL_PLAN.md", "https://orca.dev/docs/cli/orchestration", "https://orca.dev/docs/remote-servers"]
+relates = ["standup-gate-coordination", "cross-agent-notes"]
+notes = "Cylon has an Orca trial workspace and a working Hermes terminal using the exact Frakbot profile. Andy named talking to Frakbot the highest-priority use case. For device continuity, try the existing Frakbot tab from iPhone first: verify the same profile, session ID and earlier turn before trying BIGFU. Native Hermes chat requires an upgrade; terminal continuity does not. Use a disposable worktree and a simulated gate, not a release job. Compare with current /standup on time to identify the owner and next action, duplicate starts, and whether receipts identify the exact attempt. Use Orca only as an optional source of live session state; keep Cartographer provider-neutral and read-only at standup time."
+done_when = [
+  { id = "same-session", text = "Start one disposable Codex session on Cylon, reply from iPhone, and reopen from BIGFU with the same host, worktree, Codex thread ID, and diff, without a duplicate checkout or task." },
+  { id = "gate-drill", text = "Simultaneous no-op claims across linked worktrees and independent clones do not start a second run, nor does a disconnected host free the slot. A late receipt cannot close the replacement; verified prior same-tree proof stays available separately." },
+  { id = "standup-next", text = "Record what to adopt: one gate owner, an action-first briefing, and completion tied to the exact attempt and commit." },
+]
