@@ -35,16 +35,39 @@ export function snapThumbWidth(value) {
   return THUMB_WIDTHS.find(w => w >= width) || THUMB_WIDTHS.at(-1);
 }
 
-export function createThumbnailer({ dir = defaultThumbnailDir(), sips = '/usr/bin/sips', platform = process.platform, concurrency = 3, exec = run } = {}) {
-  const enabled = platform === 'darwin' && fs.existsSync(sips);
+export function createThumbnailer({ dir = defaultThumbnailDir(), sips = '/usr/bin/sips', platform = process.platform, concurrency = 3, exec = run, log = console.warn } = {}) {
+  const capable = platform === 'darwin' && fs.existsSync(sips);
+  let ready = false;
+  let warned = false;
   const inflight = new Map();
   let active = 0;
   const waiting = [];
   const slot = () => new Promise(resolve => { if (active < concurrency) { active += 1; resolve(); } else waiting.push(resolve); });
   const release = () => { const next = waiting.shift(); if (next) next(); else active -= 1; };
 
-  if (enabled) {
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  // The cache folder can vanish under a running server: macOS and cleaners
+  // such as Mole purge ~/Library/Caches (Mole removed this one on 2026-11-18
+  // while the Explorer ran). Given `--out` under a missing folder, sips writes
+  // the image to the first missing path component as a plain file, so one
+  // thumbnail request left a JPEG where the cache folder belongs and the next
+  // startup failed with ENOTDIR. The folder is therefore re-made before every
+  // sips run, and a folder that cannot be made means originals are served, logged
+  // once, never a thrown error that takes app creation down with it.
+  function ensureDir() {
+    try {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      if (!ready && warned) log(`[thumbnails] re-enabled: ${dir} is writable again`);
+      ready = true;
+      warned = false;
+    } catch (error) {
+      ready = false;
+      if (!warned) log(`[thumbnails] disabled, serving originals: cannot create ${dir} (${error.code || error.message})`);
+      warned = true;
+    }
+    return ready;
+  }
+
+  if (capable && ensureDir()) {
     // Thumbnails of private images: prune what has not been served for a month.
     void fs.promises.readdir(dir).then(names => Promise.all(names.map(async name => {
       const file = path.join(dir, name);
@@ -59,7 +82,7 @@ export function createThumbnailer({ dir = defaultThumbnailDir(), sips = '/usr/bi
    */
   async function thumbnail(opened, width) {
     const { artifact, stat, mime, dimensions } = opened;
-    if (!enabled || !width || PASSTHROUGH.has(mime) || stat.size <= SMALL_ENOUGH_BYTES) return null;
+    if (!capable || !width || PASSTHROUGH.has(mime) || stat.size <= SMALL_ENOUGH_BYTES) return null;
     if (dimensions && Math.max(dimensions.width, dimensions.height) <= width) return null;
     const jpeg = mime === 'image/jpeg' || (dimensions && dimensions.alpha === false);
     const key = createHash('sha256').update([artifact.path, stat.dev, stat.ino, stat.size, stat.mtimeMs, width].join('\0')).digest('hex').slice(0, 32);
@@ -74,6 +97,7 @@ export function createThumbnailer({ dir = defaultThumbnailDir(), sips = '/usr/bi
       inflight.set(key, (async () => {
         await slot();
         const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
+        if (!ensureDir()) { release(); inflight.delete(key); return false; }
         try {
           // An absolute path cannot be read as an option; argv, never a shell.
           await exec(sips, ['-Z', String(width), '-s', 'format', jpeg ? 'jpeg' : 'png', ...(jpeg ? ['-s', 'formatOptions', '80'] : []), artifact.path, '--out', temp]);
@@ -82,16 +106,16 @@ export function createThumbnailer({ dir = defaultThumbnailDir(), sips = '/usr/bi
             throw new ArtifactError(409, 'Image changed while its thumbnail was made; retry.');
           }
           fs.renameSync(temp, file);
+          return true;
         } finally {
-          fs.rmSync(temp, { force: true });
+          try { fs.rmSync(temp, { force: true }); } catch { /* its folder went too */ }
           release();
           inflight.delete(key);
         }
       })());
     }
-    await inflight.get(key);
-    return result;
+    return (await inflight.get(key)) ? result : null;
   }
 
-  return { enabled, dir, thumbnail };
+  return { get enabled() { return capable && ready; }, dir, thumbnail };
 }
