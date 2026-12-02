@@ -903,11 +903,11 @@ notes = "Codex compresses a rollout in place about a week after its session. The
 closed = { resolution = "done", at = 2026-11-14, by = "agent", reason = "e7b9d02, 8cacc75, 481252c; a later fix is bb56389" }
 
 [item.digest-and-internals-read-transcript-evidence]
-title = "The session digest and Internals do not read transcript evidence"
+title = "The session digest and the Internals aggregate do not count transcript-derived recall marks"
 kind = "feature"
 parent = "area-codex-transcript-evidence"
-relates = ["mcp-call-attribution-from-rollouts"]
-notes = "Only the Memory Desk passes `callEvidence` to `buildRecallIndex`. `session-digest.js` and the Internals aggregate read the record alone, so a Codex session's recall line counts none of its MCP calls and none of their marks (362 results marked used per transcript in the 2026-11-13 window). Whether those readers should report the derived counts beside the exact ones is undecided."
+relates = ["mcp-call-attribution-from-rollouts", "internals-recall-origin"]
+notes = "Only the Memory Desk passes `callEvidence` to `buildRecallIndex`. Internals' who-started-recall view (afa7cda) reads rollout evidence to place a Codex call in its session, but `session-digest.js` and the Internals aggregate still count use marks from the record alone, so a Codex session's recall line counts none of its MCP calls and none of their marks (362 results marked used per transcript in the 2026-11-13 window). Whether those readers should report the derived counts beside the exact ones is undecided."
 
 [item.mcp-calls-with-no-rollout-row]
 title = "292 sessionless MCP calls are named by no rollout"
