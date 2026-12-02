@@ -5,9 +5,10 @@
 # under a parent item for its TODO.md section. TODO.md keeps the detail,
 # evidence and settled notes under each item; this file says what is open.
 #
-# No release is named for any item, so none has a phase and every open item is
+# At conversion no release was named for any item, so every open item started
 # in the inbox. Items checked off in TODO.md are closed as done on the date the
 # section or item records, or on the conversion date when it records none.
+# Phases are added only when Andy names a release for an item.
 # View it with: node ../roadmaip/src/cli.mjs view --roadmap roadmap.toml
 
 schema = 1
@@ -15,6 +16,14 @@ schema = 1
 [roadmap]
 id = "session-cartographer"
 title = "Session Cartographer"
+current_phase = "v0-10-3"
+
+# The release after 0.10.2 (tagged 2026-12-01). Andy, 2026-12-02: "add this to
+# our next release" for internals-recall-origin, which landed on main after
+# the 0.10.2 tag.
+[[phase]]
+id = "v0-10-3"
+title = "0.10.3"
 
 # ---- Ranking ----
 
@@ -220,6 +229,7 @@ kind = "area"
 title = "Internals: who started recall, per agent"
 kind = "feature"
 parent = "area-explorer-ui"
+phase = "v0-10-3"
 asked = "usage levels feel to low here … can we split remembers i ask for vs agent invoked? ideally calude vs chatgpt vs agy"
 docs = ["docs/INTERNALS.md"]
 notes = "2026-11-27. The daily trace counted only purpose remember (124 of 1,392 calls in 30 days). Who started recall counts every purpose by the user's latest prompt before each call: asked / agent / hook / no evidence, one row per agent (Claude, Codex, Antigravity). Landed afa7cda. Open: Antigravity slash commands are assumed to be /remember because the prompt hook's trial log does not name the command."
