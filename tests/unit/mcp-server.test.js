@@ -41,7 +41,7 @@ import readline from 'node:readline';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
+import { NO_INDEXER_ROOT, OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
 import { hitLines, resolveCommand, run } from '../../scripts/cartographer-mcp.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -54,6 +54,7 @@ const runAsync = promisify(execFile);
 // Every variable that can name a session or a provider to the CLIs.
 const LIVE_IDENTITY_VARS = [
   'CARTOGRAPHER_SESSION_ID', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID',
+  'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_AGENT',
   'CARTOGRAPHER_PROVIDER', 'CODEX_THREAD_ID', 'CODEX_HOME', 'HERMES_SESSION_ID', 'CARTOGRAPHER_PURPOSE',
 ];
 
@@ -121,6 +122,7 @@ function cleanEnv(fx, overrides = {}) {
   return {
     ...env,
     ...OFFLINE_INDEX_ENV,
+    CARTOGRAPHER_INDEXER: path.join(NO_INDEXER_ROOT, 'scripts', 'index-event.sh'),
     CARTOGRAPHER_DEV_DIR: fx.dev,
     CARTOGRAPHER_SERVED_LOG: fx.served,
     CARTOGRAPHER_SEARCH_CALL_LOG: fx.calls,
@@ -255,7 +257,7 @@ const freshSid = (label) => `sid-mcp-${label}-${process.pid}-${++counter}`;
 
 // ─── Contract ───
 
-test('tools/list names seven tools whose descriptions say when to call them', async () => {
+test('tools/list names eight tools whose descriptions say when to call them', async () => {
   const fx = makeFixture();
   try {
     const client = new Client(cleanEnv(fx));
@@ -270,7 +272,7 @@ test('tools/list names seven tools whose descriptions say when to call them', as
 
       const { result } = await client.request('tools/list', {});
       assert.deepEqual(result.tools.map((t) => t.name),
-        ['recall', 'get', 'mark_used', 'thread', 'orient', 'facts', 'standup']);
+        ['recall', 'get', 'mark_used', 'thread', 'orient', 'facts', 'standup', 'tell']);
       for (const tool of result.tools) {
         assert.ok(tool.description.trim().length >= 200, `${tool.name}: description is the product; it is too thin`);
         assert.ok(tool.description.length <= 4096, `${tool.name}: Claude Code cuts descriptions at 4,096`);
@@ -358,7 +360,7 @@ test('a child that exits while a process it started holds its pipes still answer
   assert.ok(elapsed < 3000, `answered after ${elapsed} ms, when the holder exited`);
 });
 
-test('the plugin registers the server for Claude Code and Codex, and the mirror is byte-identical', () => {
+test('the plugin registers the server for Claude Code, Codex, and Antigravity, and the mirror is byte-identical', () => {
   const claude = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.mcp.json'), 'utf8')).mcpServers.cartographer;
   assert.equal(claude.command, 'node');
   assert.deepEqual(claude.args, ['${CLAUDE_PLUGIN_ROOT}/scripts/cartographer-mcp.js']);
@@ -370,11 +372,61 @@ test('the plugin registers the server for Claude Code and Codex, and the mirror 
   assert.deepEqual(codex, { command: 'node', args: ['./scripts/cartographer-mcp.js'], cwd: './' });
   assert.ok(!JSON.stringify(codex).includes('${'), 'Codex passes ${…} through literally');
 
+  // Antigravity reads plugin-root mcp_config.json and expands ${PLUGIN_ROOT}.
+  const agy = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'mcp_config.json'), 'utf8')).mcpServers.cartographer;
+  assert.deepEqual(agy, { command: 'node', args: ['${PLUGIN_ROOT}/scripts/cartographer-mcp.js'] });
+
   for (const name of ['cartographer-mcp.js', 'facts-render.js', 'cartographer-facts.js', 'sentinels.js']) {
     // Buffer.equals, not deepEqual: on a drift, deepEqual diffs two ~50 KB
     // byte arrays and runs the test process out of heap instead of failing.
     assert.ok(fs.readFileSync(path.join(ROOT, 'scripts', name)).equals(fs.readFileSync(path.join(PLUGIN, 'scripts', name))),
       `${name} drifted from its packaged plugin mirror`);
+  }
+});
+
+test('Antigravity MCP clients attribute provider from ANTIGRAVITY_CONVERSATION_ID or clientInfo', async () => {
+  const fx = makeFixture();
+  const sid = freshSid('agy-mcp');
+  try {
+    // 1. With ANTIGRAVITY_CONVERSATION_ID in env: session attribution + delta serving + provider antigravity.
+    await withServer(fx, { ANTIGRAVITY_CONVERSATION_ID: sid }, async (client) => {
+      const first = await client.call('recall', { query: QUERY, limit: 5 });
+      const text = modelSees(first);
+      const hits = hitsIn(text);
+      assert.equal(hits[0]?.event_id, HIT, text);
+      const callId = callIdIn(text);
+
+      const servedRows = readJsonl(fx.served).filter((row) => row.call_id === callId);
+      assert.ok(servedRows.some((row) => row.event_id === HIT));
+      for (const row of servedRows) {
+        assert.equal(row.provider, 'antigravity');
+        assert.equal(row.session_id, sid);
+        assert.equal(row.attribution_status, 'session');
+        assert.equal(row.session_source, 'ANTIGRAVITY_CONVERSATION_ID');
+      }
+
+      const second = await client.call('recall', { query: QUERY, limit: 5 });
+      assert.equal(hitsIn(modelSees(second)).length, 0, 'delta serving suppresses seen hits in the same Antigravity session');
+
+      const marked = await client.call('mark_used', { event_ids: [HIT], call_id: callId });
+      assert.equal(marked.isError, undefined, modelSees(marked));
+      const access = readJsonl(fx.ledger).find((row) => row.event_id === HIT && row.call_id === callId && row.source === 'result_used');
+      assert.ok(access, 'mark_used wrote a result_used access row for Antigravity');
+      assert.equal(access.provider, 'antigravity');
+      assert.equal(access.session_id, sid);
+    }, { client: 'antigravity' });
+
+    // 2. Without a session env var: honest no_session with provider named from clientInfo.
+    await withServer(fx, {}, async (client) => {
+      const res = await client.call('recall', { query: QUERY, limit: 5 });
+      const callId = callIdIn(modelSees(res));
+      const callRow = readJsonl(fx.calls).find((row) => row.call_id === callId);
+      assert.ok(callRow, 'search-call row recorded');
+      assert.equal(callRow.provider, 'antigravity');
+      assert.equal(callRow.attribution_status, 'no_session');
+    }, { client: 'antigravity-app' });
+  } finally {
+    fx.cleanup();
   }
 });
 
@@ -791,6 +843,93 @@ test('a facts census through the server agrees with an independent count', async
     });
   } finally {
     try { await runAsync(process.execPath, [CONTROL, 'stop'], { env: turboEnv }); } catch {}
+    fx.cleanup();
+  }
+});
+
+// ─── tell: notes to another live session ───
+
+test('tell queues a note for a session standup lists, from the session the client gave, and standup shows it waiting', async () => {
+  const now = Date.now();
+  const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+  const AGY = 'agyrecip-0000-4000-8000-000000000001';
+  const ME = 'tellsndr-0000-4000-8000-000000000002';
+  const freshRows = [
+    { event_id: 'evt-tell-agy-1', timestamp: iso(now - 30 * 60e3), type: 'tool_bash', provider: 'antigravity',
+      project: 'mavericks', session_id: AGY, summary: 'Ran: git status' },
+    { event_id: 'evt-tell-agy-2', timestamp: iso(now - 25 * 60e3), type: 'tool_bash', provider: 'antigravity',
+      project: 'mavericks', session_id: AGY, summary: 'Ran: npm test' },
+    { event_id: 'evt-tell-me-1', timestamp: iso(now - 10 * 60e3), type: 'tool_bash', provider: 'claude',
+      project: 'mcpfixture', session_id: ME, summary: 'Ran: ls' },
+    { event_id: 'evt-tell-me-2', timestamp: iso(now - 5 * 60e3), type: 'tool_bash', provider: 'claude',
+      project: 'mcpfixture', session_id: ME, summary: 'Ran: ls' },
+  ];
+  const fx = makeFixture({ freshRows });
+  const isolated = { CODEX_HOME: path.join(fx.root, 'codex-home'), CLAUDE_CODE_SESSION_ID: ME };
+  try {
+    await withServer(fx, isolated, async (client) => {
+      const sent = await client.call('tell', { to: 'agyrecip', note: 'Rincon push landed on main.\nRebase before you merge.' });
+      assert.equal(sent.isError, undefined, sent.content[0].text);
+      assert.match(modelSees(sent), new RegExp(`Queued note-\\S+ for antigravity session ${AGY} \\(mavericks\\)`));
+      assert.match(modelSees(sent), new RegExp(`from claude session ${ME}`));
+
+      const dir = path.join(fx.dev, '.carto', 'mailbox', AGY, 'pending');
+      const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
+      assert.equal(files.length, 1);
+      const note = JSON.parse(fs.readFileSync(path.join(dir, files[0]), 'utf8'));
+      assert.deepEqual([note.from.session_id, note.from.provider, note.from.project], [ME, 'claude', 'mcpfixture'],
+        'the sender is the session the client gave the server, never one the model names');
+      assert.equal(note.to.provider, 'antigravity');
+      assert.equal(note.text, 'Rincon push landed on main.\nRebase before you merge.', 'newlines survive');
+      const sentRows = readJsonl(path.join(fx.dev, 'changelog.jsonl')).filter((r) => r.type === 'milestone_note_sent');
+      assert.equal(sentRows.length, 1);
+      assert.equal(sentRows[0].to_session_id, AGY);
+
+      const standup = modelSees(await client.call('standup', { window: '2h' }));
+      assert.match(standup, /agyrecip.*\n.*· 1 note waiting/, 'standup shows the note waiting on the recipient\'s line');
+    });
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('tell refuses a recipient standup does not list, an ambiguous prefix, itself, and a bad note, and writes nothing', async () => {
+  const now = Date.now();
+  const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+  const ME = 'tellself-0000-4000-8000-000000000003';
+  const twin = (n) => [
+    { event_id: `evt-twin-${n}-a`, timestamp: iso(now - 20 * 60e3), type: 'tool_bash', provider: 'codex',
+      project: 'mcpfixture', session_id: `twinpref-${n}000-7000-8000-000000000000`, summary: 'Ran: ls' },
+    { event_id: `evt-twin-${n}-b`, timestamp: iso(now - 15 * 60e3), type: 'tool_bash', provider: 'codex',
+      project: 'mcpfixture', session_id: `twinpref-${n}000-7000-8000-000000000000`, summary: 'Ran: ls' },
+  ];
+  const freshRows = [...twin(1), ...twin(2),
+    { event_id: 'evt-self-a', timestamp: iso(now - 9 * 60e3), type: 'tool_bash', provider: 'claude',
+      project: 'mcpfixture', session_id: ME, summary: 'Ran: ls' },
+    { event_id: 'evt-self-b', timestamp: iso(now - 4 * 60e3), type: 'tool_bash', provider: 'claude',
+      project: 'mcpfixture', session_id: ME, summary: 'Ran: ls' }];
+  const fx = makeFixture({ freshRows });
+  const isolated = { CODEX_HOME: path.join(fx.root, 'codex-home'), CLAUDE_CODE_SESSION_ID: ME };
+  try {
+    await withServer(fx, isolated, async (client) => {
+      for (const [args, expected] of [
+        [{ to: 'nosuchse', note: 'hi' }, /no session in the last 2 days of standup starts with "nosuchse"/],
+        [{ to: 'twinpref', note: 'hi' }, /matches 2 sessions/],
+        [{ to: 'tellself', note: 'hi' }, /that is this session/],
+        [{ to: 'short', note: 'hi' }, /at least 8 characters/],
+        [{ to: '../../etc', note: 'hi' }, /at least 8 characters|must not start/],
+        [{ to: 'twinpref-1', note: '' }, /note is required/],
+        [{ to: 'twinpref-1', note: 'x'.repeat(2001) }, /limit is 2000/],
+        [{ to: 'twinpref-1', note: 'bell \u0007' }, /plain text/],
+      ]) {
+        const result = await client.call('tell', args);
+        assert.equal(result.isError, true, `${JSON.stringify(args).slice(0, 60)} must be refused`);
+        assert.match(modelSees(result), expected);
+      }
+      assert.equal(fs.existsSync(path.join(fx.dev, '.carto', 'mailbox')), false, 'no refused note reached the mailbox');
+      assert.equal(readJsonl(path.join(fx.dev, 'changelog.jsonl')).filter((r) => /^milestone_note/.test(r.type)).length, 0);
+    });
+  } finally {
     fx.cleanup();
   }
 });

@@ -1,7 +1,7 @@
 // Real browser + managed controller, isolated from the user's config/corpus.
 // Run: node tests/browser/memory-entry.cjs
 // After an Explorer build: node tests/browser/memory-entry.cjs --preview
-const { chromium } = require('@playwright/test');
+const { chromium, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -35,7 +35,7 @@ async function port() {
   // A developer's telemetry paths, spool-only setting, or demo mode must not
   // change the fixture or send its reads/writes to the real corpus.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    !key.startsWith('CARTOGRAPHER_') && !['CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'VITE_DEMO'].includes(key)));
+    !key.startsWith('CARTOGRAPHER_') && !['CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_AGENT', 'VITE_DEMO'].includes(key)));
   Object.assign(env, {
     CARTOGRAPHER_DEV_DIR: corpus,
     CARTOGRAPHER_CONFIG: config,
@@ -48,6 +48,9 @@ async function port() {
     CARTOGRAPHER_EMBED_URL: 'http://127.0.0.1:1/v1/embeddings',
     CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR: path.join(work, 'codex-sessions'),
     CARTOGRAPHER_CODEX_ARCHIVED_DIR: path.join(work, 'codex-archives'),
+    // Stripping CARTOGRAPHER_* above would otherwise leave the real
+    // ~/Library/Caches thumbnail folder in play.
+    CARTOGRAPHER_THUMBNAIL_DIR: path.join(work, 'thumbnails'),
   });
   const transcriptRoot = path.join(work, 'transcripts');
   fs.mkdirSync(transcriptRoot);
@@ -1320,6 +1323,14 @@ async function port() {
     // New matching work is incorporated only on refresh, and the fixed focus
     // keeps unrelated projects and timestamps governed by its exact bounds.
     fs.appendFileSync(log, JSON.stringify({ event_id: 'new-session-event', timestamp: now + 1200, session_id: 'new-live-session', session_title: 'Fresh session', project: 'new-project', summary: 'A new event', type: 'tool_bash' }) + '\n');
+    // File writes reach the warm corpus asynchronously. Exercise Refresh once
+    // the source has ingested this exact line, independent of host speed.
+    const writtenThrough = fs.statSync(log).size;
+    await expect.poll(async () => {
+      const response = await deskPage.request.get(`http://127.0.0.1:${apiPort}/api/recall/health`);
+      assert.equal(response.status(), 200);
+      return (await response.json()).watch.changelog.offset;
+    }).toBeGreaterThanOrEqual(writtenThrough);
     await deskPage.getByRole('button', { name: 'Tasks', exact: true }).click();
     await refreshRecords(deskPage);
     await deskPage.getByText('Fresh session', { exact: true }).waitFor({ timeout: 15000 });

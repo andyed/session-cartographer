@@ -45,7 +45,7 @@ const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - 
   fs.writeFileSync(path.join(corpus, 'changelog.jsonl'), JSON.stringify({ event_id: 'wall-end', session_id: sid, session_title: 'Render the variants', provider: 'claude', project: 'graphics', cwd: corpus, transcript_path: transcript, timestamp: end.toISOString(), type: 'milestone_session_end', summary: 'Session ended' }) + '\n');
 
   const uiPort = await port(), apiPort = await port();
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('CARTOGRAPHER_') && !['CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'VITE_DEMO'].includes(key)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('CARTOGRAPHER_') && !['CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_AGENT', 'VITE_DEMO'].includes(key)));
   const config = path.join(work, 'config.json'); fs.writeFileSync(config, JSON.stringify({ turbo: { enabled: false, url: `http://127.0.0.1:${apiPort}` } }));
   Object.assign(env, { CARTOGRAPHER_DEV_DIR: corpus, CARTOGRAPHER_CONFIG: config, CARTOGRAPHER_TURBO_STATE_DIR: path.join(work, 'turbo'), CARTOGRAPHER_TURBO_URL: `http://127.0.0.1:${apiPort}`, CARTOGRAPHER_SEMANTIC: '0', CARTOGRAPHER_QDRANT_URL: 'http://127.0.0.1:1', CARTOGRAPHER_API_PORT: String(apiPort), CARTOGRAPHER_EMBED_URL: 'http://127.0.0.1:1/v1/embeddings', CARTOGRAPHER_CLAUDE_TRANSCRIPTS_DIR: transcripts, CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR: path.join(work, 'codex'), CARTOGRAPHER_CODEX_ARCHIVED_DIR: path.join(work, 'archives'), CARTOGRAPHER_THUMBNAIL_DIR: path.join(work, 'thumbnails') });
   const vite = spawn(process.execPath, [path.join(root, 'explorer/node_modules/vite/bin/vite.js'), ...(process.argv.includes('--preview') ? ['preview'] : []), '--host', '127.0.0.1', '--port', String(uiPort), '--strictPort'], { cwd: path.join(root, 'explorer'), env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -139,9 +139,21 @@ const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(100);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no horizontal scroll at 390');
-    const navRows = await page.$$eval('header nav button, header .flex-wrap > button', buttons => new Set(buttons.map(b => Math.round(b.getBoundingClientRect().top))).size);
-    assert.equal(navRows, 1, 'the five tabs stay on one row at 390');
-    await page.screenshot({ path: path.join(artifacts, 'image-wall-390.png') });
+    const views = page.getByRole('navigation', { name: 'Explorer views' });
+    for (const width of [390, 360]) {
+      await page.setViewportSize({ width, height: 844 });
+      const tabs = await views.getByRole('button').evaluateAll(buttons => buttons.map(button => {
+        const { top, left, right, width, height } = button.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(button);
+        const label = text.getBoundingClientRect();
+        return { name: button.textContent, top, width, height, fits: label.left >= left && label.right <= right };
+      }));
+      assert.deepEqual(tabs.map(t => t.name), ['memory', 'timeline', 'search', 'images', 'flow', 'internals']);
+      assert.equal(new Set(tabs.map(t => Math.round(t.top))).size, 1, `all six views stay on one row at ${width}: ${JSON.stringify(tabs)}`);
+      assert.ok(tabs.every(t => t.fits && t.width >= 44 && t.height >= 44), `every label fits its touch target at ${width}`);
+      if (width === 390) await page.screenshot({ path: path.join(artifacts, 'image-wall-390.png') });
+    }
 
     assert.deepEqual(errors, []);
     assert.deepEqual(unwanted, []);

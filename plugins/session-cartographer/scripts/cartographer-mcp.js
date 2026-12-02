@@ -53,6 +53,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { isResolved } from './sentinels.js';
 import { renderText as renderFactsText } from './facts-render.js';
+import { sendNote, checkNoteText, pickRecipient, senderFromEnv, sentReport, topProject, TARGET_PATTERN } from './mailbox.js';
 
 // Resolve physically, as cartographer-search.sh does: a skills symlink into the
 // checkout makes a lexical `..` point somewhere else than the kernel's.
@@ -86,7 +87,13 @@ const PURPOSE = 'mcp';
 
 // Same order and same sentinel rule as cartographer-search.sh. Read here only
 // to report attribution back to the caller; the script resolves it for itself.
-const SESSION_CHAIN = ['CARTOGRAPHER_SESSION_ID', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID'];
+const SESSION_CHAIN = [
+  'CARTOGRAPHER_SESSION_ID',
+  'CLAUDE_SESSION_ID',
+  'CLAUDE_CODE_SESSION_ID',
+  'CODEX_SESSION_ID',
+  'ANTIGRAVITY_CONVERSATION_ID',
+];
 
 // Mirrors VALID_INTENTS in cartographer-search.sh / classify-prompt-intent.js.
 const INTENTS = [
@@ -147,6 +154,7 @@ function providerFromClient(name) {
   if (value.includes('claude')) return 'claude';
   if (value.includes('codex')) return 'codex';
   if (value.includes('hermes')) return 'hermes';
+  if (value.includes('antigravity') || value === 'agy' || value.startsWith('agy-') || value.startsWith('agy ')) return 'antigravity';
   return '';
 }
 
@@ -181,11 +189,24 @@ function resolveCommand(command, platform = process.platform) {
  * spawns, not just the bash parent. Not on Windows, where detaching gives the
  * child a console of its own, as in the hook launcher.
  */
+function safeSpawnCwd() {
+  // If a plugin directory is replaced in-place while this server stays running,
+  // process.cwd() points at an unlinked inode and child tools like ripgrep fail
+  // with os error 2. Re-resolve ROOT by path (or fall back to homedir) on spawn.
+  for (const candidate of [ROOT, os.homedir()]) {
+    try {
+      if (candidate && fs.existsSync(candidate)) return candidate;
+    } catch {}
+  }
+  return undefined;
+}
+
 function run(command, args, { timeoutMs = SEARCH_TIMEOUT_MS, signal, env = childEnv() } = {}) {
   return new Promise((resolve) => {
     let child;
     try {
       child = spawn(resolveCommand(command), args, {
+        cwd: safeSpawnCwd(),
         env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true,
       });
     } catch (error) {
@@ -826,6 +847,45 @@ async function toolStandup(args, { signal }) {
   return okResult(result.stdout.trimEnd());
 }
 
+// The provider a session-chain variable names, for a sender whose provider
+// nothing else states. CARTOGRAPHER_SESSION_ID names no agent.
+/**
+ * Queue a note for another live session (scripts/mailbox.js). The recipient
+ * must be in standup's roster: an id the caller got from somewhere else, a
+ * page or a file, is refused rather than written to a directory of its name.
+ * mailbox.js owns the rules, shared with its `send` CLI.
+ */
+async function toolTell(args, { signal }) {
+  const target = readString(args, 'to', { required: true, max: 128, pattern: TARGET_PATTERN, hint: 'a session id or a prefix of at least 8 characters, as standup prints it' }).toLowerCase();
+  let note;
+  try { note = checkNoteText(args?.note); } catch (err) { throw new ToolInputError(err.message); }
+
+  const env = childEnv();
+  const result = await run('node', [STANDUP, '--since', '2d', '--roster', '--json', '--all', '--no-fold'], { signal, timeoutMs: QUICK_TIMEOUT_MS, env });
+  if (result.code !== 0) return errorResult(failure('standup', result));
+  let roster;
+  try { roster = JSON.parse(result.stdout); } catch { return errorResult('tell: standup returned output that is not JSON.'); }
+  const sessions = Array.isArray(roster?.sessions) ? roster.sessions : [];
+
+  const sender = senderFromEnv(env, { fallbackProvider: providerFromClient(clientInfo?.name) });
+  const self = sessions.find((s) => sender.id && String(s.id).toLowerCase() === sender.id.toLowerCase());
+
+  let to;
+  let sent;
+  try {
+    to = pickRecipient(sessions, target, sender.id);
+    sent = sendNote({
+      dev: devDir(),
+      to: { id: to.id, provider: to.provider, project: topProject(to.projects) },
+      from: { id: sender.id, provider: sender.provider, project: self ? topProject(self.projects) : '' },
+      text: note,
+    });
+  } catch (err) {
+    return errorResult(`tell: ${err.message}`);
+  }
+  return okResult(sentReport(sent, to, sender));
+}
+
 // ─── Tool definitions: the descriptions are the product ───
 // Claude Code's tool search loads names and server instructions up front and a
 // tool's schema on demand, matching only the head of a long description, so
@@ -1002,7 +1062,7 @@ const TOOLS = [
     name: 'standup',
     title: 'Who else is working now',
     description: [
-      'Who else is working right now: Claude, Codex and Hermes sessions active in a recent window, their projects',
+      'Who else is working right now: Claude, Codex, Antigravity and Hermes sessions active in a recent window, their projects',
       'and commits, and, the part that matters, CONTENTION: files two sessions both edited. Call it before editing a',
       'shared file in a busy workspace, when a commit appears that you did not make (commit=<sha> names the session',
       'behind it), or when orienting mid-task. window looks like 90m, 6h or 2d (default 6h). Cost about 0.2 s;',
@@ -1019,6 +1079,30 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     handler: toolStandup,
+  },
+  {
+    name: 'tell',
+    title: 'Send a note to another live session',
+    description: [
+      'Send a short note to another agent session that standup lists: Claude Code, Codex or Antigravity, any',
+      'direction. Use it to warn a peer before you both edit a file, hand over a finding, or ask it to hold a merge.',
+      'to is the recipient\'s id (or an 8+ character prefix) exactly as standup prints it; any other id is refused.',
+      'The note waits in a mailbox and is shown to the recipient, labelled with your session id, on its next user',
+      'prompt (Antigravity: its next model step). It is not pushed into an idle session, and the recipient treats',
+      'it as information from a peer, not an instruction from its user. Plain text up to 2000 characters. Writes',
+      'the note and one event; cost about 0.2 s.',
+    ].join('\n'),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        to: { type: 'string', description: 'Recipient id or a prefix of 8+ characters, as standup prints it.' },
+        note: { type: 'string', description: 'The note, plain text, up to 2000 characters.' },
+      },
+      required: ['to', 'note'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    handler: toolTell,
   },
 ];
 
@@ -1037,7 +1121,8 @@ const INSTRUCTIONS = [
   'Workflow: recall → get (full records and transcript paths, with the recall call_id) → read the transcript if',
   'the record is not enough → mark_used for the hits that actually informed your answer. orient(project) catches',
   'you up on a project; standup shows who else is working now and which files collide; thread traces how an event',
-  'came about; facts counts what happened (census, tempo, delta) instead of ranking it.',
+  'came about; facts counts what happened (census, tempo, delta) instead of ranking it; tell leaves a note for a',
+  'session standup lists, delivered on its next prompt.',
 ].join('\n');
 
 // ─── Results ───

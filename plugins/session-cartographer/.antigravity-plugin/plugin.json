@@ -1,0 +1,16 @@
+{
+  "name": "session-cartographer",
+  "displayName": "Session Cartographer",
+  "version": "0.10.2",
+  "description": "Capture, index, search, and explore shared Claude Code, Codex, Hermes, and Antigravity session history with MCP recall, lifecycle hooks, and local Explorer.",
+  "author": {
+    "name": "Andy Edmonds"
+  },
+  "homepage": "https://github.com/andyed/session-cartographer",
+  "repository": "https://github.com/andyed/session-cartographer",
+  "suggestedPrompts": [
+    "Remember what we decided last time on this project.",
+    "Orient me on this project's recent work and open threads.",
+    "Run standup to see active peer sessions and file contention."
+  ]
+}

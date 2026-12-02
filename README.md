@@ -11,13 +11,13 @@ investigation, and connect work whose relationship only becomes apparent later.
 You can work organically without preparing a starting context for every future
 session.
 
-Claude Code and Codex contribute to the same local history and can recall each
-other's work; a read-only adapter brings Hermes history into the corpus too.
-Use `/remember` to find the earlier reasoning and follow it back to its source
-conversation, or browse the Explorer to reconnect with a thread of work.
+Google Antigravity, Claude Code, and Codex share a local history. Ask Antigravity
+to recall a decision from Claude Code, or ask Codex to find the conversation
+where you discussed it in Antigravity. Use `/remember` to find the source, or
+browse it in the Explorer. A read-only adapter also brings in Hermes history.
 
 [Download a release](https://github.com/andyed/session-cartographer/releases) ·
-[Setup guide](docs/SETUP.md) · [Changelog](CHANGELOG.md) ·
+[Install](#install) · [Setup guide](docs/SETUP.md) · [Changelog](CHANGELOG.md) ·
 [Related projects](docs/landscape-survey.md)
 
 <!-- The "Try the Explorer demo" link is out of the opening until gh-pages is
@@ -42,13 +42,16 @@ the Explorer are optional. The default setup keeps your history on your machine.
 | Preserve what emerged | `/wrapup` | Decisions, discoveries, and unfinished questions made easier to return to |
 | Revisit an investigation | `/investigate <bug>` | Earlier diagnoses brought into the current investigation, with hypotheses tracked through verification |
 | Check concurrent work | `/standup` | Recent peer activity, shared-file edits, and commit attribution |
+| Tell another session | `tell` (MCP tool) | A short note delivered into a peer Claude Code, Codex or Antigravity session's next turn |
 | Speed up recall | `/turbo` | Enable, inspect, or disable the shared warm search service |
 | Watch where a session's calls go | `/carto-flow` | The flow map beside the chat, in order, live ([desktop app](docs/FLOW_MAP.md#known-limits)) |
 
 These are Claude Code command names. In Codex, invoke the corresponding skill,
 for example `$session-cartographer:remember` or `$session-cartographer:turbo`,
-and describe the query or action. Project orientation replaces the retired
-Cartographer `/focus` skill.
+and describe the query or action. In Google Antigravity, the plugin registers
+the same bundled skills alongside the `cartographer` MCP tools (`recall`,
+`standup`, `tell`, `orient`, `facts`, etc.), so you can invoke a skill or ask
+naturally. Project orientation replaces the retired Cartographer `/focus` skill.
 
 Additional skills: Codex's `$session-cartographer:setup` diagnoses local semantic
 service access; `/trustmap` proposes Claude Code auto-mode environment settings
@@ -117,7 +120,8 @@ see <a href="docs/FLOW_MAP.md">the flow map</a>.
 <td colspan="2">
 <a href="docs/screenshots/image-wall.webp"><img src="docs/screenshots/image-wall.webp" alt="Image wall grouped by project"></a>
 <br><b>Browse every image sessions wrote.</b> 728 from the last 7 days, read
-from 90 transcripts in 0.8 s and grouped by project.
+from 90 transcripts in 0.8 s and grouped by project, powered by
+<a href="https://github.com/andyed/wunderkammer">Wunderkammer</a>.
 </td>
 </tr>
 </table>
@@ -136,10 +140,15 @@ session started without jq prints a notice saying so.
 
 Download and extract `session-cartographer-<version>.tar.gz` from
 [Releases](https://github.com/andyed/session-cartographer/releases), keeping the
-extracted directory in a stable location. One bundle supports both agents.
-Run the commands for your agent from that directory:
+extracted directory in a stable location. Run the matching commands from that
+directory:
 
 ```bash
+# Google Antigravity (macOS / Linux)
+mkdir -p ~/.gemini/config/plugins
+cp -R "$PWD/plugins/session-cartographer" ~/.gemini/config/plugins/
+# (or with the agy CLI: agy plugin install ./plugins/session-cartographer)
+
 # Codex
 codex plugin marketplace add "$PWD"
 codex plugin add session-cartographer@session-cartographer
@@ -149,7 +158,9 @@ claude plugin marketplace add "$PWD"
 claude plugin install session-cartographer@session-cartographer
 ```
 
-A source checkout can be registered with the same commands.
+A source checkout can be registered with the same commands. For Antigravity
+verification, first-recall steps, and historical backfill, see
+[Antigravity install and first recall](docs/RELEASE_INSTALL.md#antigravity).
 
 **Codex hook approval:** launch the Codex CLI, run `/hooks`, select Session
 Cartographer, and approve its hook definitions. Repeat when an update changes
@@ -257,12 +268,29 @@ have their automatic history. `/standup` reports recent activity and file overla
 [shared-goal briefings and handoff records](docs/STANDUP_SHARED_GOAL_PLAN.md)
 remain planned.
 
+### Notes between sessions
+
+Claude Code, Codex and Antigravity sessions can leave each other notes. The
+`tell` MCP tool queues a note for any session standup lists, and the prompt
+hook delivers it once. Claude Code and Codex receive it on the next user
+prompt. Antigravity receives it before the next model step, so mid-turn too.
+Standup shows `· N notes waiting` until a note is delivered. Use notes for
+what a peer needs before its next move: a shared file you are about to change,
+a commit that landed under it, a handoff. The recipient is told a note comes
+from a peer, not from its user.
+
+From Antigravity, send from the shell with
+`node scripts/mailbox.js send --to <id> --note "<text>"`, because its MCP
+server cannot see the conversation id. Codex delivers only after its user
+approves the new hook in `/hooks`. Details: [MCP](docs/MCP.md) and the
+standup skill.
+
 ### Turbo Mode
 
 Turbo keeps the search index in memory so each recall avoids rereading the corpus.
-One setting covers both agents, in `~/.config/session-cartographer/config.json`.
-Use `/turbo enable`, `/turbo status`, or `/turbo disable` in Claude Code; in Codex,
-invoke `$session-cartographer:turbo` and request the action.
+One setting covers all three agents, in `~/.config/session-cartographer/config.json`.
+Use `/turbo enable`, `/turbo status`, or `/turbo disable` in Claude Code or
+Antigravity; in Codex, invoke `$session-cartographer:turbo` and request the action.
 
 Turbo starts disabled. The `/carto` skill enables it automatically on machines
 with at least 16 GB RAM when the estimated index fits within 8% of RAM; otherwise
@@ -299,11 +327,12 @@ repairs; [turn migration](docs/MIGRATION_TURNS.md) explains transcript indexing.
 ## How it works
 
 ```text
-Claude Code / Codex hooks → shared JSONL event logs
-                            ├── /remember: keyword + optional semantic recall
-                            ├── Explorer: browse sessions and inspect work
-                            ├── digests and /wrapup: activity and judgment
-                            └── Qdrant indexer: semantic event and turn search
+Antigravity / Claude Code / Codex hooks → shared JSONL event logs
+                                          ├── /remember & MCP recall: keyword + optional semantic search
+                                          ├── /standup & tell: peer activity, edit collisions, and live notes
+                                          ├── Explorer: browse sessions, diffs, and the flow map
+                                          ├── digests and /wrapup: activity and judgment
+                                          └── Qdrant indexer: semantic event and turn search
 ```
 
 The portable keyword scorer is bash + awk. The API has a separate JavaScript
@@ -312,7 +341,7 @@ Reciprocal Rank Fusion. Transcript turns are grouped at indexing time; the
 original transcripts remain the source for full context.
 
 The default configuration keeps capture, storage, search, and embeddings local.
-Hooks preserve provider provenance while both agents search the shared corpus.
+Hooks preserve provider provenance while all three agents search the shared corpus.
 The [co-occurrence graph](docs/COOCCURRENCE.md) uses structured project and
 procedure signals to support orientation and procedural recall.
 
@@ -362,7 +391,7 @@ To capture the Explorer with randomized names over your own activity, use the
 - [Provider architecture](docs/PROVIDERS.md), [log schemas](docs/LOG_SCHEMAS.md),
   and [custom hooks](docs/CUSTOM_HOOKS.md)
 - [Explorer architecture](docs/EXPLORER_SPEC.md) and [Internals](docs/INTERNALS.md)
-- [The flow map](docs/FLOW_MAP.md), on main and not yet in a release: the pane
+- [The flow map](docs/FLOW_MAP.md), included in 0.9.0: the pane
   beside the chat and the Explorer's `/flow` page
 - [Demo and evaluation](docs/GHPAGES_DEMO_SPEC.md) and
   [related projects](docs/landscape-survey.md)

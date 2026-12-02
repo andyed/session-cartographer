@@ -10,7 +10,7 @@ import { PassThrough } from 'node:stream';
 
 const fixtureRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'carto-memory-')));
 process.env.CARTOGRAPHER_DEV_DIR = fixtureRoot;
-for (const name of ['CARTOGRAPHER_SESSION_ID', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID']) delete process.env[name];
+for (const name of ['CARTOGRAPHER_SESSION_ID', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_AGENT']) delete process.env[name];
 process.on('exit', () => fs.rmSync(fixtureRoot, { recursive: true, force: true }));
 const { createMemoryHandler, projectMemory, enrichMemory, resolveMemoryFile } = await import('../../explorer/server/memory.js');
 const now = Date.parse('2026-09-09T12:00:00Z');
@@ -182,6 +182,24 @@ test('handler caches only briefly and sees warm array mutations and replacement'
   assert.equal((await invoke(handler, '/api/memory/state', 'POST')).status, 405);
   assert.equal((await invoke(handler, '/api/memory/missing')).status, 404);
   assert.equal((await invoke(handler, '/api/facts/health')).handled, false);
+});
+
+test('manual Refresh sees ingested changes within the cache lifetime and preserves fixed bounds', async () => {
+  for (const endpoint of ['/api/memory/state', '/api/activity-scope']) {
+    const rows = [event('one')];
+    const handler = createMemoryHandler({ getEvents: () => rows, now: () => now, corpusRoot: fixtureRoot });
+    const url = `${endpoint}?from=${now - 60_000}&through=${now}`;
+    const sessions = async suffix => {
+      const { status, body } = await invoke(handler, url + suffix);
+      assert.equal(status, 200);
+      return (body.context || body).sessions.map(session => session.id).sort();
+    };
+    assert.deepEqual(await sessions(''), ['session-a']);
+    rows.push(event('two', { session_id: 'session-b' }), event('out-of-window', { timestamp: now + 1, session_id: 'later' }));
+    assert.deepEqual(await sessions(''), ['session-a']);
+    assert.deepEqual(await sessions('&refresh=1'), ['session-a', 'session-b']);
+    assert.deepEqual(await sessions(''), ['session-a', 'session-b']);
+  }
 });
 
 test('wide enrichment bounds concurrent work without losing session evidence', async () => {

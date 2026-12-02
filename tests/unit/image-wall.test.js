@@ -271,6 +271,44 @@ test('thumbnails: widths snap, other platforms serve originals, and a changed so
   assert.deepEqual(fs.readdirSync(path.join(f.dir, 'race')), [], 'nothing half-made is left behind');
 });
 
+test('thumbnails: a cache folder blocked by a file degrades to originals, and a purged one is re-made', async t => {
+  const f = fixture(t);
+  const file = f.image('big.png', Buffer.concat([png(2000, 1000), Buffer.alloc(300 * 1024)]));
+  const opened = () => ({ artifact: { path: file }, stat: fs.statSync(file), mime: 'image/png', dimensions: { width: 2000, height: 1000, alpha: false } });
+  const sips = f.image('sips', Buffer.from('#!/bin/sh\n'));
+  const calls = [];
+  const exec = async (bin, args) => { calls.push(args); fs.writeFileSync(args.at(-1), 'thumb'); };
+
+  // 2026-11-18: a JPEG sat where ~/Library/Caches/session-cartographer belongs,
+  // so mkdir of <it>/thumbnails threw ENOTDIR and took createExplorerApp down.
+  const blocker = f.image('session-cartographer', Buffer.from('stray jpeg'));
+  const logs = [];
+  let thumbs;
+  assert.doesNotThrow(() => { thumbs = createThumbnailer({ platform: 'darwin', sips, dir: path.join(blocker, 'thumbnails'), exec, log: m => logs.push(m) }); });
+  assert.equal(thumbs.enabled, false);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /disabled.*ENOTDIR/);
+  assert.equal(await thumbs.thumbnail(opened(), 320), null, 'the original is served');
+  assert.equal(calls.length, 0, 'sips is never pointed at a folder that is not there');
+  assert.equal(logs.length, 1, 'logged once, not per request');
+
+  fs.rmSync(blocker);
+  const recovered = await thumbs.thumbnail(opened(), 320);
+  assert.equal(fs.readFileSync(recovered.file, 'utf8'), 'thumb', 'thumbnails come back once the obstacle is gone');
+  assert.equal(thumbs.enabled, true);
+  assert.match(logs.at(-1), /re-enabled/);
+
+  // A cleaner purging the cache under a running server: the folder is re-made
+  // before sips runs, so sips never writes into the missing path.
+  const dir = path.join(f.dir, 'caches', 'session-cartographer', 'thumbnails');
+  const live = createThumbnailer({ platform: 'darwin', sips, dir, exec });
+  fs.rmSync(path.join(f.dir, 'caches', 'session-cartographer'), { recursive: true });
+  const after = await live.thumbnail(opened(), 640);
+  assert.equal(path.dirname(after.file), dir);
+  assert.ok(fs.statSync(path.join(f.dir, 'caches', 'session-cartographer')).isDirectory());
+  assert.equal(fs.readFileSync(after.file, 'utf8'), 'thumb');
+});
+
 test('the UI host routes every image endpoint to the Explorer app', async () => {
   const seen = [];
   const middleware = createExplorerUiMiddleware({ loadApp: async () => ({ app: req => seen.push(req.url), close() {} }) });

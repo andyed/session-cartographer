@@ -28,6 +28,75 @@ Served from `GET /api/internals/origins?window=`, which reads transcripts on
 worker threads and answers `scanning` until all are read. The Express server
 shares one Codex call-evidence reader between the Memory Desk and Internals.
 
+## 0.10.2 (2026-11-29)
+
+- Resolve `CODEX_THREAD_ID` in `scripts/mailbox.js` (`SENDER_CHAIN` / `PROVIDER_BY_SOURCE`) and update `/standup` guidance so Codex shell sends carry a reply address.
+- Collapse linked Git worktrees under arbitrary managed directories (e.g. `worktrees/<name>/`) onto their main checkout in `scripts/contention.js` so file collisions are reported as one `worktree_split` entry.
+
+## 0.10.1 (2026-11-27)
+
+- Send short notes between Claude Code, Codex, and Google Antigravity sessions sharing a local history. Find a peer with `standup`, send with `tell`, and see when a note is queued and delivered.
+- Antigravity can reply from its shell using the conversation ID supplied by the host. Codex users can enable delivery by approving the new prompt hook.
+
+## 0.10.0 (2026-11-25)
+
+### feat(antigravity): full Antigravity capture hooks, transcript indexing, and Explorer / Flow map support
+
+- **Live capture hook bridge (Milestone 2):** Ship plugin-root `hooks.json` and
+  `hooks/antigravity-hook-bridge.cjs` translating Antigravity's camelCase
+  lifecycle payloads and tool schemas (`run_command`, `edit_file`, `write_file`,
+  `replace_file_content`, `search_web`, `read_url_content`) into Cartographer's
+  existing hooks and strict Antigravity stdout JSON (`{"decision":"allow"}`,
+  `{}`, `injectSteps`). Deduplicates `PreInvocation` mid-turn model steps,
+  logs `Antigravity turn completed` on `Stop` (skipping `USER_CANCELED` and
+  `continuationActive`), detects `*/.gemini/antigravity*/brain/*` paths in
+  `common.sh`, and scopes `start-transcript-catch-up.sh` by provider.
+- **Transcript turn adapter, resolver, backfill & standup folding (Milestone 3A):**
+  Add zero-dep `scripts/antigravity-transcript-to-turns.awk` (`turn-antigravity-<sid>-<idx>`)
+  and read-only `scripts/antigravity-source.js` (`conversation_summaries.db`
+  workspace→project resolution, `--show <id>`, and optional `--backfill` for
+  pre-JSONL conversations). Wire `CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR`
+  across `resolve-transcript.sh`, `retro-index.sh --provider antigravity`,
+  `catch-up-transcripts.sh`, `cartographer-search.sh --transcript`, and
+  `standup-silence.js` (`parent_conversation_id` subagent folding).
+- **Explorer transcript viewer, Memory Desk & Flow map (Milestone 3B):** Add
+  Antigravity brain roots to `transcriptRoots()` and `antigravitySessionIndex()`,
+  parse `USER_INPUT` / `PLANNER_RESPONSE` / `tool_calls` / `GENERIC` results
+  (with `<USER_REQUEST>` envelope stripping, uncached+cached token totals, and
+  file reference extraction) in `transcript-evidence.js` and
+  `memory-transcript.js`, wire per-provider derivation in `app.js`, and add full
+  Antigravity session replay to `/flow` (`explorer/server/flowmap.js`).
+
+- **Fix `get()` / `--get` after in-place plugin upgrades or deleted worktrees:**
+  When a long-lived MCP server's working directory was replaced or deleted,
+  `ripgrep` failed with exit 2 (`os error 2: failed to get current working
+  directory`) under `2>/dev/null`, causing `--get` to report every served
+  `evt-*` ID as missing. `cartographer-search.sh --get` now anchors to a live
+  directory, passes `--no-config --no-ignore` on explicit log paths, and falls
+  back to `grep` on any `rg` error (exit > 1); `cartographer-mcp.js` also
+  re-resolves a valid `cwd` on every child spawn.
+
+## 0.9.1 (2026-11-25)
+
+### feat(antigravity): read-only Antigravity plugin, MCP config, and identity (Milestone 1)
+
+- Ship `.antigravity-plugin/plugin.json` and plugin-root `mcp_config.json` in the
+  unified plugin and release archive so Antigravity can query, orient on, inspect,
+  and run peer standups against the shared Claude Code, Codex, and Hermes corpus
+  with no live capture hooks yet.
+- Extend the session-identity chain with `ANTIGRAVITY_CONVERSATION_ID` across
+  `common.sh`, `cartographer-search.sh`, `cartographer-mcp.js`, `session-digest.js`,
+  `cartographer-standup.js`, `record-investigation.sh`, and `log-knowledge-gap.sh`,
+  inferring `provider: "antigravity"` from env or MCP `clientInfo.name`.
+- Add `antigravity` to Explorer's `AgentBadge` (`#9ecbff`, ≥ 10.33:1 contrast on
+  all four dark surfaces), `memory-recall.js`, and `image-wall.js`, and scrub
+  `ANTIGRAVITY_CONVERSATION_ID`/`ANTIGRAVITY_AGENT` across unit, browser, and
+  packaging test harnesses.
+- Track follow-on Milestone 2 (live hook capture bridge) and Milestone 3
+  (transcript indexing + Explorer viewer + optional SQLite backfill) in `TODO.md`.
+
+## 0.9.0 (2026-11-24)
+
 ### fix(index): halve an over-budget embedding input until it fits
 
 `index-event.sh` cuts the embedding input to 1,200 characters and, when the
@@ -84,7 +153,8 @@ direction on every leg, and how full the context window is. The Explorer's
 transcript. In Claude Code the plugin opens the same drawing in a pane beside
 the chat, live (`/carto-flow`); its `flowMap` option switches the pane off.
 It was called the work map while unreleased, and links to `/map` still open
-the page. You's two lanes carry their counts as bare figures beside the
+the page. The center node shows the session’s context fill at the selected replay moment,
+including below 70% and on phone-width maps. You's two lanes carry their counts as bare figures beside the
 arrows; the list under the map says "from you" and "to you".
 
 The pane's ribbon filters the feed by station, and while the Explorer answers
