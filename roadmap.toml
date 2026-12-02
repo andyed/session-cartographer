@@ -867,3 +867,48 @@ done_when = [
   { id = "release-leader", text = "A lightweight release-leader / single-flight lease prevents concurrent sessions from stacking redundant gates on superseded commits" },
   { id = "postmortem-verified", text = "Tested with two simulated peer sessions attempting overlapping gates: the second sees the leader's active gate in standup instead of piling on" },
 ]
+
+# ---- Codex transcript evidence (added 2026-12-02 at wrapup; the work predates the 2026-11-23 conversion) ----
+
+[item.area-codex-transcript-evidence]
+title = "Codex transcript evidence"
+kind = "area"
+docs = ["docs/MCP_CALL_ATTRIBUTION.md", "docs/COMPRESSED_ROLLOUTS.md"]
+notes = "What Codex rollouts prove that the telemetry and the resolver could not see. Neither piece came from TODO.md: both were session work on 2026-11-13, recorded here so the plan names them."
+
+[item.mcp-call-attribution-from-rollouts]
+title = "Attribute sessionless MCP recall calls from the Codex rollout that minted them"
+kind = "feature"
+parent = "area-codex-transcript-evidence"
+spec = "docs/MCP_CALL_ATTRIBUTION.md"
+notes = "A read-time join in the Memory Desk's Recall view; no log is rewritten. Measured 2026-11-13 over 30 days: 953 of 1,278 `mcp` calls had no session, 661 were minted in exactly one rollout, 292 in none, 0 in several. Brief from the session building the session map, not from TODO.md."
+closed = { resolution = "done", at = 2026-11-13, by = "agent", reason = "eed2f5c; live on the Memory Desk since the mirror moved to main that day" }
+
+[item.read-compressed-codex-rollouts]
+title = "Read and index Codex rollouts that have been zstd-compressed or archived"
+kind = "fix"
+parent = "area-codex-transcript-evidence"
+spec = "docs/COMPRESSED_ROLLOUTS.md"
+notes = "Codex compresses a rollout in place about a week after its session. The resolver, the session index and the Explorer's transcript readers read both spellings (e7b9d02); the indexer and the keyword transcript search followed (8cacc75), and 241 archived rollouts were backfilled into the live index (481252c)."
+closed = { resolution = "done", at = 2026-11-14, by = "agent", reason = "e7b9d02, 8cacc75, 481252c; a later fix is bb56389" }
+
+[item.digest-and-internals-read-transcript-evidence]
+title = "The session digest and Internals do not read transcript evidence"
+kind = "feature"
+parent = "area-codex-transcript-evidence"
+relates = ["mcp-call-attribution-from-rollouts"]
+notes = "Only the Memory Desk passes `callEvidence` to `buildRecallIndex`. `session-digest.js` and the Internals aggregate read the record alone, so a Codex session's recall line counts none of its MCP calls and none of their marks (362 results marked used per transcript in the 2026-11-13 window). Whether those readers should report the derived counts beside the exact ones is undecided."
+
+[item.mcp-calls-with-no-rollout-row]
+title = "292 sessionless MCP calls are named by no rollout"
+kind = "research"
+parent = "area-codex-transcript-evidence"
+relates = ["mcp-call-attribution-from-rollouts"]
+notes = "2026-11-13: none of the 292 shares an MCP server process with an attributed call, and 289 of the ids appear in no rollout even as text. 191 fall on 2026-11-06 or later, 122 on 2026-11-07. Which Codex threads made them was not established. Reproduce the count with `node scripts/codex-call-evidence.js --days 30`."
+
+[item.archived-codex-subagent-threads-unindexed]
+title = "Archived Codex subagent threads have no turns in the index"
+kind = "research"
+parent = "area-codex-transcript-evidence"
+relates = ["read-compressed-codex-rollouts", "codex-subagent-threads"]
+notes = "Spot check 2026-12-02: of 40 archived rollouts sampled across 708, 22 have turn 1 in Qdrant and 18 do not. The four missing ones looked up have no turn at indexes 0 to 5, and the two opened are subagent threads with one user message. The backfill note counts 3,032 of 3,032 expected turns, which holds if such threads yield none. Whether they should be searchable is undecided."
