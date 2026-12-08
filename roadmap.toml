@@ -5,9 +5,10 @@
 # under a parent item for its TODO.md section. TODO.md keeps the detail,
 # evidence and settled notes under each item; this file says what is open.
 #
-# No release is named for any item, so none has a phase and every open item is
+# At conversion no release was named for any item, so every open item started
 # in the inbox. Items checked off in TODO.md are closed as done on the date the
 # section or item records, or on the conversion date when it records none.
+# Phases are added only when Andy names a release for an item.
 # View it with: node ../roadmaip/src/cli.mjs view --roadmap roadmap.toml
 
 schema = 1
@@ -15,6 +16,14 @@ schema = 1
 [roadmap]
 id = "session-cartographer"
 title = "Session Cartographer"
+current_phase = "v0-10-3"
+
+# The release after 0.10.2 (tagged 2026-12-01). Andy, 2026-12-02: "add this to
+# our next release" for internals-recall-origin, which landed on main after
+# the 0.10.2 tag.
+[[phase]]
+id = "v0-10-3"
+title = "0.10.3"
 
 # ---- Ranking ----
 
@@ -220,6 +229,7 @@ kind = "area"
 title = "Internals: who started recall, per agent"
 kind = "feature"
 parent = "area-explorer-ui"
+phase = "v0-10-3"
 asked = "usage levels feel to low here … can we split remembers i ask for vs agent invoked? ideally calude vs chatgpt vs agy"
 docs = ["docs/INTERNALS.md"]
 notes = "2026-11-27. The daily trace counted only purpose remember (124 of 1,392 calls in 30 days). Who started recall counts every purpose by the user's latest prompt before each call: asked / agent / hook / no evidence, one row per agent (Claude, Codex, Antigravity). Landed afa7cda. Open: Antigravity slash commands are assumed to be /remember because the prompt hook's trial log does not name the command."
@@ -867,6 +877,51 @@ done_when = [
   { id = "release-leader", text = "A lightweight release-leader / single-flight lease prevents concurrent sessions from stacking redundant gates on superseded commits" },
   { id = "postmortem-verified", text = "Tested with two simulated peer sessions attempting overlapping gates: the second sees the leader's active gate in standup instead of piling on" },
 ]
+
+# ---- Codex transcript evidence (added 2026-12-02 at wrapup; the work predates the 2026-11-23 conversion) ----
+
+[item.area-codex-transcript-evidence]
+title = "Codex transcript evidence"
+kind = "area"
+docs = ["docs/MCP_CALL_ATTRIBUTION.md", "docs/COMPRESSED_ROLLOUTS.md"]
+notes = "What Codex rollouts prove that the telemetry and the resolver could not see. Neither piece came from TODO.md: both were session work on 2026-11-13, recorded here so the plan names them."
+
+[item.mcp-call-attribution-from-rollouts]
+title = "Attribute sessionless MCP recall calls from the Codex rollout that minted them"
+kind = "feature"
+parent = "area-codex-transcript-evidence"
+spec = "docs/MCP_CALL_ATTRIBUTION.md"
+notes = "A read-time join in the Memory Desk's Recall view; no log is rewritten. Measured 2026-11-13 over 30 days: 953 of 1,278 `mcp` calls had no session, 661 were minted in exactly one rollout, 292 in none, 0 in several. Brief from the session building the session map, not from TODO.md."
+closed = { resolution = "done", at = 2026-11-13, by = "agent", reason = "eed2f5c; live on the Memory Desk since the mirror moved to main that day" }
+
+[item.read-compressed-codex-rollouts]
+title = "Read and index Codex rollouts that have been zstd-compressed or archived"
+kind = "fix"
+parent = "area-codex-transcript-evidence"
+spec = "docs/COMPRESSED_ROLLOUTS.md"
+notes = "Codex compresses a rollout in place about a week after its session. The resolver, the session index and the Explorer's transcript readers read both spellings (e7b9d02); the indexer and the keyword transcript search followed (8cacc75), and 241 archived rollouts were backfilled into the live index (481252c)."
+closed = { resolution = "done", at = 2026-11-14, by = "agent", reason = "e7b9d02, 8cacc75, 481252c; a later fix is bb56389" }
+
+[item.digest-and-internals-read-transcript-evidence]
+title = "The session digest and the Internals aggregate do not count transcript-derived recall marks"
+kind = "feature"
+parent = "area-codex-transcript-evidence"
+relates = ["mcp-call-attribution-from-rollouts", "internals-recall-origin"]
+notes = "Only the Memory Desk passes `callEvidence` to `buildRecallIndex`. Internals' who-started-recall view (afa7cda) reads rollout evidence to place a Codex call in its session, but `session-digest.js` and the Internals aggregate still count use marks from the record alone, so a Codex session's recall line counts none of its MCP calls and none of their marks (362 results marked used per transcript in the 2026-11-13 window). Whether those readers should report the derived counts beside the exact ones is undecided."
+
+[item.mcp-calls-with-no-rollout-row]
+title = "292 sessionless MCP calls are named by no rollout"
+kind = "research"
+parent = "area-codex-transcript-evidence"
+relates = ["mcp-call-attribution-from-rollouts"]
+notes = "2026-11-13: none of the 292 shares an MCP server process with an attributed call, and 289 of the ids appear in no rollout even as text. 191 fall on 2026-11-06 or later, 122 on 2026-11-07. Which Codex threads made them was not established. Reproduce the count with `node scripts/codex-call-evidence.js --days 30`."
+
+[item.archived-codex-subagent-threads-unindexed]
+title = "Archived Codex subagent threads have no turns in the index"
+kind = "research"
+parent = "area-codex-transcript-evidence"
+relates = ["read-compressed-codex-rollouts", "codex-subagent-threads"]
+notes = "Spot check 2026-12-02: of 40 archived rollouts sampled across 708, 22 have turn 1 in Qdrant and 18 do not. The four missing ones looked up have no turn at indexes 0 to 5, and the two opened are subagent threads with one user message. The backfill note counts 3,032 of 3,032 expected turns, which holds if such threads yield none. Whether they should be searchable is undecided."
 
 [item.standup-orca-dogfood]
 title = "Dogfood Orca for cross-device standup handoffs"
