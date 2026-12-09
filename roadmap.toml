@@ -935,3 +935,17 @@ done_when = [
   { id = "gate-drill", text = "Simultaneous no-op claims across linked worktrees and independent clones do not start a second run, nor does a disconnected host free the slot. A late receipt cannot close the replacement; verified prior same-tree proof stays available separately." },
   { id = "standup-next", text = "Record what to adopt: one gate owner, an action-first briefing, and completion tied to the exact attempt and commit." },
 ]
+
+# ---- Packaging standards (added 2026-12-08) ----
+
+[item.agent-plugins-spec-watch]
+title = "Watch the Agent Plugins spec; adopt once a host we use loads it and hooks are published"
+kind = "research"
+asked = "Andy, 2026-12-08: \"should we adopt https://github.com/agentplugins/agent-plugins-spec ?\" then, after the recommendation to wait: \"Add to roadmap.\""
+docs = ["https://github.com/agentplugins/agent-plugins-spec", "https://agent-plugins.org"]
+notes = "Not adopted yet. Spec 1.0.0 (published) covers only a root `plugin.json` (closed field list, required `$schema` and `name`, client data under `extensions`) and a root `mcp.json` using `${PLUGIN_ROOT}`; `skills/*/SKILL.md` already matches. Hooks exist only in the 1.1.0 working draft (SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop); commands, agents and `userConfig` have no place. Neither the README nor the spec names a supporting host. Adopting now would add a fourth manifest beside `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json` and `.mcp.json`, against one-source-of-each-fact. When adopted, generate the spec files from one source at release, as the hook mirrors are kept in sync, not by hand. Read 2026-12-08; the 1.1.0 hooks section past section 7.3.4 was not read verbatim."
+done_when = [
+  { id = "host-loads-it", text = "Claude Code or Codex documents loading a root plugin.json/mcp.json in the Agent Plugins format, checked against its release notes or by installing a test plugin" },
+  { id = "hooks-published", text = "A published (not draft) spec version defines hooks, and each of our hook events in hooks/hooks.json and hooks/codex-hooks.json is mapped to a spec event or listed as unmapped" },
+  { id = "decision", text = "Adopt or decline recorded here; if adopted, the spec manifests are generated from the existing manifests at release and a test fails when they drift" },
+]
