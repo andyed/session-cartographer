@@ -201,6 +201,84 @@ Codex MCP calls carry no session (`attribution_status: "no_session"`): the probe
 cannot resolve their transcripts, and their `get` and `mark_used` rows cannot
 join a call.
 
+## Why abandoned calls fail
+
+Coded 2026-12-09. The probe ran on all time and reproduced the hit-rate gate
+exactly (first-access MRR 0.1631, 730 of 780 ordered calls). It located 386
+bad-abandonment calls: 176 `remember`, 210 `mcp`. Sixty were drawn by seed, 30
+from each purpose, and two independent coders read each call's prompt, query,
+served results, next text and tool calls, opening the transcript when those
+left the code open. Each coded 40 calls; 20 were coded by both.
+
+| primary code | meaning | coder A (40) | coder B (40) |
+|---|---|---:|---:|
+| ABSENT | the thing wanted was never captured, checked by grepping the five logs | 13 | 6 |
+| REDUNDANT | the agent answered faster from the repo, git or a file it read next | 10 | 11 |
+| NOISE | results shared words with the query but not its meaning | 5 | 8 |
+| BAD_QUERY | the query could not match the intent: misspelling, dictation error, keyword soup | 0 | 3 |
+| CHAIN | a sibling recall in the same turn did the work | 6 | 5 |
+| NOT_A_NEED | a smoke test, a fixture query, a flag passed as the query | 4 | 1 |
+| OTHER | used a hit without marking it, or an orientation digest read whole | 2 | 6 |
+
+On the 20 shared calls the coders gave the same primary code 9 times (Cohen's
+κ 0.35). Most disagreements fall between ABSENT, REDUNDANT and NOISE, which are
+not exclusive: a call can serve noise for something never captured while the
+agent is already reading the code that answers it. The split among those three
+is not established. What both coders agree on:
+
+- **About 30% are not retrieval failures.** CHAIN, NOT_A_NEED and OTHER
+  together are 12 of 40 for each coder. Bad abandonment overstates failure by
+  that much.
+- **About a quarter lose a race.** In REDUNDANT calls the agent ran recall
+  beside `git log`, `rg` or a file read, often in parallel, and the local tool
+  answered first. Several of those calls had served relevant results.
+- **The rest split between retrieval and coverage**, by an amount the coding
+  cannot fix: 18 of 40 (A) and 17 of 40 (B) are NOISE, BAD_QUERY or ABSENT.
+
+### Patterns both coders reported
+
+**Measurement.**
+
+- An agent acts on a served hit without marking it: `git show` of the hit's
+  commit, a Read of the file it names, or a paraphrase in the next text. The
+  probe's handle match covers event ids, transcripts and sessions, not commit
+  hashes or file paths printed in a summary.
+- Sibling recalls fire two to five in a turn, in sequence or in parallel, and
+  the useful one can come before or after the abandoned one.
+  `recalls_before_next_text` sees only later calls.
+- Orientation calls (`recent activity`) return a digest read whole, and
+  freshness checks ("anything newer?") correctly return nothing. Neither is a
+  lookup, and neither has a result to mark.
+
+**Ranking.**
+
+- Hermes molt and ledger chunks and `Plan updated: step N of M` rows fill
+  results by recency on unrelated queries.
+- An agent's own recall commands and recall-session wrapups come back as hits.
+- A project-specific sense of a common word (library, portfolio, lamp, camera,
+  native) outranks the meaning the prompt intended.
+- Conversation turns that hold the answer, such as a correction from the user
+  or an earlier quoted rejection, lose to commits and research rows.
+
+**Input.**
+
+- Dictated misspellings return nothing useful and get no fuzzy fallback.
+- `--touch` passed as the query string runs as a search without a warning.
+
+**Coverage.** Work from earlier the same day, and material that lives only in
+raw transcripts or in repository files, reads as absent from the event logs.
+
+### What the coded sample does not cover
+
+73% of no-access calls (1,998 of 2,734) cannot be located, nearly all for want
+of a session: Codex and Antigravity MCP calls since October.
+`scripts/codex-call-evidence.js` attributes about 70% of the Codex ones by the
+rollout that minted the call id ([MCP_CALL_ATTRIBUTION.md](MCP_CALL_ATTRIBUTION.md)),
+but this probe does not use it yet. Antigravity MCP calls have no equivalent.
+
+Per-call codes quote private prompts and stay outside the repository, in
+`~/Documents/dev/.carto/reports/abandonment-coding-2026-12-09/`.
+
 ## Running it
 
 ```bash
