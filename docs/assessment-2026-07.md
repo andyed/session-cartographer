@@ -201,27 +201,31 @@ provider cheap later. Skills remain the Codex write path for rich events
 
 ## Implementation update (2026-07-19)
 
-The first value-instrumentation pass is now implemented:
+The assessment above measured coverage: how much of the work reached the index.
+Acting on it showed that coverage overstated value. Faults in capture and display made the
+indexed data look healthier than the recall people actually got, and the
+retrieval metric could not tell useful results from noise. This pass fixed the
+measurement first, then the capture.
 
-- `/remember` searches and result-use touches share an exact `call_id`, plus
-  purpose/session/provider attribution. The MRR report excludes ambiguous
-  legacy traffic by default and no longer lets one later touch credit multiple
-  search calls.
-- A non-blocking SessionStart catch-up incrementally ingests recent Codex
-  transcripts. The first live run added 267 Codex turns (332 → 599) and moved
-  freshness from July 17 to the current July 19 session.
-- Embed input is bounded independently from the stored turn body. Service and
-  embedding failures are logged and return nonzero; incomplete sessions stay
-  retryable instead of being silently checkpointed.
-- Codex desktop sessions rooted at the generic `~/Documents/dev` workspace are
-  attributed from the dominant repository workdir in tool calls. Without this,
-  484 of 599 Codex points were incorrectly filed under project `dev` and hidden
-  by normal project filters.
-- A live recall check exposed and fixed an over-escaped jq control-character
-  range that deleted most letters `a` through `u` from semantic result display.
-  Stored summaries and embeddings were intact; the fused CLI output is now
-  readable and regression-covered.
+| Problem | Fix | Evidence |
+|---|---|---|
+| A result use could not be tied to the search that served it, so one later use could credit several searches, and audit and benchmark traffic mixed with real use. | Every search and every result use now carry the same `call_id`, plus purpose, session and provider. The MRR report drops calls it cannot attribute. | The pre-change MRR (0.058 over 31 calls) is retired as a baseline: it mixed traffic types and guessed attributions. |
+| Codex work reached the index only when someone ran a manual backfill. | A non-blocking SessionStart hook ingests new Codex transcripts incrementally, with checkpoints. | First live run: Codex turns 332 → 599, index freshness from 2026-07-17 to the running session. |
+| Long turns failed to embed and were dropped without an error. | Embed input is capped separately from the stored turn text. Failures are logged and exit nonzero, and an incomplete session stays retryable instead of being checkpointed. | The catch-up run finished with zero embed failures; any future failure is reported. |
+| Codex desktop sessions opened at the workspace root were filed under project `dev`, which normal project filters hide. | The project is taken from the repository where the session's tool calls ran. | 484 of 599 Codex points moved from `dev` to their real projects. |
+| Semantic results displayed with most letters from `a` to `u` missing. | An over-escaped `jq` character range was corrected; a regression test covers it. | Stored summaries and embeddings were intact; only the display was broken. |
 
-The pre-change MRR value (0.058 across 31 calls) is not a trustworthy baseline:
-it mixes audit/benchmark traffic and ambiguous event-only touch attribution.
-The useful baseline begins with post-change `purpose=remember` calls.
+**Outcome since.** With attribution in place, the report covers 780 real
+`/remember` calls through 2026-12-09:
+
+- Explicit-use rate 31.9%; first-use MRR 0.149. That is the comparable figure
+  to the retired 0.058, though the earlier number was not a sound baseline.
+- 65.6% of calls lead to no recorded access. That is the gap the next ranking
+  work targets.
+- The latency problem identified above was solved by a warm shared service
+  rather than by the awk tuning. Calls answered by the warm service return in
+  p50 0.29 s and p95 1.7 s; calls through the cold CLI took p50 20 s. Design and
+  measurements: [TURBO_MODE_SPEC.md](TURBO_MODE_SPEC.md),
+  [INTERNALS.md](INTERNALS.md).
+
+Reproduce the figures with `node scripts/hit-rate-report.js`.
