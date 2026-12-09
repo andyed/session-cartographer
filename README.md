@@ -409,6 +409,11 @@ To capture the Explorer with randomized names over your own activity, use the
   Relevant to retrieving implementation references alongside Cartographer's
   session-history recall. An effectiveness evaluation is backlogged.
 
+- [Mnemos MCP](https://github.com/Riley-Coyote/mnemos-mcp) — Local,
+  agent-written continuity: selected memories and handoffs carry into later
+  sessions. A complement to Cartographer's source-backed session recall.
+  See the [comparison](docs/landscape-survey.md#mnemos-mcp).
+
 See the [landscape survey](docs/landscape-survey.md) for more related projects.
 
 ## Credits and license

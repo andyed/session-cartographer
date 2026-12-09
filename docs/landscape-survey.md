@@ -96,6 +96,33 @@ architectures.
 | [claude-memory-context](https://github.com/malbers/claude-memory-context) | 3 (n/a) | 2026-09-19 | Michael Albers's `current.md` handoffs, typed memory files, `/savestate`, decision statuses. |
 | [claude-code-memory](https://github.com/gajakannan/claude-code-memory) | 2 (2) | 2026-06-29 | Tree-sitter + Qdrant code index. |
 
+### Mnemos MCP
+
+Reviewed 2026-12-03 against the [project README](https://github.com/Riley-Coyote/mnemos-mcp)
+and [Hermes guide](https://github.com/Riley-Coyote/mnemos-mcp/blob/main/HERMES_INSTALL.md);
+not installed or benchmarked against Cartographer.
+
+| | Mnemos | Session Cartographer |
+|---|---|---|
+| What is kept | The agent chooses and writes durable notes, corrections and handoffs in local SQLite. It is not a passive transcript or code index. | Hooks capture session evidence without an LLM at capture; a read-only adapter ingests Hermes history. Recall can lead back to source events or transcript excerpts. |
+| How it returns | Startup and post-compaction hooks for Claude Code and Codex; Claude Code can surface brief prompt-level cues. Hermes has a documented additive sidecar mode. | Project- and time-scoped recall, source inspection, and explicit project handoffs; bounded prompt cues and startup handoffs are already areas of work. |
+| Strongest use | Carry a working preference, correction, or next step into a new session without reconstructing it every time. | Find or verify what happened, including details nobody thought to save, across sessions and providers. |
+
+The useful pattern to borrow is a short, inspectable handoff surfaced at the
+right boundary, not a second memory store or an unattended summarizer. Test a
+fresh-session task and a post-compaction task, with an intentionally stale
+handoff and a decision nobody saved. Compare correct continuation, useful
+verifiable recall, and context added. Keep any cue linked to its source and
+let observed evidence beat an outdated note.
+
+Mnemos's own benchmark reports 42% factual recall versus 43% for the same
+written memories made available as searchable plain files in one condition.
+That is evidence about its own task set, not a Mnemos-versus-Cartographer
+result. The product difference worth testing is how it gets useful notes
+written and puts them back in context. Local storage also does not mean
+local inference; recalled notes can reach the active model, and Mnemos
+documents separately opt-in provider-backed features.
+
 ## 2. Passive transcript recall (SC's category)
 
 | Project | Stars (March) | Capture | Retrieval | Agents | Leaves the machine by default |
