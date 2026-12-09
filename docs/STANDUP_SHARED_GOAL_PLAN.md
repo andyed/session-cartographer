@@ -4,7 +4,7 @@ Planning baseline: September 23, 2026. This document specifies a future coordina
 
 ## Job to be done
 
-An agent starting or resuming work should be able to answer: **What are we trying to finish together, who is doing which part, what can I use or unblock, and what needs coordination before integration?** A project roster and a collision warning answer only the last question. The July [Claude–Codex assessment](assessment-2026-07.md) identified a recency handoff as the next cross-provider opportunity, and the [Memory work desk](WORK_DESK.md) already distinguishes observed activity from an explicit handoff.
+An agent starting or resuming work should be able to answer: **What are we trying to finish together, who is doing which part, what can I use or unblock, and what needs coordination before integration?** A project roster and a collision warning answer only the last question. The [cross-provider assessment](assessment-2026-07.md) shows every agent already recalls the others' archived work; a recency handoff covers the last few minutes, and the [Memory work desk](WORK_DESK.md) already distinguishes observed activity from an explicit handoff.
 
 The shared goal is an explicit grouping decision. Same repository, matching files, similar prompts, or simultaneous activity may suggest related work, but cannot create goal membership. A session can have no goal, and a user may link sessions in different repositories to one goal.
 

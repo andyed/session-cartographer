@@ -81,8 +81,7 @@ that is deliberately not done here.
 building the BM25 index another ~1.2 s; a warm keyword recall is then ~30 ms
 median, ~46–57 ms p95. This is the whole argument for Turbo — the portable CLI
 pays a proportional cost on every call. On this corpus the portable path is
-~670 ms wall, faster than the 7–15 s the [July assessment](assessment-2026-07.md)
-measured, because the CLI now pre-filters each log with `grep` before the awk
+~670 ms wall, because the CLI now pre-filters each log with `grep` before the awk
 scorer sees it; Turbo through the CLI is ~270 ms wall, of which roughly 40 ms
 is the server and the rest is node client startup and telemetry. On a real
 corpus with longer summaries the portable path scales with bytes on disk and
