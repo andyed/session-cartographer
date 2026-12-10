@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import {
+  antigravityPromptLine,
   classifyRecallCall,
   codexPromptLine,
   claudePromptLine,
@@ -56,6 +57,17 @@ test('Codex lines: both rollout shapes, without the AGENTS.md preamble', () => {
   assert.equal(codexPromptLine(assistant), null);
 });
 
+test('Antigravity lines: typed USER_INPUT rows, prompt only, without harness metadata', () => {
+  const row = (extra) => JSON.stringify({ type: 'USER_INPUT', source: 'USER_EXPLICIT', created_at: '2026-12-01T10:00:00Z', ...extra });
+  assert.deepEqual(
+    antigravityPromptLine(row({ content: '<USER_REQUEST>\ndid we fix this?\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\ncursor at a.js\n</ADDITIONAL_METADATA>' })),
+    { at: Date.parse('2026-12-01T10:00:00Z'), text: 'did we fix this?' },
+  );
+  assert.equal(antigravityPromptLine(row({ source: 'SYSTEM', content: '<USER_REQUEST>x</USER_REQUEST>' })), null);
+  assert.equal(antigravityPromptLine(JSON.stringify({ type: 'PLANNER_RESPONSE', content: 'USER_INPUT' })), null);
+  assert.equal(antigravityPromptLine(row({ content: '<ADDITIONAL_METADATA>only</ADDITIONAL_METADATA>' })), null);
+});
+
 test('a call belongs to the latest prompt before it', () => {
   const t0 = Date.parse('2026-11-20T10:00:00Z');
   const prompts = [
@@ -102,6 +114,7 @@ function corpus(t) {
   const claudeSession = 'c1aude00-0000-4000-8000-000000000001';
   const codexSession = '01a00000-0000-7000-8000-000000000002';
   const agySession = 'a9900000-0000-4000-8000-000000000003';
+  const agyTranscriptSession = 'a9900000-0000-4000-8000-000000000004';
 
   writeJsonl(path.join(dir, 'claude', '-repo', `${claudeSession}.jsonl`), [
     { type: 'user', timestamp: iso(50), message: { content: '<command-message>remember</command-message>\n<command-name>/remember</command-name>' } },
@@ -112,6 +125,13 @@ function corpus(t) {
   writeJsonl(rollout, [
     { timestamp: iso(55), type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '# AGENTS.md instructions for /repo' }] } },
     { timestamp: iso(54), type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'pull the search console numbers' }] } },
+  ]);
+
+  // Antigravity brain transcript: the prompt sits inside <USER_REQUEST>.
+  const agyTranscript = path.join(dir, 'brain', agyTranscriptSession, '.system_generated', 'logs', 'transcript.jsonl');
+  writeJsonl(agyTranscript, [
+    { step_index: '0', source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: iso(40), content: '<USER_REQUEST>\n/remember turbo latency\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nopen file: a.js\n</ADDITIONAL_METADATA>' },
+    { step_index: '5', source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: iso(15), content: '<USER_REQUEST>\nfix the android build\n</USER_REQUEST>' },
   ]);
 
   writeJsonl(path.join(dir, 'search-calls.jsonl'), [
@@ -127,6 +147,9 @@ function corpus(t) {
     // Antigravity: prompts known only from the hook log.
     { timestamp: iso(20), call_id: 'call-a1', purpose: 'mcp', provider: 'antigravity', session_id: agySession },
     { timestamp: iso(10), call_id: 'call-a2', purpose: 'mcp', provider: 'antigravity', session_id: agySession },
+    // Antigravity MCP: no session on the record; its transcript minted the id.
+    { timestamp: iso(39), call_id: 'call-g1', purpose: 'mcp', provider: 'antigravity', session_id: '' },
+    { timestamp: iso(14), call_id: 'call-g2', purpose: 'mcp', provider: 'antigravity', session_id: '' },
     // Another caller, and one call outside the 7-day window.
     { timestamp: iso(5), call_id: 'call-f1', purpose: 'feed', provider: 'feed', session_id: '' },
     { timestamp: new Date(now - 9 * 86400000).toISOString(), call_id: 'call-old', purpose: 'mcp', provider: 'claude', session_id: claudeSession },
@@ -139,6 +162,8 @@ function corpus(t) {
   const minted = new Map([
     ['call-x1', new Set([codexSession])],
     ['call-x2', new Set([codexSession, '01a00000-0000-7000-8000-000000000009'])],
+    ['call-g1', new Set([agyTranscriptSession])],
+    ['call-g2', new Set([agyTranscriptSession])],
   ]);
   const evidenceCalls = [];
   const callEvidence = { async since(since) { evidenceCalls.push(since); return { status: 'complete', evidence: { minted }, rollouts: 1, pending: 0 }; } };
@@ -149,6 +174,7 @@ function corpus(t) {
       paths: { searchCalls: path.join(dir, 'search-calls.jsonl'), promptTrial: path.join(dir, 'trial.jsonl'), claudeProjects: path.join(dir, 'claude') },
       callEvidence,
       listRollouts: () => [{ file: rollout, session_id: codexSession }],
+      listAntigravity: () => [{ file: agyTranscript, session_id: agyTranscriptSession }],
       // Inline scan: same reader the workers run, without spawning threads.
       scan: async (entries) => Promise.all(entries.map((entry) => scanSessionPrompts(entry.file, entry.provider))),
       now: () => now,
@@ -164,7 +190,10 @@ test('origin source attributes every in-window call exactly once, per provider',
   // Only the uniquely minted call gets a session; ambiguity is not attribution.
   assert.deepEqual(snap.totals.codex, { asked: 0, agent: 1, hook: 0, unknown: 2 });
   assert.equal(snap.basis.codex.no_session, 2);
-  assert.deepEqual(snap.totals.antigravity, { asked: 1, agent: 1, hook: 0, unknown: 0 });
+  // Two from the hook log (slash command, plain prompt), two sessionless
+  // calls placed by the transcript that minted them (/remember, plain prompt).
+  assert.deepEqual(snap.totals.antigravity, { asked: 2, agent: 2, hook: 0, unknown: 0 });
+  assert.equal(snap.basis.antigravity.remember, 1);
   assert.equal(snap.basis.antigravity.slash_command, 1);
   assert.deepEqual(snap.totals.other, { asked: 0, agent: 0, hook: 0, unknown: 1 });
   assert.deepEqual(snap.providers, ['claude', 'codex', 'antigravity', 'other']);
@@ -172,12 +201,12 @@ test('origin source attributes every in-window call exactly once, per provider',
   // Independent count: every in-window call lands in exactly one cell, and the
   // out-of-window call in none.
   const cells = Object.values(snap.totals).flatMap((origins) => Object.values(origins));
-  assert.equal(cells.reduce((sum, n) => sum + n, 0), 9);
-  assert.equal(snap.coverage.calls, 9);
+  assert.equal(cells.reduce((sum, n) => sum + n, 0), 11);
+  assert.equal(snap.coverage.calls, 11);
   const daily = snap.daily.flatMap((day) => Object.values(day.providers).flatMap((origins) => Object.values(origins)));
-  assert.equal(daily.reduce((sum, n) => sum + n, 0), 9);
+  assert.equal(daily.reduce((sum, n) => sum + n, 0), 11);
   assert.equal(snap.daily.at(-1).date, new Date(now).toISOString().slice(0, 10));
-  assert.equal(snap.coverage.transcripts, 2);
+  assert.equal(snap.coverage.transcripts, 3);
   assert.ok(evidenceCalls[0] < now - 7 * 86400000, 'evidence is read from before the window opens');
 });
 
@@ -199,7 +228,7 @@ test('origin source answers "scanning" rather than partial counts', async (t) =>
   let snap;
   for (let i = 0; i < 20 && snap?.status !== 'complete'; i++) snap = await source.snapshot('all');
   assert.equal(snap.status, 'complete');
-  assert.equal(snap.coverage.calls, 10);
+  assert.equal(snap.coverage.calls, 12);
 });
 
 test('origin source reports unreadable transcripts instead of dropping them', async (t) => {
@@ -208,9 +237,12 @@ test('origin source reports unreadable transcripts instead of dropping them', as
     ...options,
     scan: async (entries) => entries.map((entry) => ({ file: entry.file, provider: entry.provider, readable: false, reason: 'zstd', prompts: [], minted: [] })),
   }).snapshot('7d');
-  assert.equal(snap.coverage.unreadableTranscripts, 2);
+  assert.equal(snap.coverage.unreadableTranscripts, 3);
   assert.deepEqual(snap.totals.claude, { asked: 0, agent: 0, hook: 1, unknown: 2 });
   assert.equal(snap.basis.claude.no_transcript, 2);
+  // An unreadable Antigravity transcript is a gap, not a fallback to nothing:
+  // its sessionless calls stay unknown.
+  assert.equal(snap.totals.antigravity.unknown, 2);
 });
 
 test('/api/internals/origins serves the source and validates the window', async (t) => {

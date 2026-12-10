@@ -9,9 +9,10 @@
  * for the next request. Partial counts are not served: an unread transcript
  * would show up as calls missing from one origin, not as a gap.
  *
- * Codex MCP calls are logged without a session. Their session comes from the
- * shared call-evidence source (a call id minted in exactly one rollout); a
- * call whose id was minted in none or several stays "unknown".
+ * Codex and Antigravity MCP calls are logged without a session. Their session
+ * comes from the shared call-evidence source (a call id minted in exactly one
+ * rollout or Antigravity transcript); a call whose id was minted in none or
+ * several stays "unknown".
  *
  * Read-only: nothing here writes a log.
  */
@@ -19,7 +20,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { listCodexRollouts } from '../../scripts/codex-call-evidence.js';
+import { listAntigravityTranscripts, listCodexRollouts } from '../../scripts/codex-call-evidence.js';
 import { parseJsonl } from '../../scripts/recall-join.js';
 import { callTime, foldRecallOrigins, hookLogPrompts, providerBucket } from '../../scripts/recall-origin.js';
 import { isResolved } from '../../scripts/sentinels.js';
@@ -93,6 +94,7 @@ export function createRecallOriginSource({
   callEvidence = createCallEvidenceSource(),
   scan = scanPromptsInWorkers,
   listRollouts = listCodexRollouts,
+  listAntigravity = listAntigravityTranscripts,
   budgetMs = RECALL_ORIGIN_BUDGET_MS,
   now = Date.now,
 } = {}) {
@@ -100,6 +102,7 @@ export function createRecallOriginSource({
   let running = null;
   let claudeIndex = null;
   let codexIndex = null;
+  let antigravityIndex = null;
   let logs = null;
 
   function readLogs() {
@@ -123,6 +126,15 @@ export function createRecallOriginSource({
       codexIndex = { at: now(), since, files };
     }
     return codexIndex.files;
+  }
+
+  function antigravityTranscripts(since) {
+    if (!antigravityIndex || now() - antigravityIndex.at > LIST_TTL_MS || antigravityIndex.since > since) {
+      const files = new Map();
+      for (const transcript of listAntigravity({ since })) if (isResolved(transcript.session_id)) files.set(transcript.session_id, transcript.file);
+      antigravityIndex = { at: now(), since, files };
+    }
+    return antigravityIndex.files;
   }
 
   const unread = (entries) => entries.filter((entry) => scans.get(entry.file)?.identity !== entry.identity);
@@ -175,8 +187,10 @@ export function createRecallOriginSource({
         return at !== null && at >= sinceMs && at <= nowMs;
       });
 
-      // Codex MCP calls carry no session; the rollout that minted the id does.
-      const sessionless = calls.filter((call) => !isResolved(call.session_id) && providerBucket(call.provider) === 'codex');
+      // Codex and Antigravity MCP calls carry no session; the transcript that
+      // minted the id does.
+      const sessionless = calls.filter((call) => !isResolved(call.session_id)
+        && ['codex', 'antigravity'].includes(providerBucket(call.provider)));
       let minted = null;
       let evidenceStatus = 'not_needed';
       if (sessionless.length) {
@@ -197,12 +211,16 @@ export function createRecallOriginSource({
       // Transcripts for the sessions these calls belong to.
       const claude = claudeTranscripts();
       const codex = codexRollouts(sinceMs - EVIDENCE_SLACK_MS);
+      const antigravity = antigravityTranscripts(sinceMs - EVIDENCE_SLACK_MS);
+      const fileFor = (provider, session) => (provider === 'claude' ? claude.get(session)
+        : provider === 'codex' ? codex.get(session)
+          : provider === 'antigravity' ? antigravity.get(session) : null);
       const wanted = new Map();
       for (const call of calls) {
         const session = sessionFor(call);
         if (!session) continue;
         const provider = providerBucket(call.provider);
-        const file = provider === 'claude' ? claude.get(session) : provider === 'codex' ? codex.get(session) : null;
+        const file = fileFor(provider, session);
         if (file && !wanted.has(file)) {
           const entry = statEntry(file, provider);
           if (entry) wanted.set(file, entry);
@@ -220,12 +238,16 @@ export function createRecallOriginSource({
         if (!result.readable) { unreadable++; continue; }
         transcriptPrompts.set(entry.file, result.prompts);
       }
+      // An Antigravity session without a readable transcript falls back to
+      // the prompt hook's log, as every Antigravity session did before
+      // transcripts were read.
       const promptsFor = (provider, session) => {
         if (provider === 'claude' || provider === 'codex') {
-          const file = (provider === 'claude' ? claude : codex).get(session);
+          const file = fileFor(provider, session);
           return file ? transcriptPrompts.get(file) || null : null;
         }
-        return hookPrompts.get(session) || null;
+        const file = provider === 'antigravity' ? fileFor(provider, session) : null;
+        return (file && transcriptPrompts.get(file)) || hookPrompts.get(session) || null;
       };
 
       const fold = foldRecallOrigins({ calls, sessionFor, promptsFor, sinceMs, nowMs });

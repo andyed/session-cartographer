@@ -23,12 +23,16 @@
  *                are logged without a session, so the session comes from the
  *                rollout that minted the call id (codex-call-evidence.js; an
  *                id merely quoted in a rollout proves nothing).
- *   antigravity  no readable transcript; the prompt hook's trial log
- *                (recall-on-prompt-trial.jsonl) keeps one row per prompt with
- *                why it did or did not fire, but no prompt text. A row with a
- *                cue is "asked"; a slash command is counted as asked but
- *                reported separately (basis slash_command), because the log
- *                does not say which command it was.
+ *   antigravity  brain transcripts (.system_generated/logs/transcript.jsonl),
+ *                USER_INPUT rows with the prompt inside <USER_REQUEST>. MCP
+ *                calls under Antigravity are logged without a session too; the
+ *                transcript that minted the call id names it, as for Codex.
+ *                A session with no transcript falls back to the prompt hook's
+ *                trial log (recall-on-prompt-trial.jsonl): one row per prompt
+ *                with why it did or did not fire, but no prompt text. A row
+ *                with a cue is "asked"; a slash command is counted as asked
+ *                but reported separately (basis slash_command), because the
+ *                log does not say which command it was.
  *
  * Read-only: nothing here writes a log.
  */
@@ -115,13 +119,40 @@ export function codexPromptLine(line) {
 }
 
 /**
+ * An Antigravity transcript line → { at, text } for a typed prompt, else null.
+ * The prompt sits inside <USER_REQUEST>, beside harness <ADDITIONAL_METADATA>
+ * and <USER_SETTINGS_CHANGE> blocks (as stripAntigravityUserEnvelope in
+ * explorer/server/transcript-evidence.js reads it). Every USER_INPUT row in
+ * 124 transcripts on 2026-12-09 had source USER_EXPLICIT; any other source is
+ * not a person typing.
+ */
+export function antigravityPromptLine(line) {
+  if (!line.includes('"USER_INPUT"')) return null;
+  let row;
+  try { row = JSON.parse(line); } catch { return null; }
+  if (row?.type !== 'USER_INPUT') return null;
+  if (row.source !== undefined && row.source !== 'USER_EXPLICIT') return null;
+  const at = Date.parse(row.created_at ?? row.timestamp);
+  if (!Number.isFinite(at) || typeof row.content !== 'string') return null;
+  const stripped = row.content
+    .replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/gu, '')
+    .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/gu, '');
+  const request = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/u.exec(stripped)?.[1]
+    ?? stripped.replace(/<\/?USER_REQUEST>/gu, '');
+  const text = request.trim();
+  return text ? { at, text } : null;
+}
+
+/**
  * One pass over a transcript: its prompts in order and, for a Codex rollout,
  * the call ids it minted. Unreadable files are reported, never skipped.
  */
 export async function scanSessionPrompts(file, provider) {
   const result = { file, provider, readable: true, reason: null, prompts: [], minted: [] };
   if (isCompressedTranscript(file) && !canReadZstd) return { ...result, readable: false, reason: 'zstd' };
-  const parse = provider === 'codex' ? codexPromptLine : claudePromptLine;
+  const parse = provider === 'codex' ? codexPromptLine
+    : provider === 'antigravity' ? antigravityPromptLine
+      : claudePromptLine;
   try {
     const lines = readline.createInterface({ input: transcriptStream(file), crlfDelay: Infinity });
     for await (const line of lines) {

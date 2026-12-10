@@ -7,8 +7,9 @@ import { agentColor } from './AgentBadge';
  * prompt) or the agent on its own. scripts/recall-origin.js owns the rule.
  *
  * One row per agent on a shared y scale, so the rows compare by height. Hook
- * calls and calls with no prompt evidence are counted in the row's totals but
- * not drawn: they answer neither question.
+ * calls and calls with no prompt evidence answer neither question, so they
+ * share a third, fainter line: left undrawn, they made Antigravity's row look
+ * empty while 188 of its 199 calls sat in the totals (2026-12-09).
  */
 
 const ROWS = [
@@ -20,6 +21,7 @@ const POLL_MS = 3000;
 const MAX_POLLS = 60;
 
 const fmt = value => Number(value || 0).toLocaleString();
+const otherOrigins = counts => (counts.hook || 0) + (counts.unknown || 0);
 
 function useOrigins(windowValue) {
   const [state, setState] = useState({ data: null, error: null });
@@ -52,8 +54,8 @@ function OriginRow({ label, color, daily, provider, totals, max }) {
   const padY = 8;
   const x = index => padX + (index / Math.max(daily.length - 1, 1)) * (width - padX * 2);
   const y = value => height - padY - (value / max) * (height - padY * 2);
-  const pathFor = key => daily
-    .map((day, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)},${y(day.providers[provider]?.[key] || 0).toFixed(1)}`)
+  const pathFor = valueOf => daily
+    .map((day, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)},${y(valueOf(day.providers[provider] || {})).toFixed(1)}`)
     .join(' ');
   const hidden = (totals.hook || 0) + (totals.unknown || 0);
   return (
@@ -65,10 +67,11 @@ function OriginRow({ label, color, daily, provider, totals, max }) {
           {hidden > 0 && <> · {fmt(totals.hook)} hook · {fmt(totals.unknown)} no prompt evidence</>}
         </span>
       </div>
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${label}: ${fmt(totals.asked)} calls you asked for and ${fmt(totals.agent)} the agent chose, by day`}>
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${label}: ${fmt(totals.asked)} calls you asked for, ${fmt(totals.agent)} the agent chose and ${fmt(hidden)} from a hook or with no prompt evidence, by day`}>
         <line x1={padX} x2={width - padX} y1={y(0)} y2={y(0)} className="internals-gridline" />
-        <path d={pathFor('agent')} className="internals-origin-agent" />
-        <path d={pathFor('asked')} className="internals-origin-asked" style={{ stroke: color }} />
+        {hidden > 0 && <path d={pathFor(otherOrigins)} className="internals-origin-other" />}
+        <path d={pathFor(day => day.agent || 0)} className="internals-origin-agent" />
+        <path d={pathFor(day => day.asked || 0)} className="internals-origin-asked" style={{ stroke: color }} />
       </svg>
     </div>
   );
@@ -83,7 +86,7 @@ export default function RecallOrigins({ windowValue }) {
   } else if (!data || data.status === 'scanning') {
     // The scan reports pending files only between batches, so a count here
     // would sit at "all of them" until the batch lands. Name the work instead.
-    const what = data?.stage === 'codex_call_evidence' ? `${fmt(data.total)} Codex rollouts` : data?.total ? `${fmt(data.total)} transcripts` : 'transcripts';
+    const what = data?.stage === 'codex_call_evidence' ? `${fmt(data.total)} Codex and Antigravity transcripts` : data?.total ? `${fmt(data.total)} transcripts` : 'transcripts';
     body = (
       <p className="internals-empty" role="status">
         <span className="internals-loader is-inline" aria-hidden="true" />
@@ -92,7 +95,10 @@ export default function RecallOrigins({ windowValue }) {
     );
   } else {
     const rows = ROWS.filter(([key]) => data.providers.includes(key));
-    const max = Math.max(1, ...data.daily.flatMap(day => rows.flatMap(([key]) => [day.providers[key]?.asked || 0, day.providers[key]?.agent || 0])));
+    const max = Math.max(1, ...data.daily.flatMap(day => rows.flatMap(([key]) => {
+      const counts = day.providers[key] || {};
+      return [counts.asked || 0, counts.agent || 0, otherOrigins(counts)];
+    })));
     const other = data.totals.other;
     const otherCount = other ? Object.values(other).reduce((sum, n) => sum + n, 0) : 0;
     body = rows.length === 0 ? (
@@ -102,6 +108,7 @@ export default function RecallOrigins({ windowValue }) {
         <div className="internals-legend" aria-hidden="true">
           <span><i className="is-asked" />you asked</span>
           <span><i className="is-agent" />agent chose</span>
+          <span><i className="is-other-origin" />hook or no prompt evidence</span>
           <span className="internals-origin-scale">peak {fmt(max)} calls a day</span>
         </div>
         {rows.map(([key, label]) => (

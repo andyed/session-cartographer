@@ -145,7 +145,9 @@ body {
 .internals-origin-asked, .internals-origin-agent { fill: none; vector-effect: non-scaling-stroke; }
 .internals-origin-asked { stroke-width: 2.5; }
 .internals-origin-agent { stroke: #67717f; stroke-width: 2; stroke-dasharray: 5 4; }
+.internals-origin-other { fill: none; vector-effect: non-scaling-stroke; stroke: #7d8694; stroke-width: 1.75; stroke-dasharray: 1 4; stroke-linecap: round; }
 .internals-legend i.is-agent { height: 0; background: none; border-top: 2px dashed #67717f; }
+.internals-legend i.is-other-origin { height: 0; background: none; border-top: 2px dotted #7d8694; }
 .internals-loader.is-inline { display: inline-block; width: 14px; height: 14px; margin-right: 10px; vertical-align: -2px; }
 
 .internals-contributions { display: grid; gap: 16px; }

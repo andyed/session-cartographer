@@ -81,17 +81,21 @@ in the window, every purpose included, per agent and UTC day:
 - `unknown` — no session, no readable transcript, or no prompt before the call.
 
 `scripts/recall-origin.js` owns the rule; `explorer/server/recall-origin.js`
-finds transcripts (Claude by session file name, Codex rollouts, the prompt
-hook's trial log for Antigravity), reads them on worker threads, and caches
-each scan per file version. Codex MCP calls take their session only from a call
-id minted in exactly one rollout, through the shared call-evidence source.
+finds transcripts (Claude by session file name, Codex rollouts, Antigravity
+brain transcripts, and the prompt hook's trial log for an Antigravity session
+with none), reads them on worker threads, and caches each scan per file
+version. Codex and Antigravity MCP calls take their session only from a call
+id minted in exactly one rollout or transcript, through the shared
+call-evidence source. The page draws hook and unknown calls as one faint
+dotted line beside "you asked" and "agent chose", so each row's drawing
+accounts for its totals.
 Until every needed file is read the route answers `{status: 'scanning'}` with
 no counts, and the page asks again; it never serves partial counts. `basis`
 breaks each agent's counts down by the evidence used, and `coverage` reports
 unreadable transcripts and malformed log rows.
 
-Limits: an Antigravity slash command is counted as asked because the trial
-log does not name the command; a mid-turn message from the user starts a new
+Limits: for an Antigravity session known only from the trial log, a slash
+command is counted as asked because the log does not name the command; a mid-turn message from the user starts a new
 "turn" for this rule, so a recall the agent continues after it counts as the
 agent's.
 
