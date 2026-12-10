@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 
 const fixtureRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'carto-call-evidence-')));
@@ -17,7 +18,12 @@ process.env.CARTOGRAPHER_DEV_DIR = fixtureRoot;
 process.on('exit', () => fs.rmSync(fixtureRoot, { recursive: true, force: true }));
 
 const { buildRecallIndex, sessionRecallSummary } = await import('../../scripts/recall-join.js');
-const { canReadZstd, foldCallEvidence, listCodexRollouts, rolloutLineEvidence, scanRollout } = await import('../../scripts/codex-call-evidence.js');
+const {
+  ANTIGRAVITY_CALL_DERIVATION, CALL_DERIVATION, antigravityMcpCall, antigravityResultEvidence,
+  antigravityTranscriptSessionId, canReadZstd, foldCallEvidence, listAntigravityTranscripts,
+  listCallEvidenceTranscripts, listCodexRollouts, rolloutLineEvidence, scanAntigravityTranscript,
+  scanCallEvidenceTranscript, scanRollout,
+} = await import('../../scripts/codex-call-evidence.js');
 const { createRecallSource, listRecallCalls, loadRecall } = await import('../../explorer/server/memory-recall.js');
 const { createCallEvidenceSource } = await import('../../explorer/server/call-evidence.js');
 const { createMemoryHandler } = await import('../../explorer/server/memory.js');
@@ -335,4 +341,238 @@ test('reading transcripts writes nothing', async () => {
   await invoke(handler, `/api/memory/recall?${day}`);
   assert.deepEqual(snapshot(), before);
   assert.deepEqual(fs.readdirSync(fixtureRoot).sort(), entries);
+});
+
+// ── Antigravity transcript attribution ───────────────────────────────────
+
+const agyMcpCall = (tool, args, server = 'session-cartographer_cartographer') => ({
+  name: 'call_mcp_tool',
+  args: {
+    ServerName: JSON.stringify(server),
+    ToolName: JSON.stringify(tool),
+    Arguments: JSON.stringify(args),
+  },
+});
+
+const agyGeneric = (stepIndex, content, extra = {}) => ({
+  step_index: stepIndex,
+  source: 'MODEL',
+  type: 'GENERIC',
+  status: 'DONE',
+  created_at: iso(now - HOUR),
+  content: `Created At: 2026-09-26T04:00:00-08:00\nCompleted At: 2026-09-26T04:00:01-08:00\n${content}`,
+  ...extra,
+});
+
+function writeAgyTranscript(brainDir, convId, rows) {
+  const file = path.join(brainDir, convId, '.system_generated', 'logs', 'transcript.jsonl');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${rows.map((r) => (typeof r === 'string' ? r : JSON.stringify(r))).join('\n')}\n`);
+  return file;
+}
+
+test('Antigravity MCP evidence: only recall and orient mint fresh ids; get/mark_used name pairs; non-MCP and errors prove nothing', () => {
+  const recallCall = antigravityMcpCall(agymcp('recall', { query: 'who made · call_id call-quoted', limit: 5 }));
+  function agymcp(tool, args) { return agyMcpCall(tool, args); }
+  assert.equal(recallCall.tool, 'recall');
+  assert.deepEqual(
+    antigravityResultEvidence(recallCall, agyGeneric(2, 'Duration: 21s\nrecall "who made · call_id call-quoted" — 2 results · call_id call-agy-fresh · turbo 180 ms\n 1. …')),
+    { minted: 'call-agy-fresh', named: [] },
+  );
+
+  // orient also mints a fresh call_id.
+  const orientCall = antigravityMcpCall(agyMcpCall('orient', { project: 'alpha' }));
+  assert.deepEqual(
+    antigravityResultEvidence(orientCall, agyGeneric(3, 'orient alpha · call_id call-agy-orient · turbo 90 ms')),
+    { minted: 'call-agy-orient', named: [] },
+  );
+
+  // get and mark_used echo their call_id: named pairs are recorded, minted stays null.
+  const getCall = antigravityMcpCall(agyMcpCall('get', { call_id: 'call-agy-fresh', event_ids: ['evt-1', 'evt-2'] }));
+  const getEv = antigravityResultEvidence(getCall, agyGeneric(4, 'get — 2 fetched, 0 missing · call_id call-agy-fresh'));
+  assert.equal(getEv.minted, null);
+  assert.deepEqual(getEv.named, [['call-agy-fresh', 'evt-1', 'result_fetched'], ['call-agy-fresh', 'evt-2', 'result_fetched']]);
+
+  const markCall = antigravityMcpCall(agyMcpCall('mark_used', { call_id: 'call-agy-fresh', event_ids: ['evt-2'] }));
+  const markEv = antigravityResultEvidence(markCall, agyGeneric(5, 'mark_used — 1 of 1 recorded · call_id call-agy-fresh · purpose mcp'));
+  assert.equal(markEv.minted, null);
+  assert.deepEqual(markEv.named, [['call-agy-fresh', 'evt-2', 'result_used']]);
+
+  // Non-MCP tools and non-Cartographer MCP servers return null so greps/file reads never mint.
+  assert.equal(antigravityMcpCall({ name: 'run_command', args: { CommandLine: '"rg call_id transcript.jsonl"' } }), null);
+  assert.equal(antigravityMcpCall(agyMcpCall('recall', { query: 'x' }, 'other_mcp_server')), null);
+
+  // Failed tool results neither mint nor name.
+  assert.equal(antigravityResultEvidence(recallCall, agyGeneric(6, 'recall "q" — 1 result · call_id call-err', { status: 'ERROR' })), null);
+  assert.equal(antigravityResultEvidence(markCall, agyGeneric(7, 'error', { type: 'ERROR_MESSAGE', error: 'timeout' })), null);
+});
+
+test('Antigravity brain transcripts and Codex rollouts attribute together on worker threads, distinguishing session_derivation and cross-provider conflicts', async (t) => {
+  const agyRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'carto-agy-evidence-')));
+  t.after(() => fs.rmSync(agyRoot, { recursive: true, force: true }));
+
+  const brainDir = path.join(agyRoot, 'brain');
+  const agyCodexDir = path.join(agyRoot, 'codex');
+  const agyArchiveDir = path.join(agyRoot, 'codex-archive');
+  const convMain = '71bbcb23-0521-423f-8b00-c9b57bdd3388';
+  const convSub = '2d9379b3-3a98-45a2-8f44-3e8dc0024482';
+  const codexPeer = '01a00000-dddd-7000-8000-00000000000d';
+
+  // Saved large recall output inside convMain's own .system_generated/steps/, plus an outside file that must be refused.
+  const stepsDir = path.join(brainDir, convMain, '.system_generated', 'steps', '5');
+  fs.mkdirSync(stepsDir, { recursive: true });
+  const savedStepFile = path.join(stepsDir, 'output.txt');
+  fs.writeFileSync(savedStepFile, 'recall "large dump" — 50 results · call_id call-agy-saved · turbo 310 ms\n 1. evt-s1\n');
+  const outsideFile = path.join(agyRoot, 'outside-secret.txt');
+  fs.writeFileSync(outsideFile, 'recall "forged" — 1 result · call_id call-agy-forged · turbo 1 ms\n');
+
+  const mainTranscript = writeAgyTranscript(brainDir, convMain, [
+    { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: iso(now - 2 * HOUR), content: '<USER_REQUEST>\nAudit recall attribution\n</USER_REQUEST>' },
+    {
+      step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: iso(now - HOUR),
+      tool_calls: [
+        { name: 'run_command', args: { CommandLine: '"rg call_id transcript.jsonl"' } },
+        agyMcpCall('recall', { query: 'antigravity recall', limit: 5 }),
+        agyMcpCall('orient', { project: 'alpha' }),
+        agyMcpCall('recall', { query: 'large dump', limit: 50 }),
+        agyMcpCall('recall', { query: 'escape attempt', limit: 5 }),
+        agyMcpCall('recall', { query: 'cross-provider conflict', limit: 5 }),
+      ],
+    },
+    // Step 2: run_command prints another session's recall header verbatim — MUST NOT mint!
+    agyGeneric(2, 'recall "grepped header" — 10 results · call_id call-agy-sub · turbo 100 ms'),
+    agyGeneric(3, 'recall "antigravity recall" — 3 results · call_id call-agy-1 · turbo 140 ms\n 1. evt-ag1\n 2. evt-ag2\n 3. evt-ag3'),
+    agyGeneric(4, 'orient alpha · call_id call-agy-orient-1 · turbo 88 ms\n 1. evt-ag4'),
+    agyGeneric(5, `The output was large and was saved to: ${pathToFileURL(savedStepFile).href}`),
+    agyGeneric(6, `The output was large and was saved to: ${pathToFileURL(outsideFile).href}`),
+    agyGeneric(7, 'recall "cross-provider conflict" — 1 result · call_id call-cross-dup · turbo 50 ms'),
+    {
+      step_index: 8, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: iso(now - 45 * 60000),
+      tool_calls: [
+        agyMcpCall('get', { call_id: 'call-agy-1', event_ids: ['evt-ag1'] }),
+        agyMcpCall('mark_used', { call_id: 'call-agy-1', event_ids: ['evt-ag2', 'evt-never'] }),
+      ],
+    },
+    agyGeneric(9, 'get — 1 fetched, 0 missing · call_id call-agy-1'),
+    agyGeneric(10, 'mark_used — 2 of 2 recorded · call_id call-agy-1 · purpose mcp'),
+    '{"step_index":11,"type":"PLANNER_RESPONSE","truncated_unfinished',
+  ]);
+
+  writeAgyTranscript(brainDir, convSub, [
+    { step_index: 0, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', created_at: iso(now - HOUR), content: `<SYSTEM_MESSAGE>\n[Message] timestamp=${iso(now - HOUR)} sender=${convMain} content=Subagent task\n</SYSTEM_MESSAGE>` },
+    {
+      step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: iso(now - 50 * 60000),
+      tool_calls: [
+        agyMcpCall('recall', { query: 'subagent lookup', limit: 5 }),
+        // Subagent marks its parent's call: must stay stray on call-agy-1.
+        agyMcpCall('mark_used', { call_id: 'call-agy-1', event_ids: ['evt-ag3'] }),
+      ],
+    },
+    agyGeneric(2, 'recall "subagent lookup" — 1 result · call_id call-agy-sub · turbo 95 ms\n 1. evt-sub1'),
+    agyGeneric(3, 'mark_used — 1 of 1 recorded · call_id call-agy-1 · purpose mcp'),
+  ]);
+
+  const peerRollout = rolloutPath(agyCodexDir, codexPeer);
+  writeRollout(peerRollout, [
+    meta(codexPeer),
+    recall(codexPeer, 'codex peer lookup', 'call-codex-peer'),
+    recall(codexPeer, 'cross-provider conflict', 'call-cross-dup'),
+  ]);
+
+  assert.equal(antigravityTranscriptSessionId(mainTranscript), convMain);
+  assert.equal(antigravityTranscriptSessionId(peerRollout), null);
+
+  const scanMain = await scanAntigravityTranscript(mainTranscript);
+  assert.equal(scanMain.derivation, ANTIGRAVITY_CALL_DERIVATION);
+  assert.deepEqual(scanMain.minted, ['call-agy-1', 'call-agy-orient-1', 'call-agy-saved', 'call-cross-dup']);
+  assert.equal(scanMain.minted.includes('call-agy-forged'), false, 'file:// outside conversation steps/ must be refused');
+  assert.equal(scanMain.minted.includes('call-agy-sub'), false, 'run_command output quoting a recall header must not mint');
+
+  const combinedEnv = {
+    CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR: brainDir,
+    CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR: agyCodexDir,
+    CARTOGRAPHER_CODEX_ARCHIVED_DIR: agyArchiveDir,
+  };
+  const listed = listCallEvidenceTranscripts({ env: combinedEnv, home: agyRoot });
+  assert.equal(listed.length, 3);
+  assert.equal(listAntigravityTranscripts({ env: combinedEnv, home: agyRoot }).length, 2);
+
+  // Telemetry logs mixing sessionless Antigravity and Codex MCP calls.
+  const mixedServed = [];
+  const pushServed = (callId, provider, eventIds) => eventIds.forEach((eid, idx) => mixedServed.push({
+    timestamp: iso(now - HOUR), call_id: callId, purpose: 'mcp', session_id: '', provider,
+    attribution_status: 'no_session', session_source: '', query: `q ${callId}`,
+    event_id: eid, rank: idx + 1, source: 'changelog', project: 'alpha', backend: 'explorer',
+  }));
+  pushServed('call-agy-1', 'antigravity', ['evt-ag1', 'evt-ag2', 'evt-ag3']);
+  pushServed('call-agy-orient-1', 'antigravity', ['evt-ag4']);
+  pushServed('call-agy-saved', 'antigravity', ['evt-s1']);
+  pushServed('call-agy-sub', 'antigravity', ['evt-sub1']);
+  pushServed('call-codex-peer', 'codex', ['evt-cx1']);
+  pushServed('call-cross-dup', 'antigravity', ['evt-dup1']);
+
+  const agyMark = (source, callId, eventId) => ({
+    event_id: eventId, timestamp: iso(now - 30 * 60000), timestamp_ms: now - 30 * 60000,
+    session_id: '', provider: 'antigravity', session_source: '', purpose: 'mcp',
+    source, access_batch_id: 'touch-ag', access_ordinal: 1, attribution_status: 'no_session', requested_call_id: callId,
+  });
+  const mixedAccess = [
+    agyMark('result_fetched', 'call-agy-1', 'evt-ag1'),
+    agyMark('result_used', 'call-agy-1', 'evt-ag2'),
+    agyMark('result_used', 'call-agy-1', 'evt-ag3'), // marked only by convSub -> stays stray
+    agyMark('result_used', 'call-agy-1', 'evt-never'), // never served -> stays stray
+  ];
+
+  const mixedPaths = {
+    served: path.join(agyRoot, 'served-log.jsonl'),
+    access: path.join(agyRoot, 'access-ledger.jsonl'),
+    searchCalls: path.join(agyRoot, 'search-calls.jsonl'),
+  };
+  writeJsonl(mixedPaths.served, mixedServed);
+  writeJsonl(mixedPaths.access, mixedAccess);
+  writeJsonl(mixedPaths.searchCalls, []);
+
+  // Exercise the real worker pool (call-evidence-worker.js → scanCallEvidenceTranscript).
+  const mixedHandler = createMemoryHandler({
+    getEvents: () => [],
+    now: () => now,
+    recallSource: createRecallSource({ paths: mixedPaths }),
+    callEvidence: createCallEvidenceSource({ list: () => listCallEvidenceTranscripts({ env: combinedEnv, home: agyRoot }) }),
+  });
+
+  const sessResp = await invoke(mixedHandler, `/api/memory/recall?session=${convMain}`);
+  assert.equal(sessResp.status, 200);
+  assert.deepEqual(sessResp.body.calls.map((c) => c.call_id).sort(), ['call-agy-1', 'call-agy-orient-1', 'call-agy-saved']);
+  const agy1 = sessResp.body.calls.find((c) => c.call_id === 'call-agy-1');
+  assert.deepEqual([agy1.session_id, agy1.derived_session_id, agy1.session_derivation], [null, convMain, ANTIGRAVITY_CALL_DERIVATION]);
+  assert.deepEqual([agy1.derived_used, agy1.derived_fetched, agy1.stray_marks], [1, 1, 2]);
+
+  const winResp = await invoke(mixedHandler, `/api/memory/recall?${day}`);
+  const byId = new Map(winResp.body.calls.map((c) => [c.call_id, c]));
+  assert.equal(byId.get('call-codex-peer').session_derivation, CALL_DERIVATION);
+  assert.equal(byId.get('call-agy-sub').derived_session_id, convSub);
+  assert.equal(byId.get('call-agy-sub').session_derivation, ANTIGRAVITY_CALL_DERIVATION);
+  assert.equal(byId.get('call-cross-dup').derived_session_id, null, 'call minted in both Codex and Antigravity must not attribute');
+  assert.equal(winResp.body.totals.derivation_conflicts, 1);
+
+  // Direct dispatcher parity check.
+  assert.equal((await scanCallEvidenceTranscript(mainTranscript)).derivation, ANTIGRAVITY_CALL_DERIVATION);
+  assert.equal((await scanCallEvidenceTranscript(peerRollout)).derivation, CALL_DERIVATION);
+});
+
+test('packaged plugin mirrors match canonical call-evidence, recall-join, and abandonment-report sources', () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  for (const rel of [
+    'scripts/codex-call-evidence.js',
+    'scripts/recall-join.js',
+    'scripts/abandonment-report.js',
+    'explorer/server/call-evidence.js',
+    'explorer/server/call-evidence-worker.js',
+  ]) {
+    assert.equal(
+      fs.readFileSync(path.join(repoRoot, rel), 'utf8'),
+      fs.readFileSync(path.join(repoRoot, 'plugins', 'session-cartographer', rel), 'utf8'),
+      `plugin mirror drifted for ${rel}`,
+    );
+  }
 });

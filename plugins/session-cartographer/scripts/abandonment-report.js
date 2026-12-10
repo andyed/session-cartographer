@@ -30,9 +30,9 @@
 // result. A tool call naming a served result counts as unmarked use: its
 // event_id or transcript anywhere in the turn, a commit hash it printed
 // anywhere in the turn, or a file it printed in the calls before the agent
-// next writes. A sessionless Codex MCP call takes its session from the
-// rollout that minted its id, and counts as unmarked use when that rollout
-// shows get or mark_used on it (--no-rollouts skips the scan). Precedence runs in that order, so a reflexive turn-one recall whose
+// next writes. A sessionless Codex or Antigravity MCP call takes its session
+// from the transcript that minted its id, and counts as unmarked use when that
+// transcript shows get or mark_used on it (--no-rollouts skips the scan). Precedence runs in that order, so a reflexive turn-one recall whose
 // summary the agent then quoted counts as use, not no_need; the report also
 // cross-tabulates implicit use by turn.
 //
@@ -83,7 +83,10 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { isNonPromptNoise, normalizeLiteralPrompt, recallCue } from './classify-prompt-intent.js';
-import { CALL_DERIVATION, foldCallEvidence, listCodexRollouts, scanRollout } from './codex-call-evidence.js';
+import {
+  ANTIGRAVITY_CALL_DERIVATION, CALL_DERIVATION, foldCallEvidence,
+  listCallEvidenceTranscripts, scanCallEvidenceTranscript,
+} from './codex-call-evidence.js';
 import { FETCHED_SOURCE, USED_SOURCE, exactServedPairs, indexExactAccesses, namedKey, pairKey, parseJsonl, positiveRank, recordSession, timestampMs } from './recall-join.js';
 import { isResolved } from './sentinels.js';
 import { transcriptStream } from './transcript-file.js';
@@ -565,6 +568,122 @@ function codexEntry(row) {
   }
 }
 
+const AGY_RESULT_TYPES = new Set(['GENERIC', 'RUN_COMMAND', 'VIEW_FILE', 'LIST_DIRECTORY', 'GREP_SEARCH', 'CODE_ACTION', 'ERROR_MESSAGE']);
+const AGY_STEP_META = /^(?:Created At|Completed At|Duration):\s/u;
+const ANTIGRAVITY_PATH_ID = /(?:^|[\\/])([^\\/]+)[\\/]\.system_generated[\\/]logs[\\/]transcript(?:_full)?\.jsonl(?:\.zst)?$/iu;
+
+function stripAntigravityStepMeta(text) {
+  const lines = String(text ?? '').split('\n');
+  let start = 0;
+  while (start < lines.length && AGY_STEP_META.test(lines[start])) start++;
+  return start > 0 ? lines.slice(start).join('\n') : String(text ?? '');
+}
+
+function unwrapAntigravityArgs(raw) {
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? unwrapAntigravityArgs(parsed) : parsed;
+    } catch {
+      return raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
+    }
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw ?? {};
+  const out = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value === 'string') {
+      try {
+        out[key] = JSON.parse(value);
+      } catch {
+        out[key] = value.length >= 2 && value.startsWith('"') && value.endsWith('"') ? value.slice(1, -1) : value;
+      }
+    } else {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+function extractAntigravitySubagentPrompt(content) {
+  const raw = String(content ?? '');
+  const inner = /<SYSTEM_MESSAGE>\s*([\s\S]*?)\s*<\/SYSTEM_MESSAGE>/u.exec(raw)?.[1] ?? raw;
+  const header = /^\[Message\]\s+timestamp=\S+\s+sender=([^\s/]+)\s+(?:priority=\S+\s+)?content=([\s\S]*)$/u.exec(inner.trim());
+  return header ? header[2].trim() : null;
+}
+
+function isAntigravityTranscriptRows(rows) {
+  return rows.some((row) => row && typeof row === 'object' && row.step_index !== undefined
+    && (row.type === 'USER_INPUT' || row.type === 'PLANNER_RESPONSE' || row.type === 'SYSTEM_MESSAGE'));
+}
+
+function antigravityEntries(rows) {
+  const hasUserInput = rows.some((row) => row?.type === 'USER_INPUT');
+  let subagent = false;
+  let pendingCalls = [];
+  const raw = [];
+
+  rows.forEach((row, rowIdx) => {
+    if (!row || typeof row !== 'object') return;
+    const ts = timestampMs(row.created_at ?? row.timestamp);
+    if (row.type === 'USER_INPUT') {
+      pendingCalls = [];
+      const content = String(row.content ?? '');
+      for (const meta of content.matchAll(/<ADDITIONAL_METADATA>([\s\S]*?)<\/ADDITIONAL_METADATA>/gu)) {
+        if (meta[1].trim()) raw.push({ kind: 'context', text: meta[1].trim(), ts });
+      }
+      const stripped = content
+        .replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/gu, '')
+        .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/gu, '');
+      const request = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/u.exec(stripped)?.[1]
+        ?? stripped.replace(/<\/?USER_REQUEST>/gu, '');
+      const promptText = request.trim();
+      if (promptText) raw.push({ kind: isHumanPrompt(promptText) ? 'prompt' : 'context', text: promptText, ts });
+      return;
+    }
+    if (row.type === 'PLANNER_RESPONSE') {
+      pendingCalls = [];
+      if (typeof row.content === 'string' && row.content.trim()) {
+        raw.push({ kind: 'text', text: row.content, ts });
+      }
+      const toolCalls = Array.isArray(row.tool_calls) ? row.tool_calls : [];
+      toolCalls.forEach((tc, idx) => {
+        const id = `agy-${row.step_index ?? rowIdx}-${idx}`;
+        pendingCalls.push(id);
+        const args = unwrapAntigravityArgs(tc?.args ?? tc?.input ?? {});
+        if (tc?.name === 'call_mcp_tool') {
+          const server = String(args?.ServerName ?? '');
+          const tool = String(args?.ToolName ?? '');
+          const mcpArgs = unwrapAntigravityArgs(args?.Arguments ?? {});
+          raw.push({ kind: 'call', id, text: `call_mcp_tool mcp__${server}__${tool} ${stringsOf(mcpArgs).join(' ')}`, ts });
+        } else {
+          raw.push({ kind: 'call', id, text: `${tc?.name || ''} ${stringsOf(args).join(' ')}`, ts });
+        }
+      });
+      return;
+    }
+    if (AGY_RESULT_TYPES.has(row.type)) {
+      const id = pendingCalls.shift() ?? null;
+      const output = stripAntigravityStepMeta(row.content ?? row.error ?? '');
+      raw.push({ kind: 'result', id, text: output, ts });
+      return;
+    }
+    if (row.type === 'SYSTEM_MESSAGE' || row.type === 'CONVERSATION_HISTORY') {
+      const content = String(row.content ?? '');
+      if (!hasUserInput) {
+        const delegated = extractAntigravitySubagentPrompt(content);
+        if (delegated) {
+          subagent = true;
+          raw.push({ kind: 'prompt', text: delegated, ts });
+          return;
+        }
+      }
+      if (content.trim()) raw.push({ kind: 'context', text: content, ts });
+    }
+  });
+
+  return { raw, subagent };
+}
+
 /**
  * One provider-neutral sequence from a transcript's rows: prompt (a human
  * turn), context (anything else the agent was shown), text (what it wrote),
@@ -572,18 +691,26 @@ function codexEntry(row) {
  * (Claude snapshots its system prompt on every turn) is kept once.
  */
 export function normalizeTranscript(rows, { sidechain = false, readPersisted = null } = {}) {
-  const codex = rows.some((row) => row?.type === 'response_item' || row?.type === 'session_meta');
-  const raw = rows.flatMap((row) => {
-    if (!row || typeof row !== 'object') return [];
-    const ts = timestampMs(row.timestamp);
-    return (codex ? codexEntry(row) : claudeEntry(row, { sidechain })).map((entry) => ({ ...entry, ts }));
-  });
-  // Claude moves a large tool output to a file and leaves a preview; the
-  // recall's call_id and most of its results are in the file.
+  const antigravity = isAntigravityTranscriptRows(rows);
+  const codex = !antigravity && rows.some((row) => row?.type === 'response_item' || row?.type === 'session_meta');
+  let subagent = false;
+  let raw;
+  if (antigravity) {
+    ({ raw, subagent } = antigravityEntries(rows));
+  } else {
+    raw = rows.flatMap((row) => {
+      if (!row || typeof row !== 'object') return [];
+      const ts = timestampMs(row.timestamp);
+      return (codex ? codexEntry(row) : claudeEntry(row, { sidechain })).map((entry) => ({ ...entry, ts }));
+    });
+  }
+  // Claude and Antigravity move a large tool output to a file and leave a
+  // preview or file:// pointer; the recall's call_id and results live there.
   if (readPersisted) {
     for (const entry of raw) {
       if (entry.kind !== 'result') continue;
-      const saved = /Full output saved to:\s*(\S+)/u.exec(entry.text);
+      const saved = /Full output saved to:\s*(\S+)/u.exec(entry.text)
+        || /(?:saved to|in a file at):\s*(file:\/\/\/[^\s]+)/u.exec(entry.text);
       const full = saved ? readPersisted(saved[1]) : null;
       if (full) entry.text = `${entry.text}\n${full}`;
     }
@@ -608,6 +735,7 @@ export function normalizeTranscript(rows, { sidechain = false, readPersisted = n
     }
     entries.push({ kind, text: entry.text, ts: entry.ts ?? null, id: entry.id ?? null });
   }
+  if (subagent) Object.defineProperty(entries, 'subagent', { value: true });
   return entries;
 }
 
@@ -620,23 +748,36 @@ export function parseTranscriptText(text) {
   return normalizeTranscript(rows);
 }
 
-function readPersistedOutput(filePath) {
+function readPersistedOutput(target, transcriptFile = null) {
   try {
-    return existsSync(filePath) ? readFileSync(filePath, 'utf8').slice(0, 512 * 1024) : null;
+    let resolved = target;
+    if (target.startsWith('file://')) {
+      resolved = path.resolve(fileURLToPath(target));
+      if (transcriptFile && ANTIGRAVITY_PATH_ID.test(transcriptFile)) {
+        const stepsPrefix = `${path.join(path.dirname(path.dirname(transcriptFile)), 'steps')}${path.sep}`;
+        if (!resolved.startsWith(stepsPrefix)) return null;
+      }
+    }
+    return existsSync(resolved) ? readFileSync(resolved, 'utf8').slice(0, 512 * 1024) : null;
   } catch {
     return null;
   }
 }
 
 async function readTranscript(filePath, { sidechain = false } = {}) {
+  let sourcePath = filePath;
+  if (filePath.endsWith(`${path.sep}.system_generated${path.sep}logs${path.sep}transcript.jsonl`)) {
+    const fullPath = path.join(path.dirname(filePath), 'transcript_full.jsonl');
+    if (existsSync(fullPath)) sourcePath = fullPath;
+  }
   const rows = [];
   // transcriptStream inflates a rollout Codex has compressed (.jsonl.zst).
-  const lines = readline.createInterface({ input: transcriptStream(filePath), crlfDelay: Infinity });
+  const lines = readline.createInterface({ input: transcriptStream(sourcePath), crlfDelay: Infinity });
   for await (const line of lines) {
     if (!line) continue;
     try { rows.push(JSON.parse(line)); } catch { /* skipped, as above */ }
   }
-  return normalizeTranscript(rows, { sidechain, readPersisted: readPersistedOutput });
+  return normalizeTranscript(rows, { sidechain, readPersisted: (target) => readPersistedOutput(target, filePath) });
 }
 
 /** A Claude session's subagent transcripts: <dir>/<session>/subagents/*.jsonl beside the resolved file. */
@@ -777,6 +918,7 @@ export function readWindow(entries, at) {
   return {
     at,
     end,
+    subagent: Boolean(entries.subagent),
     promptsBefore: prompts.length,
     prompt: prompts.at(-1)?.text ?? '',
     recallText: entries[at].text,
@@ -811,11 +953,17 @@ export function turnSiblings(entries, at, end, ownCallId) {
 /** Handles that name a served result outright: its event_id, and its transcript's stem and session. */
 export function resultHandles(eventId, transcriptPaths = [], ownSession = null) {
   const handles = new Set([eventId.toLowerCase()]);
-  const turn = /^turn-(?:codex-)?(.+)-\d+$/u.exec(eventId);
+  const turn = /^turn-(?:(?:codex|hermes|antigravity)-)?(.+)-\d+$/u.exec(eventId);
   if (turn) handles.add(turn[1].toLowerCase());
   for (const transcript of transcriptPaths) {
     if (!transcript) continue;
-    handles.add(path.basename(transcript).replace(/\.jsonl$/u, '').toLowerCase());
+    const agy = ANTIGRAVITY_PATH_ID.exec(transcript);
+    if (agy) {
+      handles.add(agy[1].toLowerCase());
+      continue;
+    }
+    const stem = path.basename(transcript).replace(/\.jsonl(?:\.zst)?$/u, '').toLowerCase();
+    if (stem && stem !== 'transcript' && stem !== 'transcript_full') handles.add(stem);
   }
   if (ownSession) {
     // The agent's own session is not a lead to a served result.
@@ -899,7 +1047,7 @@ export function servedResults(call, window, records = new Map()) {
   return call.rows.map((row) => {
     const record = records.get(row.event_id);
     const displayed = shown.get(row.event_id);
-    const transcripts = [record?.transcript_path, ...(displayed ? [...displayed.matchAll(/transcript:\s*(\S+\.jsonl)/gu)].map((m) => m[1]) : [])];
+    const transcripts = [record?.transcript_path, ...(displayed ? [...displayed.matchAll(/transcript:\s*(\S+\.jsonl(?:\.zst)?)/gu)].map((m) => m[1]) : [])];
     return {
       event_id: row.event_id,
       rank: row.rank,
@@ -1142,20 +1290,33 @@ export async function probe(options) {
     else pending.push(call);
   }
 
-  // Codex gives an MCP child no session id, so those calls are logged without
-  // one. The rollout that minted a call's id names its session, and a rollout
-  // whose agent called get or mark_used on the call shows it was followed
-  // (MCP_CALL_ATTRIBUTION.md). The logs are not changed.
-  const rolloutStats = { scanned: false, rollouts: 0, unreadable: 0, attributed: 0, named: 0 };
+  // Neither Codex nor Antigravity gives an MCP child a session id, so those
+  // calls are logged without one. The transcript that minted a call's id names
+  // its session, and a transcript whose agent called get or mark_used on the
+  // call shows it was followed (MCP_CALL_ATTRIBUTION.md). The logs are not changed.
+  const rolloutStats = {
+    scanned: false, rollouts: 0, codex_rollouts: 0, antigravity_transcripts: 0,
+    unreadable: 0, attributed: 0, codex_attributed: 0, antigravity_attributed: 0, named: 0,
+  };
   if (sessionless.length) {
     const load = options.loadRolloutEvidence ?? loadRolloutEvidence;
     const evidence = options.rollouts === false ? null : await load(sessionless);
-    if (evidence) Object.assign(rolloutStats, { scanned: true, rollouts: evidence.rollouts, unreadable: evidence.unreadable.length });
+    if (evidence) {
+      Object.assign(rolloutStats, {
+        scanned: true,
+        rollouts: evidence.rollouts,
+        codex_rollouts: evidence.codex_rollouts ?? evidence.rollouts,
+        antigravity_transcripts: evidence.antigravity_transcripts ?? 0,
+        unreadable: evidence.unreadable.length,
+      });
+    }
     const attributed = attributeSessionless(sessionless, evidence);
     for (const { call, category, reason, verdict } of attributed.settled) settle(call, category, { reason, verdict });
     pending.push(...attributed.pending);
     rolloutStats.named = attributed.named;
     rolloutStats.attributed = attributed.pending.length;
+    rolloutStats.codex_attributed = attributed.pending.filter((c) => c.attributed_by === CALL_DERIVATION).length;
+    rolloutStats.antigravity_attributed = attributed.pending.filter((c) => c.attributed_by === ANTIGRAVITY_CALL_DERIVATION).length;
   }
 
   const sessions = [...new Set(pending.map((call) => call.session_id))];
@@ -1191,7 +1352,7 @@ export async function probe(options) {
     // Earliest first, so two calls with one query each claim their own output.
     for (const call of [...sessionCalls].sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0))) {
       const hints = { query: call.query, timestampMs: call.timestamp };
-      let source = { file: transcript, entries, subagent: false };
+      let source = { file: transcript, entries, subagent: Boolean(entries.subagent) };
       let found = locateRecall(entries, call.call_id, { ...hints, taken: claim(transcript) });
       if (found.index < 0) {
         subagents ??= await Promise.all(subagentTranscripts(transcript).map(async (file) => ({
@@ -1251,8 +1412,8 @@ export function settledWithoutTranscript(call) {
 }
 
 /**
- * Sessionless calls against rollout evidence. Named by get or mark_used:
- * unmarked use at the best such rank. Minted in exactly one rollout: a copy
+ * Sessionless calls against transcript evidence. Named by get or mark_used:
+ * unmarked use at the best such rank. Minted in exactly one transcript: a copy
  * of the call carrying that session, to be located like any other. The rest
  * stay unresolved. `evidence` null means the scan was skipped.
  */
@@ -1268,8 +1429,13 @@ export function attributeSessionless(calls, evidence) {
       continue;
     }
     const minted = evidence?.minted.get(call.call_id);
-    if (minted?.size === 1) pending.push({ ...call, session_id: [...minted][0], attributed_by: CALL_DERIVATION });
-    else settled.push({ call, category: 'unresolved', reason: 'no_session', verdict: undefined });
+    const derivations = evidence?.callDerivations?.get(call.call_id);
+    if (minted?.size === 1 && (!derivations || derivations.size <= 1)) {
+      const attributedBy = evidence?.derivations?.get(call.call_id) ?? evidence?.derivation ?? CALL_DERIVATION;
+      pending.push({ ...call, session_id: [...minted][0], attributed_by: attributedBy });
+    } else {
+      settled.push({ call, category: 'unresolved', reason: 'no_session', verdict: undefined });
+    }
   }
   return { settled, pending, named };
 }
@@ -1310,17 +1476,17 @@ export function namedRank(call, named) {
   return best;
 }
 
-/** Scan every Codex rollout written since the earliest sessionless call. */
+/** Scan every Codex rollout and Antigravity transcript written since the earliest sessionless call. */
 async function loadRolloutEvidence(calls, { concurrency = 8 } = {}) {
   const times = calls.map((call) => call.timestamp).filter(Number.isFinite);
-  const since = times.length ? Math.min(...times) : null;
-  const files = listCodexRollouts({ since }).map((rollout) => rollout.file);
+  const since = times.length ? Math.min(...times) - 60_000 : null;
+  const files = listCallEvidenceTranscripts({ since }).map((entry) => entry.file);
   const scans = new Array(files.length);
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(concurrency, files.length) }, async () => {
     while (next < files.length) {
       const index = next++;
-      scans[index] = await scanRollout(files[index]);
+      scans[index] = await scanCallEvidenceTranscript(files[index]);
     }
   }));
   return foldCallEvidence(scans);
@@ -1578,7 +1744,10 @@ function renderText(report, gate) {
     lines.push(`  unresolved by reason: ${Object.entries(report.population.unresolved_reasons).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   const rollouts = report.population.rollout_evidence;
   if (rollouts?.scanned) {
-    lines.push(`  sessionless calls from Codex rollouts: ${rollouts.attributed} given a session, ${rollouts.named} fetched or marked (${rollouts.rollouts} rollouts, ${rollouts.unreadable} unreadable)`);
+    lines.push(`  sessionless calls from transcripts: ${rollouts.attributed} given a session`
+      + ` (Codex ${rollouts.codex_attributed ?? 0}, Antigravity ${rollouts.antigravity_attributed ?? 0}),`
+      + ` ${rollouts.named} fetched or marked`
+      + ` (${rollouts.codex_rollouts ?? rollouts.rollouts} Codex rollouts + ${rollouts.antigravity_transcripts ?? 0} Antigravity transcripts, ${rollouts.unreadable} unreadable)`);
   }
   }
   lines.push('\nBy purpose:');

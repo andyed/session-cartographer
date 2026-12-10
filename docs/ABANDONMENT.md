@@ -4,7 +4,7 @@ read_when: ["Measuring recall usefulness, abandoned or unmarked recall calls, or
 ---
 # Recall calls with no recorded access
 
-`scripts/abandonment-report.js` · measured 2026-12-09, all time
+`scripts/abandonment-report.js` · measured 2026-12-10, all time
 
 `hit-rate-report.js` scores a recall call by the first served result the agent
 fetched or marked. A call with no access row scores 0. This probe reads what
@@ -16,34 +16,41 @@ without saying so.
 
 | category | rule | `remember` | `mcp` |
 |---|---|---:|---:|
-| `unmarked_use` | a tool call followed a served result, or a Codex rollout shows `get` or `mark_used` on it | 35 | 637 |
-| `good_abandonment` | the agent's next text repeats distinctive tokens from one served summary | 7 | 2 |
-| `no_need` | a turn-one recall with no memory cue, or a `prompt-cue` hook row | 29 | 238 |
-| `chain` | unused, while another recall in the same turn was fetched, marked or implicitly used | 34 | 226 |
-| `bad_abandonment` | everything else that was located: recall failed | 139 | 400 |
+| `unmarked_use` | a tool call followed a served result, or a Codex rollout / Antigravity transcript shows `get` or `mark_used` on it | 34 | 721 |
+| `good_abandonment` | the agent's next text repeats distinctive tokens from one served summary | 7 | 3 |
+| `no_need` | a turn-one recall with no memory cue, or a `prompt-cue` hook row | 30 | 258 |
+| `chain` | unused, while another recall in the same turn was fetched, marked or implicitly used | 40 | 261 |
+| `bad_abandonment` | everything else that was located: recall failed | 141 | 424 |
 | `no_lookup` | an orientation digest (`recent activity`), read whole | 0 | 179 |
 | `empty` | the call served nothing | 7 | 38 |
-| `unresolved` | no session, no transcript, or the call is not in it | 261 | 447 |
+| `unresolved` | no session, no transcript, or the call is not in it | 253 | 288 |
 
-That covers 2,735 no-access calls out of 3,204 (56 more are `prompt-cue` hook
-rows, all `no_need`). 1,185 were located in a transcript. Of the 708 still
-unresolved, 651 have no session: `remember` rows from before session
-attribution, and Antigravity MCP calls, which leave no rollout to attribute
-them from.
+That covers 2,740 no-access calls out of 3,210 (56 more are `prompt-cue` hook
+rows, all `no_need`). 1,276 were located in a transcript. Adding read-time
+Antigravity transcript attribution and normalization moved 170 calls out of
+`unresolved` (711 → 541: 162 sessionless Antigravity `mcp` calls — 80 fetched or
+marked via `get` / `mark_used` and 82 located by `call_id` — plus 8 Antigravity
+`remember` CLI calls previously unreadable by the probe). Of the 541 still
+unresolved, 492 have no session: `remember` rows from before session
+attribution, and Codex MCP calls whose threads left no rollout on disk
+([MCP_CALL_ATTRIBUTION.md](MCP_CALL_ATTRIBUTION.md)).
 
 ### MRR
 
-| | `remember` (780 calls) | `remember` + `mcp` (3,148 calls) |
+| | `remember` (780 calls) | `remember` + `mcp` (3,154 calls) |
 |---|---:|---:|
 | first access, recorded rows only | 0.163 | 0.071 |
-| + implicit use | **0.189** | **0.210** |
-| + a decoy's implicit use (null, mean of 5) | 0.164 | 0.072 |
+| + implicit use | **0.187** | **0.226** |
+| + a decoy's implicit use (null, mean of 5) | 0.164 | 0.071 |
 | explicit use (`result_used`) | 0.149 | 0.054 |
-| explicit + implicit use | 0.175 | 0.193 |
+| explicit + implicit use | 0.173 | 0.209 |
 
-The `remember` + `mcp` jump is the Codex rollouts: 562 sessionless Codex MCP
-calls were fetched or marked by their agent, and the ledger could not join
-those marks to a call.
+The `remember` + `mcp` jump comes from sessionless MCP attribution across Codex
+rollouts and Antigravity brain transcripts: 643 sessionless MCP calls (563 Codex
+and 80 Antigravity) were fetched or marked by their agent while the ledger could
+not join those marks to a call, and 648 more (566 Codex and 82 Antigravity) took
+their session from the transcript that minted their `call_id` so their
+post-recall turns could be evaluated.
 
 ## What counts as use
 
@@ -55,7 +62,7 @@ Each located call is read from its recall output to the next human prompt.
 | a commit hash the result printed | any tool call in the turn |
 | a file the result printed, if specific | a tool call before the agent next writes |
 | two or more distinctive tokens from one summary, beating a shuffled baseline | the tool calls before the agent next writes (`unmarked_use`), or its next text (`good_abandonment`) |
-| `get` or `mark_used` naming the call | a Codex rollout ([MCP_CALL_ATTRIBUTION.md](MCP_CALL_ATTRIBUTION.md)) |
+| `get` or `mark_used` naming the call | a Codex rollout or Antigravity transcript ([MCP_CALL_ATTRIBUTION.md](MCP_CALL_ATTRIBUTION.md)) |
 
 Evidence never counts if the agent had seen it before the recall, or if it
 reached the agent first in another tool result. A file is specific when its
@@ -73,16 +80,19 @@ tool result in the turn prints or names, from the same session or from a
 sessionless call. An unused call whose sibling was used is `chain`, credited
 with nothing.
 
-**Sessionless Codex MCP calls.** Codex gives an MCP child no session id. The
-probe scans every rollout written since the earliest such call: a call minted
-in exactly one rollout takes that session and is located like any other.
+**Sessionless Codex and Antigravity MCP calls.** Neither Codex nor Antigravity
+gives an MCP child a session id. The probe scans every Codex rollout and
+Antigravity brain transcript written since the earliest such call: a call minted
+in exactly one transcript takes that session and is located like any other
+(preferring `transcript_full.jsonl` beside compact `transcript.jsonl` when
+present so mid-output truncations do not hide served summaries).
 
 ## How far to trust it
 
 **Decoys.** Every located call is classified again 5 times with a decoy call's
-results in place of its own. Implicit use fires on 119 of 1,185 calls with
-their own results and on 5.6 on average with a decoy's, which adds 0.001 to
-MRR.
+results in place of its own. Implicit use fires on 122 of 1,276 calls with
+their own results and on 5.8 on average with a decoy's, which adds less than
+0.001 to MRR.
 
 **Hand check of the hash and path channels.** Ten credits drawn by seed: commit
 checks (`git show`, `merge-base` on the served hash) and reads of specific
@@ -93,7 +103,7 @@ excludes them.
 `hit-rate-report.js`'s first-access MRR with its own call table and compares it
 with `hit-rate-report.js --json` on the same snapshot of the telemetry logs. A
 delta past 5e-4, or any difference in call counts, aborts with exit 3. On
-2026-12-09: 0.1631 against 0.1631 over 730 of 780 ordered calls.
+2026-12-10: 0.1631 against 0.1631 over 730 of 780 ordered calls.
 
 **What it cannot see.**
 

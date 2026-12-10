@@ -33,8 +33,9 @@ import path from 'node:path';
 import { aggregateInternalsRecords } from '../../explorer/server/internals-aggregate.js';
 import {
   attributeSessionless, buildCallTable, displayedExcerpts, judgeLocated, locateRecall, mrrOf, parseTranscriptText,
-  readWindow, reclassifyChains, runGate, servedResults, settledWithoutTranscript, snapshotTelemetry, specificPath, tokenize, turnSiblings,
+  probe, readWindow, reclassifyChains, resultHandles, runGate, servedResults, settledWithoutTranscript, snapshotTelemetry, specificPath, tokenize, turnSiblings,
 } from '../../scripts/abandonment-report.js';
+import { ANTIGRAVITY_CALL_DERIVATION, foldCallEvidence, listCallEvidenceTranscripts, scanCallEvidenceTranscript } from '../../scripts/codex-call-evidence.js';
 import { FETCHED_SOURCE, USED_SOURCE, namedKey } from '../../scripts/recall-join.js';
 
 const IMPLICIT = new Set(['unmarked_use', 'good_abandonment']);
@@ -469,5 +470,243 @@ test('runGate passes against hit-rate-report.js on the same snapshot, and fails 
     assert.equal(fs.readFileSync(live.access, 'utf8').trim().split('\n').length, rows.accessRows.length);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ─── Antigravity transcripts & sessionless MCP probe ─────────────────────────
+
+test('resultHandles extracts Antigravity conversation ids from turn ids and transcript paths without ever adding "transcript"', () => {
+  const cid = '6ae50945-e5bd-47b9-85a0-dddbaaac0148';
+  const agyPath = `/Users/tester/.gemini/antigravity/brain/${cid}/.system_generated/logs/transcript.jsonl`;
+  const handles = resultHandles(`turn-antigravity-${cid}-3`, [agyPath]);
+  assert.equal(handles.has(cid), true);
+  assert.equal(handles.has('transcript'), false, 'generic Antigravity filename "transcript" would false-match any command mentioning transcripts');
+  assert.equal(handles.has('transcript_full'), false);
+
+  // Own session id is still excluded so an agent naming itself earns no self-credit.
+  const ownHandles = resultHandles(`turn-antigravity-${cid}-3`, [agyPath], cid);
+  assert.equal(ownHandles.has(cid), false);
+});
+
+test('Antigravity transcripts: strips envelopes and step metadata, scores post-recall leads and text, and recognizes subagent delegation', () => {
+  const rows = [
+    { step_index: 0, source: 'SYSTEM_SDK', type: 'SYSTEM_MESSAGE', created_at: '2026-12-01T10:00:00Z', content: 'SessionStart hook notice' },
+    {
+      step_index: 1, source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: '2026-12-01T10:00:01Z',
+      content: '<USER_REQUEST>\ndid we fix the shard cache leak at the edge?\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nlocal time 2026-12-01\n</ADDITIONAL_METADATA>',
+    },
+    {
+      step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2026-12-01T10:00:02Z',
+      thinking: 'INTERNAL_THINKING_WITH_4f9c2e1_MUST_NOT_PREPOPULATE_KNOWN',
+      tool_calls: [{
+        name: 'call_mcp_tool',
+        args: {
+          ServerName: '"session-cartographer_cartographer"',
+          ToolName: '"recall"',
+          Arguments: JSON.stringify({ query: QUERY, limit: 5 }),
+        },
+      }],
+    },
+    {
+      step_index: 3, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: '2026-12-01T10:00:04Z',
+      content: `Created At: 2026-12-01T02:00:02-08:00\nCompleted At: 2026-12-01T02:00:04-08:00\nDuration: 2s\n${recallOutput('call-20261201T100003-mcp9-1', QUERY, actualSummaries())}`,
+    },
+    {
+      step_index: 4, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2026-12-01T10:00:06Z',
+      content: ANSWER,
+    },
+  ];
+  const entries = parseTranscriptText(rows.map((r) => JSON.stringify(r)).join('\n'));
+  const found = locateRecall(entries, 'call-20261201T100003-mcp9-1');
+  assert.deepEqual(found, { index: 4, by: 'call_id' });
+  const window = readWindow(entries, found.index);
+  assert.equal(window.subagent, false);
+  assert.equal(window.promptsBefore, 1);
+  assert.equal(window.prompt, 'did we fix the shard cache leak at the edge?');
+
+  const call = {
+    call_id: 'call-20261201T100003-mcp9-1', session_id: 'agy-conv-1', query: QUERY, purpose: 'mcp',
+    provider: 'antigravity', timestamp: Date.parse('2026-12-01T10:00:03Z'),
+    rows: actualSummaries().map((s, i) => ({ event_id: s.event_id, rank: i + 1, project: PROJECT, accesses: [] })),
+  };
+  const { entry } = judge({ call, window, results: servedResults(call, window) });
+  assert.equal(entry.verdict.category, 'good_abandonment');
+  assert.equal(entry.verdict.rank, 3);
+  for (const decoy of entry.decoys) assert.ok(!IMPLICIT.has(decoy.category), `decoy ${decoy.decoy_call_id} fired`);
+
+  // Antigravity subagent transcript: no USER_INPUT, brief arrives in SYSTEM_MESSAGE from parent.
+  const subRows = [
+    {
+      step_index: 0, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', created_at: '2026-12-01T11:00:00Z',
+      content: '<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-01T11:00:00Z sender=71bbcb23-0521-423f-8b00-c9b57bdd3388 priority=MESSAGE_PRIORITY_HIGH content=Audit the shard eviction code.\n</SYSTEM_MESSAGE>',
+    },
+    {
+      step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2026-12-01T11:00:02Z',
+      tool_calls: [{
+        name: 'call_mcp_tool',
+        args: { ServerName: '"session-cartographer_cartographer"', ToolName: '"recall"', Arguments: JSON.stringify({ query: QUERY }) },
+      }],
+    },
+    {
+      step_index: 2, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: '2026-12-01T11:00:03Z',
+      content: `Created At: 2026-12-01T03:00:02-08:00\nCompleted At: 2026-12-01T03:00:03-08:00\n${recallOutput('call-20261201T110003-mcp9-2', QUERY, actualSummaries())}`,
+    },
+    { step_index: 3, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2026-12-01T11:00:05Z', content: 'Inspecting the repository directly.' },
+  ];
+  const subEntries = parseTranscriptText(subRows.map((r) => JSON.stringify(r)).join('\n'));
+  const subFound = locateRecall(subEntries, 'call-20261201T110003-mcp9-2');
+  const subWindow = readWindow(subEntries, subFound.index);
+  assert.equal(subWindow.subagent, true, 'delegated Antigravity subagent must set window.subagent');
+  assert.equal(subWindow.prompt, 'Audit the shard eviction code.');
+  const subCall = { ...call, call_id: 'call-20261201T110003-mcp9-2', session_id: 'agy-sub-1' };
+  const judgedSub = judge({ call: subCall, window: subWindow, results: servedResults(subCall, subWindow) }).entry;
+  assert.equal(judgedSub.verdict.category, 'bad_abandonment', 'delegated subagent turn-1 recall without cue is bad_abandonment, not no_need');
+});
+
+test('probe() attributes sessionless Antigravity MCP calls end-to-end: named marks, sibling chains, path leads, and multi-mint conflicts', async (t) => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'carto-agy-probe-')));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  const brain = path.join(tmp, 'brain');
+  const emptyCodex = path.join(tmp, 'no-codex');
+  const emptyClaude = path.join(tmp, 'no-claude');
+  const devDir = path.join(tmp, 'dev');
+  fs.mkdirSync(devDir, { recursive: true });
+
+  const convA = 'aaaaaaaa-1111-4222-8333-444444444444';
+  const convB = 'bbbbbbbb-1111-4222-8333-555555555555';
+  const writeBrain = (cid, rows, fullRows = null) => {
+    const logsDir = path.join(brain, cid, '.system_generated', 'logs');
+    fs.mkdirSync(logsDir, { recursive: true });
+    fs.writeFileSync(path.join(logsDir, 'transcript.jsonl'), `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`);
+    if (fullRows) fs.writeFileSync(path.join(logsDir, 'transcript_full.jsonl'), `${fullRows.map((r) => JSON.stringify(r)).join('\n')}\n`);
+  };
+
+  const cNamed = 'call-20261205T120010-mcp1-1';
+  const cSibling = 'call-20261205T120011-mcp1-2';
+  const cPathLead = 'call-20261205T120500-mcp1-3';
+  const cOrient = 'call-20261205T120600-mcp1-4';
+  const cConflict = 'call-20261205T120700-mcp1-5';
+  const turn1Summaries = [
+    { event_id: 'evt-t1a', text: 'Earlier shard sweep note on cold startup' },
+    { event_id: 'evt-t1b', text: 'Pinned shard boundary check for partition rebalance' },
+  ];
+
+  // Turn 1 in convA: parallel cNamed + cSibling recalls; cNamed is marked used -> cSibling becomes chain.
+  // Turn 2 in convA: cPathLead recall whose compact transcript.jsonl is truncated in the middle,
+  // while transcript_full.jsonl holds the rank-3 shard/eviction-guard.mjs path that read_file follows.
+  const convACompact = [
+    { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: '2026-12-05T12:00:00Z', content: '<USER_REQUEST>\ndid we already fix the shard cache leak?\n</USER_REQUEST>' },
+    {
+      step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2026-12-05T12:00:05Z',
+      tool_calls: [
+        { name: 'call_mcp_tool', args: { ServerName: '"session-cartographer_cartographer"', ToolName: '"recall"', Arguments: JSON.stringify({ query: 'shard leak primary' }) } },
+        { name: 'call_mcp_tool', args: { ServerName: '"session-cartographer_cartographer"', ToolName: '"recall"', Arguments: JSON.stringify({ query: 'shard leak sibling' }) } },
+      ],
+    },
+    { step_index: 2, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: '2026-12-05T12:00:10Z', content: `Created At: 2026-12-05T04:00:10-08:00\n${recallOutput(cNamed, 'shard leak primary', turn1Summaries)}` },
+    { step_index: 3, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: '2026-12-05T12:00:11Z', content: `Created At: 2026-12-05T04:00:11-08:00\n${recallOutput(cSibling, 'shard leak sibling', turn1Summaries)}` },
+    {
+      step_index: 4, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2026-12-05T12:00:15Z',
+      tool_calls: [
+        { name: 'call_mcp_tool', args: { ServerName: '"session-cartographer_cartographer"', ToolName: '"mark_used"', Arguments: JSON.stringify({ call_id: cNamed, event_ids: ['evt-t1b'] }) } },
+      ],
+    },
+    { step_index: 5, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: '2026-12-05T12:00:16Z', content: `mark_used — 1 of 1 recorded · call_id ${cNamed} · purpose mcp` },
+    { step_index: 6, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2026-12-05T12:00:20Z', content: 'Marked the primary hit.' },
+    { step_index: 7, source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: '2026-12-05T12:04:55Z', content: '<USER_REQUEST>\nwhere was warm_cache_ttl pinned earlier?\n</USER_REQUEST>' },
+    {
+      step_index: 8, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2026-12-05T12:04:58Z',
+      tool_calls: [
+        { name: 'call_mcp_tool', args: { ServerName: '"session-cartographer_cartographer"', ToolName: '"recall"', Arguments: JSON.stringify({ query: QUERY }) } },
+        { name: 'call_mcp_tool', args: { ServerName: '"session-cartographer_cartographer"', ToolName: '"recall"', Arguments: JSON.stringify({ query: 'duplicate mint' }) } },
+      ],
+    },
+    // Compact transcript.jsonl omits the middle rank-3 summary line to prove readTranscript prefers transcript_full.jsonl.
+    {
+      step_index: 9, source: 'MODEL', type: 'GENERIC', status: 'DONE', truncated_fields: ['content'], created_at: '2026-12-05T12:05:00Z',
+      content: `Created At: 2026-12-05T04:05:00-08:00\nrecall "${QUERY}" — 5 results · call_id ${cPathLead} · turbo 120 ms\n<truncated 300 bytes>`,
+    },
+    {
+      step_index: 10, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: '2026-12-05T12:07:00Z',
+      content: `Created At: 2026-12-05T04:07:00-08:00\nrecall "duplicate mint" — 1 result · call_id ${cConflict} · turbo 50 ms\n 1. evt-dup`,
+    },
+    {
+      step_index: 11, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2026-12-05T12:05:05Z',
+      tool_calls: [{ name: 'read_file', args: { Path: '"/repo/shard/eviction-guard.mjs"' } }],
+    },
+    { step_index: 12, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: '2026-12-05T12:05:06Z', content: 'export const warm_cache_ttl = 0.437;' },
+    { step_index: 13, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2026-12-05T12:05:10Z', content: 'Confirmed in eviction-guard.mjs.' },
+  ];
+  const convAFull = convACompact.map((row) => (row.step_index === 9
+    ? { step_index: 9, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: '2026-12-05T12:05:00Z', content: `Created At: 2026-12-05T04:05:00-08:00\n${recallOutput(cPathLead, QUERY, actualSummaries())}` }
+    : row));
+  writeBrain(convA, convACompact, convAFull);
+
+  // convB also mints cConflict -> conflict must stay unresolved.
+  writeBrain(convB, [
+    { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: '2026-12-05T12:06:50Z', content: '<USER_REQUEST>\ncheck duplicate\n</USER_REQUEST>' },
+    {
+      step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2026-12-05T12:06:55Z',
+      tool_calls: [{ name: 'call_mcp_tool', args: { ServerName: '"session-cartographer_cartographer"', ToolName: '"recall"', Arguments: JSON.stringify({ query: 'duplicate mint' }) } }],
+    },
+    { step_index: 2, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: '2026-12-05T12:07:01Z', content: `recall "duplicate mint" — 1 result · call_id ${cConflict} · turbo 40 ms\n 1. evt-dup` },
+  ]);
+
+  const servedRows = [];
+  const addServed = (callId, query, items, atIso) => items.forEach((item, idx) => servedRows.push({
+    call_id: callId, event_id: item.event_id, rank: idx + 1, purpose: 'mcp', provider: 'antigravity',
+    session_id: '', attribution_status: 'no_session', query, project: PROJECT, timestamp: atIso,
+  }));
+  addServed(cNamed, 'shard leak primary', turn1Summaries, '2026-12-05T12:00:10Z');
+  addServed(cSibling, 'shard leak sibling', turn1Summaries, '2026-12-05T12:00:11Z');
+  addServed(cPathLead, QUERY, actualSummaries(), '2026-12-05T12:05:00Z');
+  addServed(cOrient, 'recent activity', [{ event_id: 'evt-orient-1' }], '2026-12-05T12:06:00Z');
+  addServed(cConflict, 'duplicate mint', [{ event_id: 'evt-dup' }], '2026-12-05T12:07:00Z');
+
+  const envBackup = {};
+  const overrides = {
+    CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR: brain,
+    CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR: emptyCodex,
+    CARTOGRAPHER_CODEX_ARCHIVED_DIR: emptyCodex,
+    CARTOGRAPHER_CLAUDE_TRANSCRIPTS_DIR: emptyClaude,
+  };
+  for (const [k, v] of Object.entries(overrides)) { envBackup[k] = process.env[k]; process.env[k] = v; }
+  try {
+    const loadIsolatedEvidence = async () => {
+      const files = listCallEvidenceTranscripts({ env: { ...process.env }, home: tmp });
+      const scans = await Promise.all(files.map((f) => scanCallEvidenceTranscript(f.file)));
+      return foldCallEvidence(scans);
+    };
+    const result = await probe({
+      devDir,
+      cutoffMs: null,
+      purposes: new Set(['mcp']),
+      rows: { servedRows, accessRows: [], searchCallRows: [] },
+      loadRolloutEvidence: loadIsolatedEvidence,
+      decoys: 0,
+    });
+
+    assert.equal(result.rolloutStats.antigravity_transcripts, 2);
+    assert.equal(result.rolloutStats.antigravity_attributed, 2); // cSibling and cPathLead (cNamed settled directly via named)
+    assert.equal(result.rolloutStats.named, 1);
+
+    assert.equal(result.outcomes.get(cOrient).category, 'no_lookup');
+    assert.equal(result.outcomes.get(cNamed).category, 'unmarked_use');
+    assert.equal(result.outcomes.get(cNamed).verdict.rank, 2);
+    assert.equal(result.outcomes.get(cNamed).verdict.via, 'rollout_named');
+    assert.equal(result.outcomes.get(cSibling).category, 'chain');
+    assert.equal(result.outcomes.get(cSibling).verdict.sibling, cNamed);
+    assert.equal(result.outcomes.get(cPathLead).category, 'unmarked_use');
+    assert.equal(result.outcomes.get(cPathLead).verdict.via, 'path');
+    assert.equal(result.outcomes.get(cPathLead).verdict.rank, 3);
+    assert.equal(result.outcomes.get(cPathLead).call.attributed_by, ANTIGRAVITY_CALL_DERIVATION);
+    assert.equal(result.outcomes.get(cConflict).category, 'unresolved');
+    assert.equal(result.outcomes.get(cConflict).reason, 'no_session');
+  } finally {
+    for (const [k, v] of Object.entries(envBackup)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
   }
 });

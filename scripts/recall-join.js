@@ -25,16 +25,17 @@
  * Crediting either to a row would be inference, which this pipeline keeps
  * report-only.
  *
- * One reader may bring evidence the logs lack. Codex gives an MCP child no
- * session, so those calls are recorded with none and their marks with no
- * call_id; the Codex rollout names both exactly (codex-call-evidence.js).
- * Passed as `callEvidence`, it is reported beside the record, never as it:
+ * One reader may bring evidence the logs lack. Neither Codex nor Antigravity
+ * gives an MCP child a session, so those calls are recorded with none and their
+ * marks with no call_id; each provider's transcript names both exactly
+ * (codex-call-evidence.js). Passed as `callEvidence`, it is reported beside the
+ * record, never as it:
  *   - session_id stays what the log says. derived_session_id is the one
- *     session whose rollout minted the call id; a call id minted in several
- *     rollouts gets none and says how many (derivation_conflict).
+ *     session whose transcript minted the call id; a call id minted in several
+ *     transcripts gets none and says how many (derivation_conflict).
  *   - used and fetched stay exact. derived_used and derived_fetched hold the
  *     no_session marks that name a derived call, for a result that call
- *     served, where the call's own session's rollout names that pair.
+ *     served, where the call's own session's transcript names that pair.
  * Readers that pass no evidence see the recorded join unchanged.
  */
 import { readFileSync } from 'node:fs';
@@ -183,16 +184,17 @@ function fillCallFields(call, row) {
   call.backend ||= resolvedText(row.selected_backend) || resolvedText(row.backend);
 }
 
-/** Give each call recorded without a session the one session whose rollout minted its id. */
+/** Give each call recorded without a session the one session whose transcript minted its id. */
 function deriveCallSessions(calls, evidence) {
   for (const call of calls.values()) {
     if (call.session_id !== null) continue;
     const sessions = [...(evidence.minted.get(call.call_id) || [])].filter(isResolved);
-    if (sessions.length === 1) {
+    const derivations = evidence.callDerivations?.get(call.call_id);
+    if (sessions.length === 1 && (!derivations || derivations.size <= 1)) {
       call.derived_session_id = String(sessions[0]);
-      call.session_derivation = evidence.derivation;
-    } else if (sessions.length > 1) {
-      call.derivation_conflict = sessions.length;
+      call.session_derivation = evidence.derivations?.get(call.call_id) ?? evidence.derivation ?? null;
+    } else if (sessions.length > 1 || (derivations && derivations.size > 1)) {
+      call.derivation_conflict = Math.max(sessions.length, derivations?.size ?? 0);
     }
   }
 }

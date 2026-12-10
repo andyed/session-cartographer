@@ -1,7 +1,8 @@
 /**
- * Transcript evidence for the Memory Desk's Recall view: which Codex session
- * made a recall call that was recorded without one (scripts/codex-call-evidence.js
- * says what counts as evidence; scripts/recall-join.js says what it means).
+ * Transcript evidence for the Memory Desk's Recall view: which Codex or
+ * Antigravity session made a recall call that was recorded without one
+ * (scripts/codex-call-evidence.js says what counts as evidence;
+ * scripts/recall-join.js says what it means).
  *
  * Rollouts are read on worker threads and remembered per file version. A
  * 30-day window is ~1,700 rollouts, 1,400 of them zstd-compressed, and ~20 s
@@ -19,7 +20,7 @@
  */
 import os from 'node:os';
 import { Worker } from 'node:worker_threads';
-import { foldCallEvidence, listCodexRollouts } from '../../scripts/codex-call-evidence.js';
+import { foldCallEvidence, listCallEvidenceTranscripts } from '../../scripts/codex-call-evidence.js';
 
 export const CALL_EVIDENCE_BUDGET_MS = 4000;
 const LIST_TTL_MS = 5000;
@@ -48,7 +49,7 @@ export async function scanRolloutsInWorkers(rollouts, { workers = Math.max(1, Ma
 
 const identityOf = (rollout) => `${rollout.ino}:${rollout.size}:${rollout.mtimeMs}`;
 
-export function createCallEvidenceSource({ list = listCodexRollouts, scan = scanRolloutsInWorkers, budgetMs = CALL_EVIDENCE_BUDGET_MS, listTtlMs = LIST_TTL_MS } = {}) {
+export function createCallEvidenceSource({ list = listCallEvidenceTranscripts, scan = scanRolloutsInWorkers, budgetMs = CALL_EVIDENCE_BUDGET_MS, listTtlMs = LIST_TTL_MS } = {}) {
   const scans = new Map(); // file → { identity, scan }
   let listing = null;
   let running = null;
@@ -79,7 +80,7 @@ export function createCallEvidenceSource({ list = listCodexRollouts, scan = scan
     for (const rollout of files) {
       scans.set(rollout.file, {
         identity: identityOf(rollout),
-        scan: byFile.get(rollout.file) || { file: rollout.file, session_id: rollout.session_id, readable: false, reason: 'scan', minted: [], named: [], foreign_rows: 0 },
+        scan: byFile.get(rollout.file) || { file: rollout.file, session_id: rollout.session_id, derivation: rollout.derivation, readable: false, reason: 'scan', minted: [], named: [], foreign_rows: 0 },
       });
     }
     folded = null;

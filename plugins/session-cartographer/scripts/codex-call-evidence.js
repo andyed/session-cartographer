@@ -1,36 +1,41 @@
 #!/usr/bin/env node
 /**
- * codex-call-evidence.js — which Codex session made a recall call the
- * telemetry could not attribute.
+ * codex-call-evidence.js — which Codex or Antigravity session made a recall
+ * call the telemetry could not attribute.
  *
- * Why this exists. Codex gives an MCP child no session id, so every recall
- * made through cartographer-mcp.js under Codex is written with
- * attribution_status "no_session", and every mark against it omits call_id
- * (docs/MCP.md). The Memory Desk then lists the call under Unattributed and
- * the marks as stray. Measured 2026-11-13 over 30 days: 953 of 1,277 `mcp`
- * calls had no session, all of them Codex (docs/MCP_CALL_ATTRIBUTION.md).
+ * Why this exists. Neither Codex nor Antigravity gives an MCP child a session
+ * id, so every recall made through cartographer-mcp.js under either client is
+ * written with attribution_status "no_session", and every mark against it
+ * omits call_id (docs/MCP.md). The Memory Desk then lists the call under
+ * Unattributed and the marks as stray (docs/MCP_CALL_ATTRIBUTION.md).
  *
- * The Codex rollout is exact evidence of who made the call. Each MCP tool call
- * leaves one `event_msg` / `item_completed` row whose `item.type` is
- * `McpToolCall`, carrying the arguments the agent sent and the text the server
- * answered. Two facts are read from it, and nothing else:
+ * Each provider's transcript is exact evidence of who made the call:
+ *   - Codex writes one `event_msg` / `item_completed` row whose `item.type` is
+ *     `McpToolCall`, carrying the arguments the agent sent and the text the
+ *     server answered.
+ *   - Antigravity writes `PLANNER_RESPONSE` steps with `tool_calls` (including
+ *     `call_mcp_tool` naming `ServerName`, `ToolName` and `Arguments`) paired
+ *     in order with `GENERIC` tool-result steps carrying the MCP output text.
  *
- *   minted  The result's first line prints a call id the arguments do not
- *           contain. The server made that id for this call, so the call
- *           belongs to this rollout's session. (get and mark_used echo the
- *           call_id they were handed; an echo is not a mint.)
+ * Two facts are read from those MCP tool calls, and nothing else:
+ *
+ *   minted  A `recall` or `orient` result's header line prints a call id the
+ *           arguments do not contain. The server made that id for this call,
+ *           so the call belongs to this transcript's session. (get and
+ *           mark_used echo the call_id they were handed; an echo is not a mint,
+ *           and non-MCP tool outputs such as file reads or shell greps never
+ *           mint.)
  *   named   get or mark_used was called with {call_id, event_ids}. That
  *           session fetched or marked exactly those results of that call.
  *
- * A call id that merely appears in a rollout proves nothing: 428 of the 953
- * appeared as text in more than one, because agents quote ids, subagents
- * inherit them, and sessions read each other's logs. Only the two row shapes
- * above count.
+ * A call id that merely appears in a transcript proves nothing: agents quote
+ * ids, subagents inherit them, and sessions read each other's logs. Only the
+ * MCP tool-call shapes above count.
  *
- * This module reads rollouts and writes nothing. scripts/recall-join.js owns
+ * This module reads transcripts and writes nothing. scripts/recall-join.js owns
  * what the evidence means for a call (buildRecallIndex's callEvidence).
  *
- * Rollouts older than about a week are zstd-compressed in place
+ * Codex rollouts older than about a week are zstd-compressed in place
  * (rollout-….jsonl.zst, in both the sessions tree and archived_sessions), so
  * both spellings are read. Node without zlib zstd (before 22.15) reports those
  * files as unreadable instead of skipping them silently.
@@ -38,6 +43,7 @@
  * Usage (a read-only report over the live logs):
  *   node scripts/codex-call-evidence.js                 # last 30 days
  *   node scripts/codex-call-evidence.js --days 7
+ *   node scripts/codex-call-evidence.js --days all
  *   node scripts/codex-call-evidence.js --session <id>  # list that session's calls
  *   node scripts/codex-call-evidence.js --json
  */
@@ -51,17 +57,31 @@ import { canReadZstd, isCompressedTranscript, transcriptStream } from './transcr
 import { FETCHED_SOURCE, USED_SOURCE, buildRecallIndex, namedKey, parseJsonl } from './recall-join.js';
 
 export const CALL_DERIVATION = 'codex_rollout';
+export const ANTIGRAVITY_CALL_DERIVATION = 'antigravity_transcript';
 
 // rollout-<local timestamp>-<session uuid>.jsonl, optionally .zst. The id is
 // the tail of the basename, the same relationship codexSessionIndex() reads.
 const ROLLOUT_NAME = /^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-(.+?)\.jsonl(\.zst)?$/;
+const ANTIGRAVITY_TRANSCRIPT_PATH = /(?:^|\/)([^/]+)\/\.system_generated\/logs\/transcript(?:_full)?\.jsonl$/;
 const HEADER_CALL_ID = /· call_id (call-[A-Za-z0-9-]+)/g;
 // The access-ledger source each tool writes (cartographer-search.sh --get / --touch).
 const NAMING_TOOLS = { get: FETCHED_SOURCE, mark_used: USED_SOURCE };
+// Only search tools mint a fresh call_id in cartographer-mcp.js (servedSearch).
+const MINTING_TOOLS = new Set(['recall', 'orient']);
+const AGY_RESULT_TYPES = new Set(['GENERIC', 'RUN_COMMAND', 'VIEW_FILE', 'LIST_DIRECTORY', 'GREP_SEARCH', 'CODE_ACTION', 'ERROR_MESSAGE']);
+const AGY_STEP_META_LINE = /^(?:(?:Created At|Completed At|Duration):\s|\s*$)/;
+const AGY_DIRECT_MCP_TOOL = /^(?:mcp__?)?(?:[\w-]*cartographer[\w-]*)(?:__|:|_)([a-z_]+)$/i;
 
 // Decompression lives in transcript-file.js, shared with every other reader
 // of a rollout; the name stays exported here for this module's callers.
 export { canReadZstd };
+
+function expandHome(p, home = os.homedir()) {
+  if (typeof p !== 'string' || !p) return '';
+  if (p === '~') return home;
+  if (p.startsWith('~/')) return path.join(home, p.slice(2));
+  return p;
+}
 
 /** Both Codex stores, under the same variables resolve-transcript.sh reads. */
 export function codexRolloutRoots(env = process.env, home = os.homedir()) {
@@ -69,6 +89,35 @@ export function codexRolloutRoots(env = process.env, home = os.homedir()) {
     path.resolve(env.CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR || path.join(home, '.codex', 'sessions')),
     path.resolve(env.CARTOGRAPHER_CODEX_ARCHIVED_DIR || path.join(home, '.codex', 'archived_sessions')),
   ];
+}
+
+/**
+ * Antigravity brain directories holding conversation transcripts, matching
+ * defaultAntigravityRoots() in antigravity-source.js without loading node:sqlite
+ * in worker threads. When CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR is set, only
+ * explicitly configured roots are returned so tests stay isolated from $HOME.
+ */
+export function antigravityTranscriptRoots(env = process.env, home = os.homedir()) {
+  const roots = [];
+  const push = (raw) => {
+    if (!raw || typeof raw !== 'string') return;
+    for (const part of raw.split(path.delimiter)) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      const resolved = path.resolve(expandHome(trimmed, home));
+      if (!roots.includes(resolved)) roots.push(resolved);
+    }
+  };
+  if (env.CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR) {
+    push(env.CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR);
+    if (env.CARTOGRAPHER_ANTIGRAVITY_IDE_TRANSCRIPTS_DIR) push(env.CARTOGRAPHER_ANTIGRAVITY_IDE_TRANSCRIPTS_DIR);
+    if (env.CARTOGRAPHER_ANTIGRAVITY_CLI_TRANSCRIPTS_DIR) push(env.CARTOGRAPHER_ANTIGRAVITY_CLI_TRANSCRIPTS_DIR);
+    return roots;
+  }
+  push(path.join(home, '.gemini', 'antigravity', 'brain'));
+  push(env.CARTOGRAPHER_ANTIGRAVITY_IDE_TRANSCRIPTS_DIR || path.join(home, '.gemini', 'antigravity-ide', 'brain'));
+  push(env.CARTOGRAPHER_ANTIGRAVITY_CLI_TRANSCRIPTS_DIR || path.join(home, '.gemini', 'antigravity-cli', 'brain'));
+  return roots;
 }
 
 function walkRollouts(dir, out, depth = 0) {
@@ -93,6 +142,13 @@ export function rolloutSessionId(file) {
   return isResolved(id) ? id : null;
 }
 
+/** The conversation an Antigravity transcript belongs to, from its path; null otherwise. */
+export function antigravityTranscriptSessionId(file) {
+  const normalized = String(file || '').replaceAll('\\', '/');
+  const id = ANTIGRAVITY_TRANSCRIPT_PATH.exec(normalized)?.[1];
+  return isResolved(id) && id !== '.' && id !== '..' ? id : null;
+}
+
 /**
  * Every rollout last written at or after `since`. A row naming a call is
  * written at or after the call, and compression keeps the file's mtime, so a
@@ -108,9 +164,46 @@ export function listCodexRollouts({ env = process.env, home = os.homedir(), sinc
       continue; // archived or compressed between the walk and the stat
     }
     if (since !== null && stat.mtimeMs < since) continue;
-    out.push({ file, session_id: rolloutSessionId(file), size: stat.size, mtimeMs: stat.mtimeMs, ino: stat.ino });
+    out.push({ file, session_id: rolloutSessionId(file), derivation: CALL_DERIVATION, size: stat.size, mtimeMs: stat.mtimeMs, ino: stat.ino });
   }
   return out;
+}
+
+/**
+ * Every Antigravity brain transcript last written at or after `since`.
+ * Antigravity stores live JSONL logs at `<brain>/<conversation-id>/.system_generated/logs/transcript.jsonl`.
+ */
+export function listAntigravityTranscripts({ env = process.env, home = os.homedir(), since = null } = {}) {
+  const out = [];
+  const seen = new Set();
+  for (const root of antigravityTranscriptRoots(env, home)) {
+    let entries;
+    try {
+      entries = fs.readdirSync(root, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !isResolved(entry.name) || seen.has(entry.name)) continue;
+      const file = path.join(root, entry.name, '.system_generated', 'logs', 'transcript.jsonl');
+      let stat;
+      try {
+        stat = fs.statSync(file);
+      } catch {
+        continue;
+      }
+      if (!stat.isFile()) continue;
+      seen.add(entry.name);
+      if (since !== null && stat.mtimeMs < since) continue;
+      out.push({ file, session_id: entry.name, derivation: ANTIGRAVITY_CALL_DERIVATION, size: stat.size, mtimeMs: stat.mtimeMs, ino: stat.ino });
+    }
+  }
+  return out;
+}
+
+/** Every Codex rollout and Antigravity transcript last written at or after `since`. */
+export function listCallEvidenceTranscripts(options = {}) {
+  return [...listCodexRollouts(options), ...listAntigravityTranscripts(options)];
 }
 
 /**
@@ -149,6 +242,208 @@ export function rolloutLineEvidence(line) {
   return minted || named.length ? { threadId, minted, named } : null;
 }
 
+function unwrapAntigravityScalar(value) {
+  if (typeof value !== 'string') return value == null ? '' : String(value);
+  try {
+    const parsed = JSON.parse(value);
+    return typeof parsed === 'string' ? parsed : String(parsed);
+  } catch {
+    return value.length >= 2 && value.startsWith('"') && value.endsWith('"') ? value.slice(1, -1) : value;
+  }
+}
+
+function unwrapAntigravityObject(value) {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (typeof v === 'string') {
+        try { out[k] = JSON.parse(v); } catch { out[k] = unwrapAntigravityScalar(v); }
+      } else {
+        out[k] = v;
+      }
+    }
+    return { object: out, parsed: true };
+  }
+  if (typeof value !== 'string') return { object: {}, parsed: value == null };
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? { object: parsed, parsed: true }
+      : { object: {}, parsed: true };
+  } catch {
+    return { object: {}, parsed: false };
+  }
+}
+
+/**
+ * Parse one PLANNER_RESPONSE tool_calls entry into a Cartographer MCP call
+ * descriptor `{ tool, args, supplied, argsTruncated }`, or null for any other tool.
+ * Non-MCP tools (read_file, run_command, search_web) return null so a shell grep
+ * or file read that prints another session's recall header can never mint.
+ */
+export function antigravityMcpCall(toolCall) {
+  if (!toolCall || typeof toolCall !== 'object') return null;
+  const rawArgs = toolCall.args ?? toolCall.input ?? {};
+  if (toolCall.name === 'call_mcp_tool') {
+    const server = unwrapAntigravityScalar(rawArgs.ServerName);
+    if (!/cartographer/i.test(server)) return null;
+    const tool = unwrapAntigravityScalar(rawArgs.ToolName).trim().toLowerCase();
+    if (!tool) return null;
+    const unwrapped = unwrapAntigravityObject(rawArgs.Arguments);
+    return {
+      tool,
+      args: unwrapped.object,
+      supplied: JSON.stringify(rawArgs),
+      argsTruncated: !unwrapped.parsed,
+    };
+  }
+  const direct = AGY_DIRECT_MCP_TOOL.exec(String(toolCall.name || ''));
+  if (!direct) return null;
+  const unwrapped = unwrapAntigravityObject(rawArgs);
+  return {
+    tool: direct[1].toLowerCase(),
+    args: unwrapped.object,
+    supplied: JSON.stringify(rawArgs),
+    argsTruncated: !unwrapped.parsed,
+  };
+}
+
+function readConfinedStepHeader(text, stepsDir) {
+  if (!stepsDir) return '';
+  const match = /file:\/\/(\/[^\s]+)/.exec(text);
+  if (!match) return '';
+  try {
+    const resolved = path.resolve(fileURLToPath(`file://${match[1]}`));
+    const prefix = stepsDir.endsWith(path.sep) ? stepsDir : `${stepsDir}${path.sep}`;
+    if (!resolved.startsWith(prefix) || !fs.existsSync(resolved)) return '';
+    const fd = fs.openSync(resolved, 'r');
+    try {
+      const buf = Buffer.alloc(4096);
+      const bytes = fs.readSync(fd, buf, 0, buf.length, 0);
+      return buf.subarray(0, bytes).toString('utf8');
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * What one paired Antigravity MCP call + tool-result step proves, or null.
+ * Only `recall` and `orient` may mint, and only when the output header prints a
+ * call_id absent from the call's arguments. `get` and `mark_used` never mint;
+ * they record `named` `{call_id, event_ids}` pairs when the step succeeded.
+ */
+export function antigravityResultEvidence(call, row, { stepsDir = null } = {}) {
+  if (!call || !row || typeof row !== 'object') return null;
+  if (row.status === 'ERROR' || row.type === 'ERROR_MESSAGE' || Boolean(row.error)) return null;
+
+  const named = [];
+  const source = NAMING_TOOLS[call.tool];
+  if (source && typeof call.args?.call_id === 'string' && isResolved(call.args.call_id) && Array.isArray(call.args.event_ids)) {
+    for (const eventId of call.args.event_ids) {
+      if (typeof eventId === 'string' && eventId) named.push([call.args.call_id.trim(), eventId, source]);
+    }
+  }
+
+  let minted = null;
+  if (MINTING_TOOLS.has(call.tool)) {
+    let text = typeof row.content === 'string' ? row.content : '';
+    if (!text.includes('· call_id call-') && stepsDir) {
+      const saved = readConfinedStepHeader(text, stepsDir);
+      if (saved) text = saved;
+    }
+    const header = text.split('\n').find((line) => !AGY_STEP_META_LINE.test(line)) || '';
+    const fresh = [...new Set([...header.matchAll(HEADER_CALL_ID)].map((match) => match[1]))]
+      .filter((id) => !call.supplied.includes(id));
+    minted = fresh.length === 1 ? fresh[0] : null;
+  }
+
+  return minted || named.length ? { minted, named } : null;
+}
+
+function loadFullPlannerStep(transcriptFile, stepIndex) {
+  if (stepIndex === undefined || !transcriptFile.endsWith(`${path.sep}transcript.jsonl`)) return null;
+  const fullPath = path.join(path.dirname(transcriptFile), 'transcript_full.jsonl');
+  if (!fs.existsSync(fullPath)) return null;
+  try {
+    const needle = `"step_index":${stepIndex}`;
+    for (const line of fs.readFileSync(fullPath, 'utf8').split('\n')) {
+      if (!line.includes(needle)) continue;
+      const parsed = JSON.parse(line);
+      if (parsed?.step_index === stepIndex && parsed.type === 'PLANNER_RESPONSE') return parsed;
+    }
+  } catch { /* fall back to compact row */ }
+  return null;
+}
+
+/**
+ * Read one Antigravity conversation transcript to its end. Pairs each
+ * PLANNER_RESPONSE's tool_calls in order with the following tool-result steps,
+ * resetting on USER_INPUT, matching explorer/server/transcript-evidence.js.
+ */
+export async function scanAntigravityTranscript(file) {
+  const sessionId = antigravityTranscriptSessionId(file);
+  const result = {
+    file,
+    session_id: sessionId,
+    derivation: ANTIGRAVITY_CALL_DERIVATION,
+    readable: true,
+    reason: null,
+    minted: [],
+    named: [],
+    foreign_rows: 0,
+  };
+  const stepsDir = path.join(path.dirname(path.dirname(file)), 'steps');
+  let pending = [];
+  let hasActivePending = false;
+  try {
+    const lines = readline.createInterface({ input: transcriptStream(file), crlfDelay: Infinity });
+    for await (const line of lines) {
+      if (!line) continue;
+      if (!hasActivePending && (!line.includes('"PLANNER_RESPONSE"') || !/cartographer/i.test(line))) continue;
+      let row;
+      try {
+        row = JSON.parse(line);
+      } catch {
+        continue; // unfinished last line of a live transcript
+      }
+      if (row?.type === 'USER_INPUT') {
+        pending = [];
+        hasActivePending = false;
+        continue;
+      }
+      if (row?.type === 'PLANNER_RESPONSE') {
+        let sourceRow = row;
+        let calls = (Array.isArray(sourceRow.tool_calls) ? sourceRow.tool_calls : []).map(antigravityMcpCall);
+        if (calls.some((call) => call?.argsTruncated) && Array.isArray(row.truncated_fields) && row.truncated_fields.includes('tool_calls')) {
+          const full = loadFullPlannerStep(file, row.step_index);
+          if (full) {
+            sourceRow = full;
+            calls = (Array.isArray(sourceRow.tool_calls) ? sourceRow.tool_calls : []).map(antigravityMcpCall);
+          }
+        }
+        pending = calls;
+        hasActivePending = pending.some(Boolean);
+        continue;
+      }
+      if (AGY_RESULT_TYPES.has(row?.type)) {
+        const call = pending.shift() ?? null;
+        hasActivePending = pending.some(Boolean);
+        if (!call) continue;
+        const evidence = antigravityResultEvidence(call, row, { stepsDir });
+        if (!evidence) continue;
+        if (evidence.minted) result.minted.push(evidence.minted);
+        result.named.push(...evidence.named);
+      }
+    }
+  } catch (error) {
+    return { ...result, readable: false, reason: error?.code || 'read', minted: [], named: [] };
+  }
+  return result;
+}
+
 /**
  * Read one rollout to its end. Structured-clone safe, so a worker can post it.
  * A row whose thread is not this rollout's own session is counted in
@@ -157,7 +452,7 @@ export function rolloutLineEvidence(line) {
  */
 export async function scanRollout(file) {
   const sessionId = rolloutSessionId(file);
-  const result = { file, session_id: sessionId, readable: true, reason: null, minted: [], named: [], foreign_rows: 0 };
+  const result = { file, session_id: sessionId, derivation: CALL_DERIVATION, readable: true, reason: null, minted: [], named: [], foreign_rows: 0 };
   if (isCompressedTranscript(file) && !canReadZstd) return { ...result, readable: false, reason: 'zstd' };
   try {
     const lines = readline.createInterface({ input: transcriptStream(file), crlfDelay: Infinity });
@@ -177,30 +472,60 @@ export async function scanRollout(file) {
   return result;
 }
 
+/** Dispatch a transcript file by path shape to the matching provider scanner. */
+export async function scanCallEvidenceTranscript(file) {
+  return antigravityTranscriptSessionId(file) !== null
+    ? scanAntigravityTranscript(file)
+    : scanRollout(file);
+}
+
 /**
- * Many scans → the two lookups the join reads. Keyed by session, not by file:
+ * Many scans → the lookups the join reads. Keyed by session, not by file:
  * a rollout seen at two paths (archived or compressed mid-scan) is one session.
  */
 export function foldCallEvidence(scans) {
   const minted = new Map();
   const named = new Map();
+  const callDerivations = new Map();
   let rollouts = 0;
+  let codexRollouts = 0;
+  let antigravityTranscripts = 0;
   const unreadable = [];
-  const add = (map, key, session) => {
+  const add = (map, key, value) => {
     if (!map.has(key)) map.set(key, new Set());
-    map.get(key).add(session);
+    map.get(key).add(value);
   };
   for (const scan of scans) {
     rollouts++;
+    const derivation = scan.derivation || CALL_DERIVATION;
+    if (derivation === ANTIGRAVITY_CALL_DERIVATION) antigravityTranscripts++;
+    else codexRollouts++;
     if (!scan.readable) {
-      unreadable.push({ file: scan.file, reason: scan.reason });
+      unreadable.push({ file: scan.file, reason: scan.reason, derivation });
       continue;
     }
     if (!isResolved(scan.session_id)) continue;
-    for (const callId of scan.minted) add(minted, callId, scan.session_id);
+    for (const callId of scan.minted) {
+      add(minted, callId, scan.session_id);
+      add(callDerivations, callId, derivation);
+    }
     for (const [callId, eventId, source] of scan.named) add(named, namedKey(callId, eventId, source), scan.session_id);
   }
-  return { derivation: CALL_DERIVATION, minted, named, rollouts, unreadable };
+  const derivations = new Map();
+  for (const [callId, set] of callDerivations) {
+    if (set.size === 1) derivations.set(callId, [...set][0]);
+  }
+  return {
+    derivation: CALL_DERIVATION,
+    derivations,
+    callDerivations,
+    minted,
+    named,
+    rollouts,
+    codex_rollouts: codexRollouts,
+    antigravity_transcripts: antigravityTranscripts,
+    unreadable,
+  };
 }
 
 // ── CLI: the measurement, reproducible ────────────────────────────────────
@@ -210,8 +535,9 @@ async function main(argv) {
     const at = argv.indexOf(`--${name}`);
     return at === -1 ? fallback : argv[at + 1];
   };
-  const days = Number(opt('days', 30));
-  if (!Number.isFinite(days) || days <= 0) throw new Error('--days must be a positive number');
+  const rawDays = opt('days', '30');
+  const days = rawDays === 'all' ? 'all' : Number(rawDays);
+  if (days !== 'all' && (!Number.isFinite(days) || days <= 0)) throw new Error('--days must be a positive number or "all"');
   const session = opt('session');
   const dev = process.env.CARTOGRAPHER_DEV_DIR || path.join(os.homedir(), 'Documents', 'dev');
   const logs = {
@@ -219,54 +545,79 @@ async function main(argv) {
     accessRows: parseJsonl(process.env.CARTOGRAPHER_ACCESS_LEDGER || path.join(dev, 'access-ledger.jsonl')).rows,
     searchCallRows: parseJsonl(process.env.CARTOGRAPHER_SEARCH_CALL_LOG || path.join(dev, '.carto', 'search-calls.jsonl')).rows,
   };
-  const from = Date.now() - days * 24 * 60 * 60 * 1000;
-  const files = listCodexRollouts({ since: from });
+  const from = days === 'all' ? null : Date.now() - days * 24 * 60 * 60 * 1000;
+  const files = listCallEvidenceTranscripts({ since: from });
   const scans = [];
-  for (const { file } of files) scans.push(await scanRollout(file));
+  for (const { file } of files) scans.push(await scanCallEvidenceTranscript(file));
   const evidence = foldCallEvidence(scans);
   const recorded = buildRecallIndex(logs);
   const derived = buildRecallIndex({ ...logs, callEvidence: evidence });
 
-  const inWindow = (call) => call.timestamp !== null && call.timestamp >= from;
+  const inWindow = (call) => from === null || (call.timestamp !== null && call.timestamp >= from);
   const target = [...derived.calls.values()].filter((call) => inWindow(call) && call.purpose === 'mcp' && call.session_id === null);
   const one = target.filter((call) => call.derived_session_id !== null);
+  const codexOne = one.filter((call) => call.session_derivation === CALL_DERIVATION);
+  const agyOne = one.filter((call) => call.session_derivation === ANTIGRAVITY_CALL_DERIVATION);
   const many = target.filter((call) => call.derivation_conflict > 0);
   const sum = (calls, field) => calls.reduce((total, call) => total + call[field], 0);
   const before = [...recorded.calls.values()].filter((call) => inWindow(call) && call.purpose === 'mcp' && call.session_id === null);
+  const codexUnreadable = evidence.unreadable.filter((u) => u.derivation !== ANTIGRAVITY_CALL_DERIVATION).length;
+  const agyUnreadable = evidence.unreadable.filter((u) => u.derivation === ANTIGRAVITY_CALL_DERIVATION).length;
   const report = {
     window_days: days,
-    rollouts: { scanned: evidence.rollouts, unreadable: evidence.unreadable.length, compressed: files.filter(({ file }) => file.endsWith('.zst')).length },
+    rollouts: {
+      scanned: evidence.codex_rollouts,
+      unreadable: codexUnreadable,
+      compressed: files.filter(({ file }) => file.endsWith('.zst')).length,
+    },
+    antigravity_transcripts: {
+      scanned: evidence.antigravity_transcripts,
+      unreadable: agyUnreadable,
+    },
+    transcripts_scanned: evidence.rollouts,
     mcp_calls: [...derived.calls.values()].filter((call) => inWindow(call) && call.purpose === 'mcp').length,
     no_session: target.length,
     minted_in_one_rollout: one.length,
+    minted_in_one_codex_rollout: codexOne.length,
+    minted_in_one_antigravity_transcript: agyOne.length,
     minted_in_none: target.length - one.length - many.length,
     minted_in_several: many.length,
     sessions: new Set(one.map((call) => call.derived_session_id)).size,
+    codex_sessions: new Set(codexOne.map((call) => call.derived_session_id)).size,
+    antigravity_sessions: new Set(agyOne.map((call) => call.derived_session_id)).size,
     marks: {
       stray_before: sum(before, 'stray_marks'),
       stray_after: sum(target, 'stray_marks'),
       results_marked_used_per_transcript: sum(one, 'derived_used'),
       results_fetched_per_transcript: sum(one, 'derived_fetched'),
+      codex_results_marked_used_per_transcript: sum(codexOne, 'derived_used'),
+      codex_results_fetched_per_transcript: sum(codexOne, 'derived_fetched'),
+      antigravity_results_marked_used_per_transcript: sum(agyOne, 'derived_used'),
+      antigravity_results_fetched_per_transcript: sum(agyOne, 'derived_fetched'),
     },
   };
   if (session) {
     report.session = session;
     report.session_calls = one.filter((call) => call.derived_session_id === session)
       .sort((a, b) => a.timestamp - b.timestamp)
-      .map((call) => ({ call_id: call.call_id, at: new Date(call.timestamp).toISOString(), query: call.query, served: call.served, derived_used: call.derived_used, derived_fetched: call.derived_fetched, stray_marks: call.stray_marks }));
+      .map((call) => ({ call_id: call.call_id, derivation: call.session_derivation, at: new Date(call.timestamp).toISOString(), query: call.query, served: call.served, derived_used: call.derived_used, derived_fetched: call.derived_fetched, stray_marks: call.stray_marks }));
   }
   if (argv.includes('--json')) {
     console.log(JSON.stringify(report, null, 2));
     return;
   }
-  console.log(`mcp recall calls, last ${days} days: ${report.mcp_calls}; recorded without a session: ${report.no_session}`);
-  console.log(`  minted in exactly one Codex rollout: ${report.minted_in_one_rollout} (${report.sessions} sessions)`);
+  const windowLabel = days === 'all' ? 'all time' : `last ${days} days`;
+  console.log(`mcp recall calls, ${windowLabel}: ${report.mcp_calls}; recorded without a session: ${report.no_session}`);
+  console.log(`  minted in exactly one transcript: ${report.minted_in_one_rollout} (${report.sessions} sessions)`
+    + ` — Codex rollouts: ${report.minted_in_one_codex_rollout} (${report.codex_sessions} sessions),`
+    + ` Antigravity transcripts: ${report.minted_in_one_antigravity_transcript} (${report.antigravity_sessions} sessions)`);
   console.log(`  minted in none: ${report.minted_in_none}    minted in several: ${report.minted_in_several}`);
-  console.log(`rollouts scanned: ${report.rollouts.scanned} (${report.rollouts.compressed} compressed, ${report.rollouts.unreadable} unreadable)`);
+  console.log(`transcripts scanned: ${report.rollouts.scanned} Codex rollouts (${report.rollouts.compressed} compressed, ${report.rollouts.unreadable} unreadable)`
+    + ` + ${report.antigravity_transcripts.scanned} Antigravity transcripts (${report.antigravity_transcripts.unreadable} unreadable)`);
   console.log(`marks on those calls: ${report.marks.stray_before} stray as recorded, ${report.marks.stray_after} stray with transcripts;`
     + ` ${report.marks.results_marked_used_per_transcript} results marked used and ${report.marks.results_fetched_per_transcript} fetched per transcript`);
   for (const call of report.session_calls || []) {
-    console.log(`  ${call.call_id}  ${call.at}  served ${call.served} · used ${call.derived_used} · fetched ${call.derived_fetched} · stray ${call.stray_marks}  ${JSON.stringify(call.query)}`);
+    console.log(`  ${call.call_id}  ${call.at}  [${call.derivation}]  served ${call.served} · used ${call.derived_used} · fetched ${call.derived_fetched} · stray ${call.stray_marks}  ${JSON.stringify(call.query)}`);
   }
   if (session && !report.session_calls.length) console.log(`  no call minted in session ${session}`);
 }
