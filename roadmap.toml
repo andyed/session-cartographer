@@ -700,6 +700,19 @@ done_when = [
   { id = "load-fallbacks", text = "The slow-answer and killed-start fallbacks are either removed or bounded well under the portable CLI's 20-100 s" },
 ]
 
+[item.plugin-copies-out-of-step-notice]
+title = "Tell the user when agents run different builds of the plugin, and update them together"
+kind = "feature"
+parent = "area-infrastructure"
+asked = "Andy, 2026-12-10: \"So this in-sync bug has bitten us many times. Are we really committed to having the agent restart the server if the model is not correct? Alternatively, it feels like maybe we need to notify and document this issue for our end users so that they don't get bit by it as often as we have.\""
+notes = "Decided 2026-12-10 with Andy: keep replace-only-when-older (2d0b0bb) and add a notice, documentation and an update command. Built in scripts/installs.js: a copy records itself in installs.json at session start; copies that differ by release or by build are named in the session-start context, in turbo status and by the setup skill; installs.js update refreshes the others from the copy it runs in. docs/RELEASE_INSTALL.md has the section for users. A single shared runtime for all agents was set aside as a separate packaging decision."
+done_when = [
+  { id = "notice", text = "A session started while copies differ is told which copy is behind, and the notice stops once they match (tests/unit/installs.test.js, turbo-awareness-hook.test.js)" },
+  { id = "update-command", text = "One command brings Antigravity, Codex and Claude Code copies to the same build and refuses to run from the older copy" },
+  { id = "documented", text = "The install doc tells users to update every agent together, with the symptom and the check" },
+  { id = "seen-in-use", text = "On this machine, after a day of mixed use, installs.js status lists all three agents on one build" },
+]
+
 [item.area-session-viewer-competitive-review]
 title = "Session viewer competitive review"
 kind = "area"
