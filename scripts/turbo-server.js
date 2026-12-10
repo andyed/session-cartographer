@@ -65,7 +65,11 @@ function indexEventsById(list) {
 
 // See jsonl.js: an in-place rewrite invalidates everything already indexed,
 // so appending cannot repair it. Reload.
+// Counts every change to the stored corpus, merges included: the Memory desk
+// reuses a snapshot only while this and the array's shape are unchanged.
+let corpusGeneration = 0;
 function reloadCorpus(source) {
+  corpusGeneration += 1;
   events = readAllEvents();
   index = buildIndex(events);
   byEventId = indexEventsById(events);
@@ -84,6 +88,7 @@ function reloadCorpus(source) {
 // and census disagreed with a freshly started service. The BM25 doc keeps a
 // reference to the stored event, so recall returns the merged fields.
 const stopWatching = watchFiles((newEvents) => {
+  corpusGeneration += 1;
   for (const event of newEvents) {
     const id = event.event_id;
     if (id && byEventId.has(id)) {
@@ -99,7 +104,7 @@ const loadStarted = Date.now();
 events = readAllEvents();
 index = buildIndex(events);
 byEventId = indexEventsById(events);
-const handleMemory = createMemoryHandler({ getEvents: () => events, callEvidence: createCallEvidenceSource() });
+const handleMemory = createMemoryHandler({ getEvents: () => events, getRevision: () => corpusGeneration, callEvidence: createCallEvidenceSource() });
 
 // Turbo issues the filtered semantic searches, so it checks once at boot that
 // the collection carries the payload indexes those filters need (200-420 ms a
