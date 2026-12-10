@@ -546,7 +546,8 @@ describe('antigravity-hook-bridge end-to-end execution', () => {
     };
     const trialFile = path.join(dev, 'recall-on-prompt-trial.jsonl');
 
-    // 1. invocationNum=1 -> runs surface-recall-on-prompt.sh (logs first_prompt), outputs {}
+    // 1. invocationNum=1 -> runs surface-recall-on-prompt.sh, outputs {}. Since
+    // 814e067 a first prompt is judged like any other: this one has no cue.
     const r1 = runBridgeCli('surface-recall-on-prompt.sh', 5000, {
       ...base,
       invocationNum: 1,
@@ -554,7 +555,7 @@ describe('antigravity-hook-bridge end-to-end execution', () => {
     }, env);
     assert.deepEqual(r1.parsed, {});
     assert.equal(readJsonl(trialFile).length, 1);
-    assert.equal(readJsonl(trialFile)[0].reason, 'first_prompt');
+    assert.equal(readJsonl(trialFile)[0].reason, 'no_cue');
     assert.equal(readJsonl(trialFile)[0].provider, 'antigravity');
 
     // 2. invocationNum=2 with SAME lastUserInput -> skipped immediately by bridge

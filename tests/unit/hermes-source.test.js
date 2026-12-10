@@ -463,6 +463,8 @@ describe('hermes-source --write', () => {
     const search = (q) => spawnSync('bash', [path.join(ROOT, 'scripts', 'cartographer-search.sh'), q, '--limit', '5'], {
       encoding: 'utf8',
       env: { ...process.env, ...OFFLINE_INDEX_ENV, CARTOGRAPHER_DEV_DIR: fx.work, CARTOGRAPHER_TURBO: '0', CARTOGRAPHER_SEMANTIC: '0',
+        // Set, even empty, it wins over the user's recall.exclude_providers.
+        CARTOGRAPHER_EXCLUDE_PROVIDERS: '',
         CLAUDE_SESSION_ID: '', CLAUDE_CODE_SESSION_ID: '', CODEX_SESSION_ID: '', ANTIGRAVITY_CONVERSATION_ID: '', ANTIGRAVITY_AGENT: '', CARTOGRAPHER_SESSION_ID: '' },
     }).stdout;
     // searchable() keeps quotes out of the row. bm25-search.awk cut a JSON string
