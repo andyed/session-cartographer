@@ -182,6 +182,9 @@ test('the lift moves only lookups: recency cases rank the same with it off, in b
 
 test('a lift under 1, or not a number, reads as the default in both engines', async () => {
   assert.equal(rankingFromEnv({}).lookupLift, 3);
+  assert.equal(rankingFromEnv({}).denoise, true);
+  assert.equal(rankingFromEnv({ CARTOGRAPHER_DENOISE: '0' }).denoise, false);
+  assert.equal(rankingFromEnv({ CARTOGRAPHER_DENOISE: '1' }).denoise, true);
   for (const [raw, want] of [['1', 1], ['2', 2], ['3.', 3], ['0.5', 3], ['0', 3], ['2x', 3], ['.', 3], [' 2', 3]]) {
     assert.equal(rankingFromEnv({ CARTOGRAPHER_DECAY_LOOKUP_LIFT: raw }).lookupLift, want, `api reads '${raw}'`);
   }

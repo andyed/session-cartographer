@@ -143,7 +143,102 @@ function expandWildcards(rawQuery, dfMap) {
 // correct only until someone fixes one of them.
 export { epochMsFromTimestamp };
 
-export function scoreBM25(index, query, { project, limit = 15, sinceMs = null, beforeMs = null } = {}) {
+const EMPTY_PLAN_BODY_MIN_CHARS = 16;
+
+const CARTO_SCRIPT_STEM_RE = /(?:^|[^a-z0-9_])(?:cartographer-(?:search|facts|pulse|feed|standup|turbo|mcp|collision)|(?:hit-rate|abandonment|prompt-intent)-report|(?:session|day|trust)-digest|age-curve|eval-search|recall-join|codex-call-evidence|recall-practice-audit)(?:[^a-z0-9_]|$)/i;
+
+const CARTO_SCRIPT_FILE_PATTERN = '(?:cartographer-(?:search|facts|pulse|feed|standup|turbo|mcp|collision)\\.(?:sh|js)|(?:hit-rate|abandonment|prompt-intent)-report\\.js|(?:session|day|trust)-digest\\.js|(?:age-curve|eval-search|recall-join|codex-call-evidence|recall-practice-audit)\\.js)';
+
+const SELF_BASH_EXEC_RE = new RegExp(
+  'cartographer_purpose='
+  + '|(?:\\[\\s+-[fx]\\s+|(?:^|[^a-z0-9_])test\\s+-[fx]\\s+)[^;&|]*' + CARTO_SCRIPT_FILE_PATTERN + '(?:[^a-z0-9_.-]|$)'
+  + '|(?:^|[^a-z0-9_])(?:bash|sh|zsh|node)\\s+(?:-[a-z]+\\s+)*["\'`]?(?:[^\\s"\'`;|&()]*\\/)?' + CARTO_SCRIPT_FILE_PATTERN + '(?:[^a-z0-9_.-]|$)'
+  + '|(?:^\\s*ran:\\s*|[;&|()\\n`]\\s*)(?:[a-z_][a-z0-9_]*=(?:"[^"]*"|\'[^\']*\'|[^\\s;&|()]+)\\s+)*["\'`]?(?:[^\\s"\'`;|&()]*\\/)?' + CARTO_SCRIPT_FILE_PATTERN + '(?:[^a-z0-9_.-]|$)',
+  'i',
+);
+
+const RECALL_STDOUT_ECHO_RE = /^\s*(?:===\s*searching for:\s*"|recall\s+"[^"]*"\s+[^0-9a-z"]+\s+\d+\s+results?(?:[^a-z0-9]|$)|\(turbo:\s+warm explorer via\s|\(call_id:\s*call-|===\s*(?:evt|git|turn|hermes|memory)-[a-z0-9_.-]+\s*===\s|===\s*thread for:\s|launching skill:\s*(?:session-cartographer:)?remember(?:[^a-z0-9_-]|$))/i;
+
+const PLAN_STEP_PREFIX_RE = /^\s*(?:plan updated:\s*step\s+\d+\s+of\s+\d+|plan shown\s*\(\d+\s+steps?\))/i;
+const PLAN_STEP_STRIP_RE = /^(?:\s*(?:plan updated:\s*step\s+\d+\s+of\s+\d+(?:\s+is\s+[a-z ]+)?\.?|plan shown\s*\(\d+\s+steps?\)\.?))+|\s*\|\s*project:\s*\S+\s*$/gi;
+
+/**
+ * Primary human-readable summary text for hygiene checks. Mirrors the CLI's
+ * summary/display/description/prompt chain without folding in event_id or cwd.
+ */
+function primarySummary(event) {
+  return String(event?.summary || event?.display || event?.description || event?.prompt || '');
+}
+
+/** True when the caller explicitly names one of Cartographer's retrieval/report scripts. */
+export function queryNamesCartoScript(query) {
+  return CARTO_SCRIPT_STEM_RE.test(String(query || ''));
+}
+
+/**
+ * True when an event is an agent `tool_bash` command executing Cartographer's
+ * own retrieval, digest, or telemetry scripts (not grepping/diffing/editing them),
+ * and the caller did not explicitly query for that script.
+ *
+ * Self-recall bash commands embed the prior query words verbatim in `summary`,
+ * which otherwise earns `full = true` on subsequent recalls of those words —
+ * both vaulting the bash command via lookup lift and inflating `full.size`
+ * past `CARTOGRAPHER_DECAY_LOOKUP_MAX` to disable archival lookup exemption.
+ */
+export function isSelfBashNoise(event, query) {
+  if (queryNamesCartoScript(query)) return false;
+  const type = String(event?.type || event?.source || '').toLowerCase();
+  const sum = primarySummary(event);
+  if (type !== 'tool_bash' && !/^\s*ran:\s/i.test(sum)) return false;
+  return SELF_BASH_EXEC_RE.test(sum);
+}
+
+/**
+ * True when a candidate's summary is Cartographer's own search/get/thread
+ * stdout or MCP `recall` envelope indexed from a tool-result transcript turn.
+ */
+export function isRecallEchoNoise(event, query) {
+  if (queryNamesCartoScript(query)) return false;
+  return RECALL_STDOUT_ECHO_RE.test(primarySummary(event));
+}
+
+/** True when a candidate starts with a routine `Plan updated: step N of M` / `Plan shown` banner. */
+export function isPlanStepProgress(event, query) {
+  if (/plan\s+(?:updated|shown)/i.test(String(query || ''))) return false;
+  return PLAN_STEP_PREFIX_RE.test(primarySummary(event));
+}
+
+/**
+ * True when a routine plan-progress row carries no substantive content once the
+ * repeated `Plan updated: step N of M` / `Plan shown` banner and trailing
+ * `| project: ...` suffix are stripped.
+ */
+export function isEmptyPlanStep(event, query) {
+  if (!isPlanStepProgress(event, query)) return false;
+  const rest = primarySummary(event).replace(PLAN_STEP_STRIP_RE, '').trim();
+  return rest.length < EMPTY_PLAN_BODY_MIN_CHARS;
+}
+
+/**
+ * Candidate-level recall hygiene shared by `scoreBM25`, `hybridSearch`,
+ * `bm25-search.awk` (pass 2 only, keeping pass-1 IDF intact), and the CLI's
+ * `rank_fuse_and_display`. Drops self-referential recall invocations, echoed
+ * search-result envelopes, and contentless plan-step ticks before truncation
+ * and before lookup-exemption counting.
+ */
+export function isCandidateNoise(event, query) {
+  return isSelfBashNoise(event, query)
+    || isRecallEchoNoise(event, query)
+    || isEmptyPlanStep(event, query);
+}
+
+export function scoreBM25(index, query, {
+  project,
+  limit = 15,
+  sinceMs = null,
+  beforeMs = null,
+  denoise = process.env.CARTOGRAPHER_DENOISE !== '0',
+} = {}) {
   // Expand wildcards before tokenizing
   const hasWildcard = query.includes('*');
   const queryTokens = hasWildcard
@@ -209,6 +304,9 @@ export function scoreBM25(index, query, { project, limit = 15, sinceMs = null, b
     }
 
     if (score > 0) {
+      // Evaluate regex hygiene only on the matching subset (~0.5% of docs)
+      // rather than all 370k resident events; N, df and avgdl stay whole-corpus.
+      if (denoise && isCandidateNoise(doc.event, query)) continue;
       const full = distinctTokens.length > 0 && distinctTokens.every((t) => doc.tf.has(t));
       results.push({ id, score, event: doc.event, full });
     }

@@ -9,8 +9,13 @@
 BEGIN {
     k1 = 1.2
     b = 0.75
+    query_lower = tolower(query)
+    denoise_on = (denoise == "" || denoise + 0 != 0)
+    carto_scripts_re = "(cartographer-(search|facts|pulse|feed|standup|turbo|mcp|collision)\\.(sh|js)|(hit-rate|abandonment|prompt-intent)-report\\.js|(session|day|trust)-digest\\.js|(age-curve|eval-search|recall-join|codex-call-evidence|recall-practice-audit)\\.js)"
+    query_names_carto = (query_lower ~ /(^|[^a-z0-9_])(cartographer-(search|facts|pulse|feed|standup|turbo|mcp|collision)|(hit-rate|abandonment|prompt-intent)-report|(session|day|trust)-digest|age-curve|eval-search|recall-join|codex-call-evidence|recall-practice-audit)([^a-z0-9_]|$)/)
+    query_names_plan = (query_lower ~ /plan[[:space:]]+(updated|shown)/)
     # Tokenize the query
-    nq = split(tolower(query), qterms, /[^a-z0-9]+/)
+    nq = split(query_lower, qterms, /[^a-z0-9]+/)
     nq_distinct = 0
     for (i = 1; i <= nq; i++) {
         if (qterms[i] != "" && !(qterms[i] in query_terms)) nq_distinct++
@@ -111,6 +116,50 @@ function outside_window(record,    ts, ep) {
     if (ep <= 0) return 1
     if (since_epoch + 0 > 0 && ep < since_epoch + 0) return 1
     if (before_epoch + 0 > 0 && ep > before_epoch + 0) return 1
+    return 0
+}
+
+# Primary human-readable text of a record for recall hygiene checks (mirrors
+# primarySummary() in explorer/server/bm25.js). Applied in pass 2 only so
+# pass-1 corpus statistics (ndocs, avgdl, df) remain intact.
+function primary_summary(record, src_type,    s) {
+    if (src_type == "transcript") {
+        s = extract(record, "text")
+        if (s == "") s = extract(record, "content")
+        return s
+    }
+    s = extract(record, "summary")
+    if (s == "") s = extract(record, "display")
+    if (s == "") s = extract(record, "description")
+    if (s == "") s = extract(record, "prompt")
+    return s
+}
+
+function is_candidate_noise(record, src_type,    etype_l, sum_l, rest) {
+    if (!denoise_on) return 0
+    sum_l = tolower(primary_summary(record, src_type))
+    if (sum_l == "") return 0
+    etype_l = tolower(extract(record, "type"))
+
+    if (!query_names_carto) {
+        if (etype_l == "tool_bash" || sum_l ~ /^[[:space:]]*ran:[[:space:]]/) {
+            if (index(sum_l, "cartographer_purpose=") > 0) return 1
+            if (sum_l ~ ("(\\[[[:space:]]+-[fx][[:space:]]+|(^|[^a-z0-9_])test[[:space:]]+-[fx][[:space:]]+)[^;&|]*" carto_scripts_re "([^a-z0-9_.-]|$)")) return 1
+            if (sum_l ~ ("(^|[^a-z0-9_])(bash|sh|zsh|node)[[:space:]]+(-[a-z]+[[:space:]]+)*[\"\047`]?([^[:space:]\"\047`;|&()]*/)?" carto_scripts_re "([^a-z0-9_.-]|$)")) return 1
+            if (sum_l ~ ("(^[[:space:]]*ran:[[:space:]]*|[;&|()`][[:space:]]*)([a-z_][a-z0-9_]*=(\"[^\"]*\"|\047[^\047]*\047|[^[:space:];&|()]+)[[:space:]]+)*[\"\047`]?([^[:space:]\"\047`;|&()]*/)?" carto_scripts_re "([^a-z0-9_.-]|$)")) return 1
+        }
+        if (sum_l ~ /^[[:space:]]*(===[[:space:]]*searching for:[[:space:]]*"|recall[[:space:]]+"[^"]*"[[:space:]]+[^0-9a-z"]+[[:space:]]+[0-9]+[[:space:]]+results?([^a-z0-9]|$)|\(turbo:[[:space:]]+warm explorer via[[:space:]]|\(call_id:[[:space:]]*call-|===[[:space:]]*(evt|git|turn|hermes|memory)-[a-z0-9_.-]+[[:space:]]*===[[:space:]]|===[[:space:]]*thread for:[[:space:]]|launching skill:[[:space:]]*(session-cartographer:)?remember([^a-z0-9_-]|$))/) {
+            return 1
+        }
+    }
+
+    if (!query_names_plan && sum_l ~ /^[[:space:]]*(plan updated:[[:space:]]*step[[:space:]]+[0-9]+[[:space:]]+of[[:space:]]+[0-9]+|plan shown[[:space:]]*\([0-9]+[[:space:]]+steps?\))/) {
+        rest = sum_l
+        while (sub(/^[[:space:]]*(plan updated:[[:space:]]*step[[:space:]]+[0-9]+[[:space:]]+of[[:space:]]+[0-9]+([[:space:]]+is[[:space:]]+[a-z ]+)?\.?|plan shown[[:space:]]*\([0-9]+[[:space:]]+steps?\)\.?)[[:space:]]*/, "", rest)) {}
+        sub(/[[:space:]]*\|[[:space:]]*project:[[:space:]]*[^[:space:]]+[[:space:]]*$/, "", rest)
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", rest)
+        if (length(rest) < 16) return 1
+    }
     return 0
 }
 
@@ -231,6 +280,9 @@ NR == FNR {
     }
 
     if (score > 0) {
+        # Drop self-referential recall invocations, echoed search envelopes, and
+        # contentless plan-step ticks before full-coverage counting and max_results cap.
+        if (is_candidate_noise(record, src)) next
         # full = the record contains every distinct query token, by presence
         # alone. rank_fuse counts these to tell a lookup from a browse; the
         # Explorer's scoreBM25 sets the same flag by the same rule. No df or
@@ -294,8 +346,11 @@ NR == FNR {
 
             etype = extract(record, "type")
             if (etype == "") {
-                # Infer type from event_id prefix or source
-                if (key ~ /^git-/) etype = "git_commit"
+                # Align milestone-only rows with explorer/server/jsonl.js
+                # (`milestone_<milestone>`), then fall back to event_id prefix or source.
+                ms_kind = extract(record, "milestone")
+                if (ms_kind != "") etype = "milestone_" ms_kind
+                else if (key ~ /^git-/) etype = "git_commit"
                 else etype = src
             }
 

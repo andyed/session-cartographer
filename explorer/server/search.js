@@ -7,7 +7,13 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { epochMsFromTimestamp, scoreBM25 } from './bm25.js';
+import {
+  epochMsFromTimestamp,
+  isCandidateNoise,
+  isPlanStepProgress,
+  scoreBM25,
+  tokenize,
+} from './bm25.js';
 import { projectMatcher } from './project-filter.js';
 import { isResolved } from '../../scripts/sentinels.js';
 import { cachedCodexMemoryStale } from '../../scripts/codex-memory-stale.js';
@@ -22,6 +28,19 @@ const RRF_K = 60;
 // The fraction is taken over relevance (RRF x salience), never over the
 // age-weighted score — see the trim in hybridSearch.
 const NOISE_TRIM = 0.1;
+// Query-time salience caps when CARTOGRAPHER_DENOISE is active (default 1):
+//   PLAN_STEP_SALIENCE    routine `Plan updated: step N of M` / `Plan shown`
+//                         transcript turns arrive from Qdrant at the 0.5 default
+//                         salience and otherwise outrank commits and edits on
+//                         any planning/roadmap query.
+//   AMBIENT_FEED_SALIENCE daily Hermes molts/ledgers store up to 20 KB of wide
+//                         tech-news prose at salience 0.7-0.8 in the tiny
+//                         milestones ladder, so one casual shared word wins top
+//                         milestone RRF slots with near-zero age decay. When the
+//                         query neither scopes to hermes/frakbot, names them,
+//                         nor matches all query tokens, cap at the 0.05 floor.
+const PLAN_STEP_SALIENCE = 0.10;
+const AMBIENT_FEED_SALIENCE = 0.05;
 
 /**
  * Ranking parameters, read at call time like semanticEnabled() below, so a
@@ -35,8 +54,12 @@ const NOISE_TRIM = 0.1;
  *   lookupLift CARTOGRAPHER_DECAY_LOOKUP_LIFT, default 3: those candidates'
  *              scores are then multiplied by this (liftNamed). 1 disables; a
  *              value under 1, or not a number, reads as the default.
+ *   denoise    CARTOGRAPHER_DENOISE, default true ('0' disables): excludes
+ *              self-referential recall invocations, echoed search envelopes,
+ *              and empty plan-step ticks, and caps salience on routine
+ *              plan-step turns and unrequested partial-match Hermes digests.
  *
- * scripts/cartographer-search.sh reads the same three variables with the same
+ * scripts/cartographer-search.sh reads the same variables with the same
  * defaults; keep the two in sync.
  */
 export function rankingFromEnv(env = process.env) {
@@ -50,6 +73,7 @@ export function rankingFromEnv(env = process.env) {
     lambda: Number.isFinite(lambda) && lambda > 0 ? lambda : 0,
     lookupMax: Number.isFinite(lookupMax) ? Math.max(0, lookupMax) : 10,
     lookupLift: Number.isFinite(lookupLift) && lookupLift >= 1 ? lookupLift : 3,
+    denoise: env.CARTOGRAPHER_DENOISE !== '0',
   };
 }
 
@@ -317,9 +341,10 @@ function bucketBySource(items) {
   return [...buckets.entries()].map(([source, list]) => ({ source, list }));
 }
 
-// `exemptIds` (fusion ids) come back as `exempt`, a Set of the output items
-// themselves, so activation can find them without a field on the response.
-function rrfFuseMany(ladders, limit, exemptIds = null) {
+// `exemptIds` and `fullIds` (fusion ids) come back as `exempt` and `full`, Sets
+// of the output items themselves, so salience and activation can test them
+// without attaching private fields to response items.
+function rrfFuseMany(ladders, limit, exemptIds = null, fullIds = null) {
   const scores = new Map();
   for (const { source, list } of ladders) {
     for (let rank = 0; rank < list.length; rank++) {
@@ -335,6 +360,7 @@ function rrfFuseMany(ladders, limit, exemptIds = null) {
     }
   }
   const exempt = new Set();
+  const full = new Set();
   const items = [...scores.values()]
     .sort((a, b) => b.score - a.score)
     .slice(0, limit)
@@ -345,9 +371,10 @@ function rrfFuseMany(ladders, limit, exemptIds = null) {
         _sources: [...entry.sources].join('+'),
       };
       if (exemptIds?.has(entry.id)) exempt.add(item);
+      if (fullIds?.has(entry.id)) full.add(item);
       return item;
     });
-  return { items, exempt };
+  return { items, exempt, full };
 }
 
 /**
@@ -460,10 +487,43 @@ function loadAccessLedger() {
   return map;
 }
 
-function applySalience(items) {
+/** True when an item is an unattended Hermes digest/ledger/cron artifact (not an authored coding wrapup). */
+function isHermesAmbient(item) {
+  const id = String(item?.event_id || '');
+  const type = String(item?.type || item?.milestone || item?.source || '').toLowerCase();
+  if (/^(?:milestone_)?hermes_(?:molt|ledger|learning|cron_run|artifact)$/.test(type)) return true;
+  return /^hermes-(?:molt|ledger|learning|cron)-|^turn-hermes-cron_/i.test(id);
+}
+
+/** True when the caller explicitly scoped to or asked for Hermes / FrakBot molts. */
+function wantsHermesAmbient(query, project) {
+  if (/(?:hermes|frakbot)/i.test(String(project || ''))) return true;
+  return /(?:^|[^a-z0-9_])(?:hermes|frakbot|molts?)(?:[^a-z0-9_]|$)/i.test(String(query || ''));
+}
+
+function applySalience(items, {
+  denoise = true,
+  query = '',
+  project = '',
+  full = null,
+  exempt = null,
+  distinctQueryTokens = 0,
+} = {}) {
+  const keepHermes = !denoise || wantsHermesAmbient(query, project);
+  const isLookup = Boolean(exempt?.size);
   for (const item of items) {
-    const salience = Number(item.salience);
-    item._score *= Number.isFinite(salience) ? salience : 0.5;
+    const raw = Number(item.salience);
+    let salience = Number.isFinite(raw) ? raw : 0.5;
+    if (denoise) {
+      if (isPlanStepProgress(item, query)) {
+        salience = Math.min(salience, PLAN_STEP_SALIENCE);
+      }
+      if (!keepHermes && isHermesAmbient(item)) {
+        const qualified = Boolean(full?.has(item)) && (distinctQueryTokens >= 2 || isLookup);
+        if (!qualified) salience = Math.min(salience, AMBIENT_FEED_SALIENCE);
+      }
+    }
+    item._score *= salience;
   }
   return items;
 }
@@ -674,7 +734,14 @@ export function computeFacets(items) {
  */
 export async function hybridSearch(index, query, { project = '', sinceMs = null, beforeMs = null, ranking = null } = {}) {
   const started = performance.now();
-  const { lambda, lookupMax, decay = null, reuseBoost = true, lookupLift = 1 } = { ...rankingFromEnv(), ...(ranking || {}) };
+  const {
+    lambda,
+    lookupMax,
+    decay = null,
+    reuseBoost = true,
+    lookupLift = 1,
+    denoise = true,
+  } = { ...rankingFromEnv(), ...(ranking || {}) };
   const FUSION_DEPTH = 500;
   // Native Codex memory imports are append-only revisions. The small derived
   // id list suppresses replaced/removed versions in both search ladders.
@@ -682,7 +749,7 @@ export async function hybridSearch(index, query, { project = '', sinceMs = null,
   const staleMemory = cachedCodexMemoryStale();
   // Always run BM25 and get full pool
   const keywordStarted = performance.now();
-  const bm25All = scoreBM25(index, query, { project, sinceMs, beforeMs });
+  const bm25All = scoreBM25(index, query, { project, sinceMs, beforeMs, denoise });
   const keywordMs = performance.now() - keywordStarted;
 
   // Try semantic search
@@ -734,16 +801,28 @@ export async function hybridSearch(index, query, { project = '', sinceMs = null,
   };
 
   const keywordPool = windowed(bm25All.items, (entry) => entry.event)
-    .filter((entry) => !staleMemory.has(entry.event?.event_id));
+    .filter((entry) => !staleMemory.has(entry.event?.event_id))
+    .filter((entry) => !denoise || !isCandidateNoise(entry.event, query));
   const semanticPool = windowed(semanticAll, (entry) => entry.event)
-    .filter((entry) => !staleMemory.has(entry.event?.event_id));
+    .filter((entry) => !staleMemory.has(entry.event?.event_id))
+    .filter((entry) => !denoise || !isCandidateNoise(entry.event, query));
+
+  const fullIds = new Set();
+  for (const entry of keywordPool) if (entry.full) fullIds.add(entry.id);
+  const distinctQueryTokens = String(query || '').includes('*') ? 0 : new Set(tokenize(String(query || ''))).size;
 
   const keywordLadders = bucketBySource(keywordPool.slice(0, FUSION_DEPTH));
   let exempt = null;
+  let full = null;
   if (semanticPool.length > 0 || keywordLadders.length > 0) {
     const ladders = [...keywordLadders];
     if (semanticPool.length > 0) ladders.push({ source: 'semantic', list: semanticPool.slice(0, FUSION_DEPTH) });
-    ({ items: fusedItems, exempt } = rrfFuseMany(ladders, FUSION_DEPTH, lookupExemption(keywordPool, lookupMax)));
+    ({ items: fusedItems, exempt, full } = rrfFuseMany(
+      ladders,
+      FUSION_DEPTH,
+      lookupExemption(keywordPool, lookupMax),
+      fullIds,
+    ));
   }
 
   // Weight by write-time salience before activation, exactly as the portable
@@ -756,7 +835,7 @@ export async function hybridSearch(index, query, { project = '', sinceMs = null,
   // path returned 2-6 — the material /wrapup exists to create was the material
   // Turbo silently dropped. Missing salience defaults to 0.5 (neutral), matching
   // the portable default for events written before the field existed.
-  applySalience(fusedItems);
+  applySalience(fusedItems, { denoise, query, project, full, exempt, distinctQueryTokens });
 
   // Trim the noise tail on relevance, then weigh by age. The order is the
   // fix: trimming after decay cut old records for being old (trimNoise).

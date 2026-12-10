@@ -200,6 +200,29 @@ node scripts/age-curve.js --state /tmp/lift-asof --truth $T --as-of 2026-04-04T2
 
 `lift<x>` sets `CARTOGRAPHER_DECAY_LOOKUP_LIFT` for both engines, so `--engines api,cli` measures the CLI too. `lift-first` is in-process only.
 
+### Candidate hygiene and query-aware salience caps
+
+Decided 2026-12-10: **both engines filter self-referential recall plumbing before truncation and lookup counting, and cap salience on routine plan-progress turns and unrequested partial-match Hermes digests before the relevance trim** (`CARTOGRAPHER_DENOISE`, default on; `0` disables in both `explorer/server/search.js` and `scripts/cartographer-search.sh`; gated in `tests/unit/recall-precision-denoise.test.js`). Pass-1 BM25 corpus statistics (`N`, `avgdl`, `df`) stay whole-corpus in both engines.
+
+Three live ranking polluters motivated the pass:
+
+- **Self-referential recall commands and echoed envelopes (candidate exclusion).** `tool_bash` rows executing Cartographer's own retrieval, digest or reporting scripts (`cartographer-search.sh`, `session-digest.js`, `hit-rate-report.js`, `abandonment-report.js`, `cartographer-facts.js`, `cartographer-pulse.sh`, `age-curve.js`, `eval-search.js`, etc.) embed the prior query words verbatim in `summary`. Left in the pool, they failed twice: a handful of prior runs earned `full = true` and vaulted into the top 3 via `CARTOGRAPHER_DECAY_LOOKUP_LIFT`, while ten or more prior runs pushed `full` past `CARTOGRAPHER_DECAY_LOOKUP_MAX` and switched off archival lookup exemption for the real record (on `"turbo latency"`, past benchmark runs hid the September canary wrapup). Tool-result transcript turns echoing Cartographer's search/fetch stdout (`=== Searching for: ...`, MCP `recall "..." — N results`, `=== evt-... ===`, `Launching skill: ...remember`) did the same from Qdrant. Both drop before RRF unless the query itself names one of those scripts; code-inspection commands (`grep`, `rg`, `git`, `diff` naming a script as an argument) stay searchable. Under `--transcript` without `--all`, the CLI also skips the caller's active session transcript.
+- **Unattended Hermes daily digests (query-aware salience cap `0.05`).** `hermes_molt`, `hermes_ledger`, `hermes_learning`, `hermes_cron_run` and `hermes_artifact` store up to 20 KB of multi-topic consolidation prose in `session-milestones.jsonl` and Qdrant at `salience` `0.7–0.8` with daily timestamps. Because `milestones` is a small RRF ladder, a 10 KB digest sharing one casual word (`BM25 ≈ 0.37`, global rank ~190) still claimed top-10 milestone ladder ranks and beat `0.4–0.5` project work after salience and decay. When the query neither scopes to `hermes`/`frakbot`, names `hermes`/`frakbot`/`molts`, nor matches every query token (`full` on a multi-token query or an active lookup), effective salience caps at `0.05` before `NOISE_TRIM`. Authored `session_wrapup` records (`provider: "hermes"`) are untouched.
+- **Routine plan-step turns (empty-tick exclusion + salience cap `0.10`).** Tool-result turns starting with `Plan updated: step N of M` or `Plan shown (N steps)` arrive from Qdrant at the `0.5` default salience. Ticks with fewer than 16 characters remaining after stripping the repeated banner and trailing `| project:` tag drop as empty boilerplate; surviving progress turns cap at `0.10` (below routine `tool_bash` `0.20`) unless the query asks for `plan updated` or `plan shown`.
+
+Measured 2026-12-10 across `age-curve.js --truth` (370,121 live docs; 17,851 docs `--as-of 2026-04-04T23:59:59Z`) and an in-process `hybridSearch` replay with the live Qdrant semantic leg active on every query (`0` semantic failures across 1,176 searches):
+
+| Gate cohort | Baseline (`CARTOGRAPHER_DENOISE=0`) | Shipped (`CARTOGRAPHER_DENOISE=1`) |
+|---|---|---|
+| Live `age-curve` API: known S@1 (`<7d / 7-30d / 30-90d / 90d+`, n=223) | `0.88 / 0.89 / 0.95 / 0.95` (S@10 `1.00` all) | `0.88 / 0.89 / 0.95 / 0.95` (S@10 `1.00` all) |
+| Live `age-curve` API: recency S@10 (n=40) · topical P@10 / judged P@10 (n=9) | `0.20` · `0.08 / 0.32` | `0.20` · `0.08 / 0.32` |
+| As-of `2026-04-04` API: known S@1 (`<7d / 7-30d / 30-90d`, n=180) | `1.00 / 0.95 / 0.93` (S@10 `1.00` all) | `1.00 / 0.95 / 0.93` (S@10 `1.00` all) |
+| As-of `2026-04-04` API: recency S@10 (n=19) · topical `<7d` P@10 / judged P@10 (n=7) | `0.63` · `0.53 / 0.81` | `0.63` · `0.53 / 0.81` |
+| Live hybrid replay: explicit `result_used` calls (n=278) — S@1 / S@10 / MRR | `0.126` (35) / `0.417` (116) / `0.2204` | **`0.129` (36) / `0.417` (116) / `0.2251`** |
+| Live hybrid replay: top-10 pollution rows on explicit-use calls (n=278) | `101` (21 bash, 39 echo, 24 plan, 17 hermes) | **`0`** |
+| Live hybrid replay: top-10 pollution rows on audited abandonment calls (n=60) | `28` (9 bash, 14 echo, 3 plan, 2 hermes) | **`0`** |
+| Live hybrid replay: top-10 pollution rows on recent distinct queries (n=250) | `44` (0 bash, 27 echo, 13 plan, 4 hermes) | **`0`** |
+
 ## Measuring whether recall helps
 
 Searches made by `/remember` carry a stable call ID, session/provider context,
