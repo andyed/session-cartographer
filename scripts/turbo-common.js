@@ -211,8 +211,12 @@ export function countCorpusRows(env = process.env) {
     try {
       const buffer = Buffer.allocUnsafe(1 << 20);
       let bytes;
+      // indexOf is native memchr. The byte loop it replaced cost 955 of the
+      // 1,121 ms CPU in `status` on a 450 MB corpus, and the Memory tab runs
+      // `status` before each of its polls (2.2-5 s wall at load 20+).
       while ((bytes = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) {
-        for (let i = 0; i < bytes; i++) if (buffer[i] === 10) rows += 1;
+        const chunk = buffer.subarray(0, bytes);
+        for (let i = chunk.indexOf(10); i !== -1; i = chunk.indexOf(10, i + 1)) rows += 1;
       }
     } finally {
       fs.closeSync(fd);
