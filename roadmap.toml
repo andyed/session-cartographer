@@ -688,6 +688,18 @@ closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked
 
 # ---- Session viewer competitive review (queued 2026-10-29) ----
 
+[item.recall-cli-fallback-under-load]
+title = "Recall still drops to the portable CLI under load: slow answers and starts killed at the deadline"
+kind = "bug"
+parent = "area-infrastructure"
+asked = "Andy, 2026-12-10: \"Taking a look at how our agents are using Session Cartographer. And if you have opportunities identified, you can make those changes and likely validate that they were successful today\""
+notes = "Measured 2026-12-10 over 30 days of search-calls.jsonl: 13 of 1,389 recalls fell back to the portable CLI (median 94 s, longest 1,071 s). Six raced a cold start begun by a sibling recall in the same message, and server.log shows about 50 restarts, nearly all at a switch between agents, because Antigravity's plugin is 0.10.2 beside 0.10.3 and controllers replaced any server not exactly their own version. 2d0b0bb fixes both: a caller joins a start in flight, start.lock serializes spawns, a same-or-newer server is kept, and server.log records each replacement. Still open: three fallbacks were HTTP answers slower than the 4,000 ms budget, four followed a start killed at the 20 s ready deadline with load average 27-113, and Antigravity's installed 0.10.2 controller still replaces a 0.10.3 server until that install is updated."
+done_when = [
+  { id = "join-and-keep-newer", text = "Concurrent callers share one start and a controller keeps a same-or-newer server (tests/unit/turbo-concurrent-start.test.js)" },
+  { id = "no-switch-restarts", text = "With every agent on a build that has 2d0b0bb, server.log shows no replacement at an agent switch across a day of mixed Claude, Codex and Antigravity recall" },
+  { id = "load-fallbacks", text = "The slow-answer and killed-start fallbacks are either removed or bounded well under the portable CLI's 20-100 s" },
+]
+
 [item.area-session-viewer-competitive-review]
 title = "Session viewer competitive review"
 kind = "area"
