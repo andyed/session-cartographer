@@ -998,3 +998,17 @@ done_when = [
   { id = "hooks-published", text = "A published (not draft) spec version defines hooks, and each of our hook events in hooks/hooks.json and hooks/codex-hooks.json is mapped to a spec event or listed as unmapped" },
   { id = "decision", text = "Adopt or decline recorded here; if adopted, the spec manifests are generated from the existing manifests at release and a test fails when they drift" },
 ]
+
+# ---- Outside contributors (added 2026-12-10) ----
+
+[item.contributor-onramp]
+title = "One-command tests and a contributing guide for outside contributors"
+kind = "chore"
+parent = "area-documentation"
+asked = "Andy, 2026-12-10: \"fix session-cartographer: no npm test script, so a newcomer can't run the tests in one command. and add a contributing to this\". Earlier the same day: \"there is an opportunity for our open source projects to create tickets that others could help us on the project with. I've had one ask for that from a coder\"."
+docs = ["CONTRIBUTING.md", "docs/TESTING.md"]
+notes = "GitHub issues are for bug reports, proposals and work scoped for outside contributors; this file stays the plan. No contributor issues have been opened yet: Andy decides which to open."
+done_when = [
+  { id = "npm-test", text = "`npm run setup && npm test` runs the public unit suite from a fresh clone, removes inherited session ids, and is the command CI runs" },
+  { id = "guide", text = "CONTRIBUTING.md covers setup, checks, layout, invariants and where help is wanted, and README links to it" },
+]
