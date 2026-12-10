@@ -1,32 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.10.3 (2026-12-09)
 
-### feat(internals): who started recall — you, the agent, or a hook, per agent
-
-Internals' daily trace counted only `purpose: remember` calls, so it read about
-a tenth of real recall once Claude moved to the MCP `recall` tool (purpose
-`mcp`) around 2026-11-14: 124 of 1,392 calls in the 30 days to 2026-11-27. A
-new **Who started recall** section counts every purpose and splits each agent's
-calls by the user's latest prompt before the call: `/remember` (or `$remember`)
-or a recall cue is *you asked*, any other prompt is *agent chose*, and
-`prompt-cue`/`focus` calls are *hook*. One row per agent (Claude, Codex,
-Antigravity) on a shared scale.
-
-Over that window: Claude 70 asked, 249 agent; Codex 49 asked, 554 agent;
-Antigravity 8 asked. Codex MCP calls carry no session, so they take the session
-of the rollout that minted their call id (exactly one, as the Memory Desk
-requires). The 345 Codex and 40 Antigravity calls without that or without a
-prompt are counted as *no prompt evidence*, not guessed. Antigravity has no
-readable transcript; its prompts come from the prompt hook's trial log, which
-records a slash command without naming it.
-
-Codex desktop rollouts write user prompts only as `response_item` messages
-(no `event_msg/user_message`), so the prompt reader accepts both shapes.
-
-Served from `GET /api/internals/origins?window=`, which reads transcripts on
-worker threads and answers `scanning` until all are read. The Express server
-shares one Codex call-evidence reader between the Memory Desk and Internals.
+- **Internals: who started recall.** A new section splits every recall call, per agent (Claude, Codex, Antigravity), into *you asked* (`/remember`, `$remember` or a recall cue), *agent chose*, and a dotted line for hook calls and calls with no prompt evidence. Prompts come from Claude transcripts, Codex rollouts and Antigravity brain transcripts. Served from `GET /api/internals/origins`.
+- **Internals: choose which callers count.** The daily trace and cohort default to all recall (`/remember` plus MCP `recall`), with MCP-only and `/remember`-only views.
+- **Antigravity MCP attribution.** Antigravity MCP calls logged without a session take the session of the brain transcript that minted their call id, as Codex calls do from rollouts. The Memory Desk, recall join and abandonment report read it at query time; telemetry logs are unchanged.
+- **Search denoise** (on by default, `CARTOGRAPHER_DENOISE=0` to turn off). Both engines drop Cartographer's own recall commands, echoed search output and empty plan-step ticks before truncation, and cap the weight of unattended Hermes digests unless the query names Hermes or FrakBot.
+- **Leave a producer out of recall.** `CARTOGRAPHER_EXCLUDE_PROVIDERS`, or `recall.exclude_providers` in the user config, drops that producer's records in both engines before truncation without changing IDF. Off by default.
+- **MCP `recall` expanded detail.** `detail: "expanded"` (or `CARTOGRAPHER_MCP_RECALL_DETAIL`) quotes query-focused excerpts for the top two hits, at most 6,000 characters. Compact stays the default.
+- **Prompt hook.** Under the existing opt-in, code requests also receive up to 6,000 characters of the worktree's own `AGENTS.md`/`CLAUDE.md` chain; recall cues include references to existing artifacts and prior work.
+- **Wrapups are debriefs.** `/wrapup` records Did, Decided, Next, Gotchas and Open questions with the time window it covers; wrapup coverage reopens a session when work continues past that window. The debrief renderer runs on Windows.
+- **Abandonment report.** Credits served commit hashes and file paths acted on, same-turn recall chains and orientation digests, and attributes sessionless Codex and Antigravity calls.
+- **Explorer fixes.** The image wall shows images Codex viewed and resolves macOS `/tmp` paths; the thumbnail cache folder is re-made when macOS purges it under a running Explorer; the Flow map keeps the session's context fill in the center node.
 
 ## 0.10.2 (2026-11-29)
 
