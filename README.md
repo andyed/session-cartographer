@@ -374,14 +374,16 @@ March to October 2026.
 
 ## Development and reference
 
-Use Node 22 for development and CI parity. The public unit suite is:
+Use Node 22 for development and CI parity. From a fresh clone, the public unit
+suite is two commands:
 
 ```bash
-env -u CLAUDE_SESSION_ID -u CLAUDE_CODE_SESSION_ID -u CODEX_SESSION_ID -u CARTOGRAPHER_SESSION_ID \
-  node --test tests/unit/*.test.js
+npm run setup   # installs the Explorer's dependencies, which some unit tests import
+npm test
 ```
 
-Read [Testing](docs/TESTING.md) for dependency setup, isolated browser tests,
+[Contributing](CONTRIBUTING.md) covers the layout, the checks to run before a
+pull request and where help is wanted. Read [Testing](docs/TESTING.md) for dependency setup, isolated browser tests,
 packaging checks, and safeguards against writing test data into a live corpus.
 `tests/private/` is optional and is not needed by fresh clones or public CI.
 
