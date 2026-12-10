@@ -42,6 +42,7 @@ scripts/
   repair-torn-rows.js           — Dry-run-default split of rows torn by concurrent appends, settled by copies in the other logs
   cartographer-facts.js         — Facts client: POST /api/facts over HTTP or spool, renders counts, writes no telemetry
   bm25-search.awk               — BM25 scorer (two-pass TF-IDF, pure awk)
+  provider-exclusion.js         — Which producers' records recall leaves out (CARTOGRAPHER_EXCLUDE_PROVIDERS or recall.exclude_providers); shared rule for both search paths
   transcript-to-turns.awk       — Turn-group transcripts (user→next-user boundary) before BM25
   embed-events.js               — Batch index JSONL events into Qdrant
   qdrant-collection.js          — The one definition of a bootstrapped collection: creation plus the project/timestamp payload indexes; CLI `ensure-indexes` for skills and shells

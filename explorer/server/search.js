@@ -12,6 +12,7 @@ import { projectMatcher } from './project-filter.js';
 import { isResolved } from '../../scripts/sentinels.js';
 import { cachedCodexMemoryStale } from '../../scripts/codex-memory-stale.js';
 import { qdrantFetch } from '../../scripts/qdrant-auth.js';
+import { excludedProvidersFromEnv, isExcludedProvider } from '../../scripts/provider-exclusion.js';
 
 const QDRANT_URL = process.env.CARTOGRAPHER_QDRANT_URL || 'http://localhost:6333';
 const EMBED_URL = process.env.CARTOGRAPHER_EMBED_URL || 'http://localhost:8890/v1/embeddings';
@@ -149,7 +150,7 @@ export function resolveProjectValues(index, spec) {
   return [...values];
 }
 
-async function semanticSearch(query, { project, limit, sinceMs = null, beforeMs = null, projectValues = null }) {
+async function semanticSearch(query, { project, limit, sinceMs = null, beforeMs = null, projectValues = null, excludeProviders = null }) {
   // An empty resolution is a real answer, not a missing one: the scope selects
   // no project in this corpus, so the semantic leg has nothing to contribute.
   // Say so without spending an embedding call or a round trip.
@@ -192,6 +193,13 @@ async function semanticSearch(query, { project, limit, sinceMs = null, beforeMs 
   const hasRange = Object.keys(range).length > 0;
   if (hasRange) must.push({ key: 'timestamp', range });
 
+  // Excluded producers are not a Qdrant clause. A must_not on the unindexed
+  // provider field changed which non-excluded points came back (filtered HNSW
+  // search is approximate): replayed on 2026-12-09, a used record lost its
+  // semantic match and fell from rank 10 to 33. Ask for the depth plus a
+  // margin instead, and let hybridSearch drop excluded points
+  // (scripts/provider-exclusion.js).
+  if (excludeProviders && excludeProviders.size > 0) body.limit = limit * 2;
   if (must.length > 0) body.filter = { must };
 
   let data;
@@ -675,6 +683,12 @@ export function computeFacets(items) {
 export async function hybridSearch(index, query, { project = '', sinceMs = null, beforeMs = null, ranking = null } = {}) {
   const started = performance.now();
   const { lambda, lookupMax, decay = null, reuseBoost = true, lookupLift = 1 } = { ...rankingFromEnv(), ...(ranking || {}) };
+  // Producers recall leaves out: the user's setting unless the caller names a
+  // set (eval and tests do). Off by default.
+  const excludeProviders = ranking?.excludeProviders !== undefined
+    ? new Set(ranking.excludeProviders)
+    : excludedProvidersFromEnv();
+  const kept = (entry) => !isExcludedProvider(entry.event, excludeProviders);
   const FUSION_DEPTH = 500;
   // Native Codex memory imports are append-only revisions. The small derived
   // id list suppresses replaced/removed versions in both search ladders.
@@ -695,6 +709,7 @@ export async function hybridSearch(index, query, { project = '', sinceMs = null,
       semanticAll = await semanticSearch(query, {
         project, limit: FUSION_DEPTH, sinceMs, beforeMs,
         projectValues: project ? resolveProjectValues(index, project) : null,
+        excludeProviders,
       });
     } catch (error) {
       semanticStatus = 'unavailable';
@@ -733,10 +748,12 @@ export async function hybridSearch(index, query, { project = '', sinceMs = null,
     });
   };
 
+  // Excluded producers leave both pools before the FUSION_DEPTH slice, as the
+  // window does. The semantic leg fetched twice the depth for this.
   const keywordPool = windowed(bm25All.items, (entry) => entry.event)
-    .filter((entry) => !staleMemory.has(entry.event?.event_id));
+    .filter((entry) => !staleMemory.has(entry.event?.event_id) && kept(entry));
   const semanticPool = windowed(semanticAll, (entry) => entry.event)
-    .filter((entry) => !staleMemory.has(entry.event?.event_id));
+    .filter((entry) => !staleMemory.has(entry.event?.event_id) && kept(entry));
 
   const keywordLadders = bucketBySource(keywordPool.slice(0, FUSION_DEPTH));
   let exempt = null;

@@ -44,6 +44,8 @@
 #   CARTOGRAPHER_ACCESS_LEDGER   — default: $DEV/access-ledger.jsonl (every --touch)
 #   CARTOGRAPHER_SEARCH_CALL_LOG — default: $DEV/.carto/search-calls.jsonl (standard calls)
 #   CARTOGRAPHER_CONFIG          — default: ~/.config/session-cartographer/config.json
+#   CARTOGRAPHER_EXCLUDE_PROVIDERS — producers whose records recall leaves out, e.g. "hermes";
+#                                  else recall.exclude_providers in the config. Off by default
 #   CARTOGRAPHER_TURBO           — explicit 1/0 override for the shared Turbo preference
 #   CARTOGRAPHER_TURBO_URL       — default: http://127.0.0.1:2526
 #   CARTOGRAPHER_SESSION_ID      — caller's session, for runtimes that export none of the
@@ -565,6 +567,20 @@ case "$LOOKUP_MAX" in ''|*[!0-9]*) LOOKUP_MAX=10 ;; esac
 # rankingFromEnv() reads a value under 1 as the default too; the awk does that.
 LOOKUP_LIFT="${CARTOGRAPHER_DECAY_LOOKUP_LIFT:-3}"
 case "$LOOKUP_LIFT" in ''|*[!0-9.]*|*.*.*|.) LOOKUP_LIFT=3 ;; esac
+# Producers recall leaves out, as excludedProvidersFromEnv() in
+# scripts/provider-exclusion.js reads them: CARTOGRAPHER_EXCLUDE_PROVIDERS when
+# set (even empty), else recall.exclude_providers in the user config. Off by
+# default. A comma list of lowercase names, e.g. "hermes".
+if [ -n "${CARTOGRAPHER_EXCLUDE_PROVIDERS+set}" ]; then
+  EXCLUDE_PROVIDERS="$CARTOGRAPHER_EXCLUDE_PROVIDERS"
+else
+  EXCLUDE_CONFIG="${CARTOGRAPHER_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/session-cartographer/config.json}"
+  EXCLUDE_PROVIDERS=""
+  if [ -f "$EXCLUDE_CONFIG" ] && command -v jq >/dev/null 2>&1; then
+    EXCLUDE_PROVIDERS=$(jq -r '(.recall.exclude_providers // []) | if type == "array" then map(tostring) | join(",") else tostring end' "$EXCLUDE_CONFIG" 2>/dev/null || true)
+  fi
+fi
+EXCLUDE_PROVIDERS=$(printf '%s' "$EXCLUDE_PROVIDERS" | tr 'A-Z' 'a-z' | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -E '^[a-z][a-z0-9_]*$' | paste -sd, - || true)
 DEV="${CARTOGRAPHER_DEV_DIR:-$HOME/Documents/dev}"
 CLAUDE_TRANSCRIPTS="${CARTOGRAPHER_CLAUDE_TRANSCRIPTS_DIR:-${CARTOGRAPHER_TRANSCRIPTS_DIR:-$HOME/.claude/projects}}"
 CODEX_TRANSCRIPTS="${CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR:-$HOME/.codex/sessions}"
@@ -1090,6 +1106,11 @@ semantic_search_to_tsv() {
 
   local search_body
   local depth=$FUSION_DEPTH
+  # Excluded producers are dropped from Qdrant's answer below, not by a
+  # must_not clause: on the unindexed provider field that clause changed which
+  # other points came back (provider-exclusion.js). Ask for twice the depth.
+  local fetch_depth=$FUSION_DEPTH
+  [ -n "$EXCLUDE_PROVIDERS" ] && fetch_depth=$((FUSION_DEPTH * 2))
 
   # Build the Qdrant filter as a "must" array, appending one condition per
   # active facet (project, intent). A multi-project alias becomes a nested
@@ -1147,10 +1168,10 @@ semantic_search_to_tsv() {
   fi
 
   if [ "$must_conditions" = "[]" ]; then
-    search_body=$(jq -n --argjson v "$vector" --argjson l "$depth" \
+    search_body=$(jq -n --argjson v "$vector" --argjson l "$fetch_depth" \
       '{vector: $v, limit: $l, with_payload: true}')
   else
-    search_body=$(jq -n --argjson v "$vector" --argjson l "$depth" --argjson m "$must_conditions" \
+    search_body=$(jq -n --argjson v "$vector" --argjson l "$fetch_depth" --argjson m "$must_conditions" \
       '{vector: $v, limit: $l, with_payload: true, filter: {must: $m}}')
   fi
 
@@ -1170,10 +1191,10 @@ semantic_search_to_tsv() {
   # refusing the range, and a second wait would double the leg's cost.
   if [ -z "$results" ] && [ "$range_cond" != "{}" ] && [ "$status" -ne 28 ]; then
     if [ "$must_norange" = "[]" ]; then
-      search_body=$(jq -n --argjson v "$vector" --argjson l "$depth" \
+      search_body=$(jq -n --argjson v "$vector" --argjson l "$fetch_depth" \
         '{vector: $v, limit: $l, with_payload: true}')
     else
-      search_body=$(jq -n --argjson v "$vector" --argjson l "$depth" --argjson m "$must_norange" \
+      search_body=$(jq -n --argjson v "$vector" --argjson l "$fetch_depth" --argjson m "$must_norange" \
         '{vector: $v, limit: $l, with_payload: true, filter: {must: $m}}')
     fi
     results=$(qdrant_curl -sf "${call[@]}" "$QDRANT/collections/$COLLECTION/points/search" \
@@ -1192,7 +1213,15 @@ semantic_search_to_tsv() {
   # Summary is control-char-sanitized: payloads hold parsed JSON strings, so a
   # multi-line bash command would otherwise split one TSV row into several —
   # the tail fragments mis-parse as rank/key/timestamp and pollute fusion.
-  echo "$results" | jq -r '.result | to_entries[] |
+  # Drop excluded producers (by provider, else by event_id prefix, as
+  # isExcludedProvider does), then keep the depth and number the ranks.
+  echo "$results" | jq -r --arg ex "$EXCLUDE_PROVIDERS" --argjson depth "$depth" '
+    ($ex | split(",") | map(select(. != ""))) as $names |
+    def excluded: (.payload.provider // "" | ascii_downcase) as $p |
+      if $p != "" then ($names | index($p)) != null
+      else (.payload.event_id // "") as $id | any($names[] as $n | ($id | startswith($n + "-")) or ($id | startswith("turn-" + $n + "-")); .)
+      end;
+    [.result[] | select(excluded | not)] | .[:$depth] | to_entries[] |
     "semantic\t" +
     (.key + 1 | tostring) + "\t" +
     (.value.payload.event_id // "sem-" + (.key | tostring)) + "\t" +
@@ -1235,6 +1264,7 @@ grep_jsonl_to_tsv() {
       -v query="$AWK_QUERY" -v src="$source" -v proj_filter="$PROJECT" \
       -v max_results="$FUSION_DEPTH" -v candidate_numbered=1 \
       -v since_epoch="${SINCE_EPOCH:-0}" -v before_epoch="${BEFORE_EPOCH:-0}" \
+      -v exclude_providers="$EXCLUDE_PROVIDERS" \
       "$file" - 2>/dev/null
 }
 

@@ -114,6 +114,23 @@ function outside_window(record,    ts, ep) {
     return 0
 }
 
+# Producers recall leaves out (-v exclude_providers="hermes,…", lowercase).
+# Same rule as isExcludedProvider in provider-exclusion.js: the record's
+# provider when it has one, else an event_id prefix "<name>-" or
+# "turn-<name>-". Applied in pass 2 only, like the window, so IDF is unchanged.
+function excluded_provider(record,    p, id, n, names, i) {
+    if (exclude_providers == "") return 0
+    p = tolower(extract(record, "provider"))
+    if (p != "") return index("," exclude_providers ",", "," p ",") > 0
+    id = extract(record, "event_id")
+    n = split(exclude_providers, names, ",")
+    for (i = 1; i <= n; i++) {
+        if (names[i] == "") continue
+        if (index(id, names[i] "-") == 1 || index(id, "turn-" names[i] "-") == 1) return 1
+    }
+    return 0
+}
+
 # Helper to get the searchable text body from the JSON line
 function get_search_text(line, src_type) {
     if (src_type == "transcript") {
@@ -202,6 +219,7 @@ NR == FNR {
     # window that is almost none, so the keyword ladder arrived at fusion empty
     # while every stage reported success.
     if (outside_window(record)) next
+    if (excluded_provider(record)) next
 
     is_transcript = (record ~ /"type"[[:space:]]*:[[:space:]]*"user"/ || record ~ /"type"[[:space:]]*:[[:space:]]*"assistant"/)
     if (src == "transcript" && !is_transcript) next
