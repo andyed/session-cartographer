@@ -24,6 +24,7 @@ current_phase = "v0-10-3"
 [[phase]]
 id = "v0-10-3"
 title = "0.10.3"
+ended = 2026-12-09
 
 # ---- Ranking ----
 
