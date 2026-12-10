@@ -19,12 +19,20 @@
 //                     the summaries of shuffled calls share with that text
 //   no_need           a recall on turn one whose prompt carries no memory cue
 //                     (recallCue), or a prompt-cue hook row
+//   chain             unused, while another recall in the same turn was
+//                     fetched, marked or implicitly used
 //   bad_abandonment   the rest: the agent asked for history and used nothing
+//   no_lookup         an orientation digest (`recent activity`), read whole
 //   empty             the call served nothing
 //   unresolved        no session, no transcript, or the call is not in it
 //
 // The first two are implicit use, credited at the rank of the matching
-// result. Precedence runs in that order, so a reflexive turn-one recall whose
+// result. A tool call naming a served result counts as unmarked use: its
+// event_id or transcript anywhere in the turn, a commit hash it printed
+// anywhere in the turn, or a file it printed in the calls before the agent
+// next writes. A sessionless Codex MCP call takes its session from the
+// rollout that minted its id, and counts as unmarked use when that rollout
+// shows get or mark_used on it (--no-rollouts skips the scan). Precedence runs in that order, so a reflexive turn-one recall whose
 // summary the agent then quoted counts as use, not no_need; the report also
 // cross-tabulates implicit use by turn.
 //
@@ -75,7 +83,8 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { isNonPromptNoise, normalizeLiteralPrompt, recallCue } from './classify-prompt-intent.js';
-import { exactServedPairs, indexExactAccesses, pairKey, parseJsonl, positiveRank, recordSession, timestampMs } from './recall-join.js';
+import { CALL_DERIVATION, foldCallEvidence, listCodexRollouts, scanRollout } from './codex-call-evidence.js';
+import { FETCHED_SOURCE, USED_SOURCE, exactServedPairs, indexExactAccesses, namedKey, pairKey, parseJsonl, positiveRank, recordSession, timestampMs } from './recall-join.js';
 import { isResolved } from './sentinels.js';
 import { transcriptStream } from './transcript-file.js';
 
@@ -106,7 +115,14 @@ export const DEFAULTS = Object.freeze({
   donorScope: 'project',
   minDonorPool: 20,
 });
-export const CATEGORIES = ['unmarked_use', 'good_abandonment', 'no_need', 'bad_abandonment', 'empty', 'unresolved'];
+export const CATEGORIES = ['unmarked_use', 'good_abandonment', 'no_need', 'chain', 'bad_abandonment', 'no_lookup', 'empty', 'unresolved'];
+// The categories a located call can take; the turn-and-cue table counts these.
+const LOCATED_CATEGORIES = CATEGORIES.slice(0, 5);
+// An orientation digest is read whole: it has no result to fetch or mark.
+const ORIENTATION_QUERY = /^\s*recent activity\s*$/iu;
+// A recall prints its own call_id, and get or mark_used echo the call they
+// name. Within one turn of one transcript, either means that call took part.
+const TURN_CALL_ID = /\bcall_id[:=\s]+"?(call-\d{8}T\d{6}-[\w-]+)/gu;
 const IMPLICIT = new Set(['unmarked_use', 'good_abandonment']);
 
 const FIVE_LOGS = ['changelog.jsonl', 'research-log.jsonl', 'session-milestones.jsonl', 'tool-use-log.jsonl', 'prompt-history.jsonl'];
@@ -775,6 +791,23 @@ export function readWindow(entries, at) {
   };
 }
 
+/**
+ * Other recall calls in the same turn as the one at `at`: every call_id that a
+ * tool result between the turn's prompt and the next one prints as its own or
+ * names, minus this call's.
+ */
+export function turnSiblings(entries, at, end, ownCallId) {
+  let start = at;
+  while (start > 0 && entries[start - 1].kind !== 'prompt') start--;
+  const ids = new Set();
+  for (let index = start; index < end; index++) {
+    const entry = entries[index];
+    if (entry.kind !== 'result' && entry.kind !== 'context') continue;
+    for (const match of entry.text.matchAll(TURN_CALL_ID)) if (match[1] !== ownCallId) ids.add(match[1]);
+  }
+  return [...ids];
+}
+
 /** Handles that name a served result outright: its event_id, and its transcript's stem and session. */
 export function resultHandles(eventId, transcriptPaths = [], ownSession = null) {
   const handles = new Set([eventId.toLowerCase()]);
@@ -799,11 +832,19 @@ export function resultHandles(eventId, transcriptPaths = [], ownSession = null) 
  */
 export function scoreAgainst(window, results, excluded) {
   let handle = null;
+  const offer = (result, key, kind) => {
+    if (handle === null || (result.rank ?? Infinity) < (handle.rank ?? Infinity)) {
+      handle = { rank: result.rank, handle: key, event_id: result.event_id, kind };
+    }
+  };
   for (const result of results) {
-    for (const key of result.handles) {
-      if (window.calls.has(key) && (handle === null || (result.rank ?? Infinity) < (handle.rank ?? Infinity))) {
-        handle = { rank: result.rank, handle: key, event_id: result.event_id };
-      }
+    for (const key of result.handles) if (window.calls.has(key)) offer(result, key, 'handle');
+    // A commit hash cannot turn up in a later tool call by chance, and `calls`
+    // holds only keys the agent had not seen elsewhere first: anywhere in the
+    // turn. A file path can be read for other reasons, so it counts only in the
+    // calls the agent made before it next wrote, as the token channel does.
+    for (const [key, kind] of result.leads ?? []) {
+      if (kind === 'commit' ? window.calls.has(key) : window.followUp.has(key)) offer(result, key, kind);
     }
   }
   return {
@@ -831,7 +872,7 @@ export function classifyLocated({ window, scores, nulls, cue, askedForRecall, op
   let rank = null;
   let via = null;
   if (scores.handle) {
-    category = 'unmarked_use'; rank = scores.handle.rank; via = 'handle';
+    category = 'unmarked_use'; rank = scores.handle.rank; via = scores.handle.kind ?? 'handle';
   } else if (toolVerdict.fires) {
     category = 'unmarked_use'; rank = scores.tool.rank; via = 'tool_tokens';
   } else if (textVerdict.fires) {
@@ -901,6 +942,17 @@ export function judgeLocated(located, options) {
     // The query, and the call's own id, which the agent quotes when it checks telemetry.
     entry.excluded = tokenKeys(entry.call.query);
     entry.excluded.add(entry.call.call_id.toLowerCase());
+    // Leads: a commit hash or a file name the result printed, rare among the
+    // served summaries and not in the query. Acting on one (git show, a Read)
+    // is following the result, though no access row records it.
+    for (const result of entry.results) {
+      result.leads = [];
+      for (const [key, cls] of tokenize(result.text)) {
+        if ((cls !== 'sha' && cls !== 'file') || !result.tokens.has(key) || entry.excluded.has(key)) continue;
+        if (cls === 'file' && !specificPath(key)) continue;
+        result.leads.push([key, cls === 'sha' ? 'commit' : 'path']);
+      }
+    }
     const cue = recallCue(entry.window.prompt);
     entry.cue = cue ? cue.cue : null;
     entry.askedForRecall = asksForRecall(entry.window.prompt);
@@ -1082,11 +1134,28 @@ export async function probe(options) {
   const settle = (call, category, extra = {}) => outcomes.set(call.call_id, { call, category, ...extra });
 
   const pending = [];
+  const sessionless = [];
   for (const call of noUse) {
-    if (call.purpose === 'prompt-cue') settle(call, 'no_need', { reason: 'prompt_cue_hook' });
-    else if (call.rows.length === 0) settle(call, 'empty');
-    else if (!isResolved(call.session_id)) settle(call, 'unresolved', { reason: 'no_session' });
+    const early = settledWithoutTranscript(call);
+    if (early) settle(call, early.category, { reason: early.reason });
+    else if (!isResolved(call.session_id)) sessionless.push(call);
     else pending.push(call);
+  }
+
+  // Codex gives an MCP child no session id, so those calls are logged without
+  // one. The rollout that minted a call's id names its session, and a rollout
+  // whose agent called get or mark_used on the call shows it was followed
+  // (MCP_CALL_ATTRIBUTION.md). The logs are not changed.
+  const rolloutStats = { scanned: false, rollouts: 0, unreadable: 0, attributed: 0, named: 0 };
+  if (sessionless.length) {
+    const load = options.loadRolloutEvidence ?? loadRolloutEvidence;
+    const evidence = options.rollouts === false ? null : await load(sessionless);
+    if (evidence) Object.assign(rolloutStats, { scanned: true, rollouts: evidence.rollouts, unreadable: evidence.unreadable.length });
+    const attributed = attributeSessionless(sessionless, evidence);
+    for (const { call, category, reason, verdict } of attributed.settled) settle(call, category, { reason, verdict });
+    pending.push(...attributed.pending);
+    rolloutStats.named = attributed.named;
+    rolloutStats.attributed = attributed.pending.length;
   }
 
   const sessions = [...new Set(pending.map((call) => call.session_id))];
@@ -1142,6 +1211,7 @@ export async function probe(options) {
       const window = readWindow(source.entries, at);
       window.subagent = source.subagent;
       window.locatedBy = found.by;
+      window.siblings = turnSiblings(source.entries, at, window.end, call.call_id);
       const results = servedResults(call, window, records);
       located.push({ call, transcript: source.file, window, results });
     }
@@ -1150,7 +1220,110 @@ export async function probe(options) {
   const { corpus, generic } = judgeLocated(located, options);
   for (const entry of located) settle(entry.call, entry.verdict.category, { verdict: entry.verdict, entry });
 
-  return { table, windowCalls, noUse, outcomes, located, corpus, generic };
+  // A turn often fires two to five recalls. One that went unused while a
+  // sibling in the same turn was fetched, marked or implicitly used is part of
+  // a search that worked, not a failed one.
+  for (const entry of reclassifyChains(located, table, outcomes)) {
+    settle(entry.call, 'chain', { verdict: entry.verdict, entry });
+  }
+
+  return { table, windowCalls, noUse, outcomes, located, corpus, generic, rolloutStats };
+}
+
+/**
+ * A file name specific enough that reading it follows the result. A hand
+ * check found generic names (main.js, deploy.sh, js/app.js) credited for reads
+ * the agent made for other reasons. Kept: a stem of 12 characters or more, or
+ * a path with a directory and a stem of 6 or more.
+ */
+export function specificPath(key) {
+  const base = key.split('/').pop();
+  const stem = base.replace(/\.[a-z][a-z0-9]{0,5}$/u, '');
+  return stem.length >= 12 || (key.includes('/') && stem.length >= 6);
+}
+
+/** The category of a no-access call that needs no transcript, or null. */
+export function settledWithoutTranscript(call) {
+  if (call.purpose === 'prompt-cue') return { category: 'no_need', reason: 'prompt_cue_hook' };
+  if (call.rows.length === 0) return { category: 'empty', reason: null };
+  if (ORIENTATION_QUERY.test(call.query ?? '')) return { category: 'no_lookup', reason: 'orientation' };
+  return null;
+}
+
+/**
+ * Sessionless calls against rollout evidence. Named by get or mark_used:
+ * unmarked use at the best such rank. Minted in exactly one rollout: a copy
+ * of the call carrying that session, to be located like any other. The rest
+ * stay unresolved. `evidence` null means the scan was skipped.
+ */
+export function attributeSessionless(calls, evidence) {
+  const settled = [];
+  const pending = [];
+  let named = 0;
+  for (const call of calls) {
+    const rank = evidence ? namedRank(call, evidence.named) : null;
+    if (rank !== null) {
+      named++;
+      settled.push({ call, category: 'unmarked_use', reason: 'rollout_named', verdict: { category: 'unmarked_use', rank, via: 'rollout_named' } });
+      continue;
+    }
+    const minted = evidence?.minted.get(call.call_id);
+    if (minted?.size === 1) pending.push({ ...call, session_id: [...minted][0], attributed_by: CALL_DERIVATION });
+    else settled.push({ call, category: 'unresolved', reason: 'no_session', verdict: undefined });
+  }
+  return { settled, pending, named };
+}
+
+/**
+ * Bad abandonment whose turn holds a sibling recall that was fetched, marked
+ * or implicitly used becomes `chain`. Updates each entry's verdict and
+ * returns the changed entries.
+ */
+export function reclassifyChains(located, table, outcomes) {
+  // A turn that reads telemetry prints other sessions' call ids. A sibling
+  // must be this session's, or carry no session (a Codex MCP call).
+  const usedCall = (callId, sessionId) => {
+    const sibling = table.get(callId);
+    if (!sibling) return false;
+    if (isResolved(sibling.session_id) && sibling.session_id !== sessionId) return false;
+    if (hasAnyAccess(sibling)) return true;
+    return IMPLICIT.has(outcomes.get(callId)?.category);
+  };
+  const changed = [];
+  for (const entry of located) {
+    if (entry.verdict.category !== 'bad_abandonment') continue;
+    const used = (entry.window.siblings ?? []).find((callId) => usedCall(callId, entry.call.session_id));
+    if (!used) continue;
+    entry.verdict = { ...entry.verdict, category: 'chain', via: 'sibling', sibling: used };
+    changed.push(entry);
+  }
+  return changed;
+}
+
+/** Best rank among a call's results that a rollout shows the agent fetched or marked, or null. */
+export function namedRank(call, named) {
+  let best = null;
+  for (const row of call.rows) {
+    const hit = [USED_SOURCE, FETCHED_SOURCE].some((source) => named.has(namedKey(call.call_id, row.event_id, source)));
+    if (hit && Number.isFinite(row.rank) && (best === null || row.rank < best)) best = row.rank;
+  }
+  return best;
+}
+
+/** Scan every Codex rollout written since the earliest sessionless call. */
+async function loadRolloutEvidence(calls, { concurrency = 8 } = {}) {
+  const times = calls.map((call) => call.timestamp).filter(Number.isFinite);
+  const since = times.length ? Math.min(...times) : null;
+  const files = listCodexRollouts({ since }).map((rollout) => rollout.file);
+  const scans = new Array(files.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(concurrency, files.length) }, async () => {
+    while (next < files.length) {
+      const index = next++;
+      scans[index] = await scanRollout(files[index]);
+    }
+  }));
+  return foldCallEvidence(scans);
 }
 
 // ─── Reporting ───────────────────────────────────────────────────────────────
@@ -1220,7 +1393,7 @@ export function buildReport(result, options) {
   for (const entry of located) {
     const outcome = result.outcomes.get(entry.call.call_id);
     const key = `${outcome.verdict.turnOne ? 'turn_one' : 'later_turn'}/${entry.cue || entry.askedForRecall ? 'cue' : 'no_cue'}`;
-    crossTab[key] ||= Object.fromEntries(CATEGORIES.slice(0, 4).map((category) => [category, 0]));
+    crossTab[key] ||= Object.fromEntries(LOCATED_CATEGORIES.map((category) => [category, 0]));
     crossTab[key][outcome.category]++;
   }
 
@@ -1271,6 +1444,7 @@ export function buildReport(result, options) {
       // the results did not satisfy, and a reformulation followed.
       bad_abandonment_requeried: located.filter((entry) => entry.verdict.category === 'bad_abandonment' && entry.window.recallsBeforeText > 0).length,
       unresolved_reasons: reasons,
+      rollout_evidence: result.rolloutStats,
     },
     splits: { total: tally(outcomes), by_purpose: byPurpose, by_turn_and_cue: crossTab },
     false_positive_check: {
@@ -1298,6 +1472,7 @@ export function sampleRecord(outcome) {
     category: outcome.category,
     via: verdict?.via ?? outcome.reason ?? null,
     rank: verdict?.rank ?? null,
+    sibling: verdict?.sibling ?? null,
     turn_one: verdict?.turnOne ?? null,
     subagent: entry?.window.subagent ?? null,
     located_by: entry?.window.locatedBy ?? null,
@@ -1357,6 +1532,7 @@ function parseArgs(argv) {
     else if (arg === '--hand-check') options.handCheck = Math.floor(number(0));
     else if (arg === '--skip-gate') options.skipGate = value();
     else if (arg === '--dev-dir') options.devDir = path.resolve(value());
+    else if (arg === '--no-rollouts') options.rollouts = false;
     else if (arg === '--help' || arg === '-h') options.help = true;
     else throw new Error(`unknown argument: ${arg}`);
   }
@@ -1400,6 +1576,10 @@ function renderText(report, gate) {
   for (const category of CATEGORIES) lines.push(`  ${category.padEnd(17)} ${String(total[category]).padStart(4)}  ${pct(total[category], noAccess)}`);
   if (Object.keys(report.population.unresolved_reasons).length) {
     lines.push(`  unresolved by reason: ${Object.entries(report.population.unresolved_reasons).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+  const rollouts = report.population.rollout_evidence;
+  if (rollouts?.scanned) {
+    lines.push(`  sessionless calls from Codex rollouts: ${rollouts.attributed} given a session, ${rollouts.named} fetched or marked (${rollouts.rollouts} rollouts, ${rollouts.unreadable} unreadable)`);
+  }
   }
   lines.push('\nBy purpose:');
   for (const [purpose, counts] of Object.entries(report.splits.by_purpose)) {

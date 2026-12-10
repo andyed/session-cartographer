@@ -32,9 +32,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { aggregateInternalsRecords } from '../../explorer/server/internals-aggregate.js';
 import {
-  buildCallTable, displayedExcerpts, judgeLocated, locateRecall, mrrOf, parseTranscriptText,
-  readWindow, runGate, servedResults, snapshotTelemetry, tokenize,
+  attributeSessionless, buildCallTable, displayedExcerpts, judgeLocated, locateRecall, mrrOf, parseTranscriptText,
+  readWindow, reclassifyChains, runGate, servedResults, settledWithoutTranscript, snapshotTelemetry, specificPath, tokenize, turnSiblings,
 } from '../../scripts/abandonment-report.js';
+import { FETCHED_SOURCE, USED_SOURCE, namedKey } from '../../scripts/recall-join.js';
 
 const IMPLICIT = new Set(['unmarked_use', 'good_abandonment']);
 const PROJECT = 'widget-web';
@@ -204,8 +205,10 @@ test('following the summary\'s file is unmarked use; the text read from it is no
     ],
   }));
   assert.equal(entry.verdict.category, 'unmarked_use');
-  assert.equal(entry.verdict.via, 'tool_tokens');
+  // The Read names the file the rank-3 summary printed: a path lead.
+  assert.equal(entry.verdict.via, 'path');
   assert.equal(entry.verdict.rank, 3);
+  assert.equal(entry.scores.tool.rank, 3, 'the token channel agrees on the rank');
   // The facts the answer quotes arrived in the file read first, so the text
   // channel cannot claim them. The file name it typed into the Read stays its own.
   for (const key of ['4f9c2e1', 'warm_cache_ttl', '0.437']) {
@@ -224,6 +227,104 @@ test('a tool call naming a served event_id is unmarked use at that rank', () => 
   assert.equal(entry.verdict.category, 'unmarked_use');
   assert.equal(entry.verdict.via, 'handle');
   assert.equal(entry.verdict.rank, 4);
+});
+
+test('git show of a commit the summary printed is unmarked use at its rank, and decoys stay quiet', () => {
+  const { entry } = judge(locatedCall({
+    callId: 'call-commit', session: 'session-commit', query: QUERY, summaries: actualSummaries(),
+    after: [
+      { call: { id: 'toolu_show', name: 'Bash', input: { command: 'git show 4f9c2e1 --stat' }, output: ' shard/eviction-guard.mjs | 4 ++--' } },
+      { text: 'That commit is the fix.' },
+    ],
+  }));
+  assert.equal(entry.verdict.category, 'unmarked_use');
+  assert.equal(entry.verdict.via, 'commit');
+  assert.equal(entry.verdict.rank, 3);
+  for (const decoy of entry.decoys) assert.ok(!IMPLICIT.has(decoy.category), `decoy ${decoy.decoy_call_id} was credited`);
+});
+
+test('a commit the agent saw before the recall, or a file it reads after writing, is not a lead', () => {
+  const seen = judge(locatedCall({
+    callId: 'call-seen', session: 'session-seen', query: QUERY, summaries: actualSummaries(),
+    before: [{ call: { id: 'toolu_log', name: 'Bash', input: { command: 'git log --oneline -3' }, output: '4f9c2e1 fix(shard): pin ttl' } }],
+    after: [{ call: { id: 'toolu_show2', name: 'Bash', input: { command: 'git show 4f9c2e1' }, output: 'diff' } }, { text: 'Read it.' }],
+  })).entry;
+  assert.notEqual(seen.verdict.via, 'commit');
+  const late = judge(locatedCall({
+    callId: 'call-late', session: 'session-late', query: QUERY, summaries: actualSummaries(),
+    after: [
+      { text: 'Nothing here; starting on the routing code.' },
+      { call: { id: 'toolu_read_late', name: 'Read', input: { file_path: '/repo/shard/eviction-guard.mjs' }, output: 'routing' } },
+    ],
+  })).entry;
+  assert.notEqual(late.verdict.via, 'path');
+  assert.ok(!IMPLICIT.has(late.verdict.category));
+});
+
+test('a path lead must be specific: a long stem, or a directory and a medium one', () => {
+  for (const key of ['shard/eviction-guard.mjs', 'src/bot/install.js', 'pai_exposure_ablation.py', 'mac_release_growth_plan.md']) assert.ok(specificPath(key), key);
+  for (const key of ['main.js', 'deploy.sh', 'js/app.js', 'readme.md', 'package.json']) assert.ok(!specificPath(key), key);
+});
+
+test('turn siblings are the call ids the turn\'s tool results print, minus the call\'s own', () => {
+  const entries = parseTranscriptText(claudeJsonl([
+    { prompt: 'an older turn' },
+    { call: { id: 'toolu_old', name: 'mcp__cartographer__recall', input: { query: 'old' }, output: recallOutput('call-20261101T000000-mcp1-1', 'old', actualSummaries()) } },
+    { prompt: 'did we fix the shard leak?' },
+    { call: { id: 'toolu_a', name: 'mcp__cartographer__recall', input: { query: 'a' }, output: recallOutput('call-20261101T000100-mcp1-2', 'a', actualSummaries()) } },
+    { call: { id: 'toolu_b', name: 'mcp__cartographer__recall', input: { query: 'b' }, output: recallOutput('call-20261101T000110-mcp1-3', 'b', actualSummaries()) } },
+    { call: { id: 'toolu_get', name: 'mcp__cartographer__get', input: {}, output: 'get — 1 fetched · call_id call-20261101T000110-mcp1-3' } },
+    { text: 'Found it.' },
+    { prompt: 'next' },
+    { call: { id: 'toolu_c', name: 'mcp__cartographer__recall', input: { query: 'c' }, output: recallOutput('call-20261101T000200-mcp1-4', 'c', actualSummaries()) } },
+  ]));
+  const at = locateRecall(entries, 'call-20261101T000100-mcp1-2').index;
+  const window = readWindow(entries, at);
+  assert.deepEqual(turnSiblings(entries, at, window.end, 'call-20261101T000100-mcp1-2'), ['call-20261101T000110-mcp1-3']);
+});
+
+test('bad abandonment with a used sibling becomes chain; with an unused one it stays', () => {
+  const entry = (callId, siblings) => ({ call: { call_id: callId, session_id: 'session-1' }, window: { siblings }, verdict: { category: 'bad_abandonment' } });
+  const used = { source: 'result_used' };
+  const accessed = { call_id: 'call-used', session_id: 'session-1', rows: [{ event_id: 'evt-1', rank: 1, accesses: [used] }] };
+  const unused = { call_id: 'call-unused', session_id: 'session-1', rows: [{ event_id: 'evt-2', rank: 1, accesses: [] }] };
+  const implicit = { call_id: 'call-implicit', session_id: null, rows: [{ event_id: 'evt-3', rank: 1, accesses: [] }] };
+  const foreign = { call_id: 'call-foreign', session_id: 'session-2', rows: [{ event_id: 'evt-4', rank: 1, accesses: [used] }] };
+  const table = new Map([accessed, unused, implicit, foreign].map((c) => [c.call_id, c]));
+  const outcomes = new Map([['call-implicit', { category: 'good_abandonment' }]]);
+  const located = [entry('call-a', ['call-used']), entry('call-b', ['call-unused']), entry('call-c', ['call-implicit']), entry('call-d', []), entry('call-e', ['call-foreign'])];
+  const changed = reclassifyChains(located, table, outcomes);
+  assert.deepEqual(changed.map((e) => e.call.call_id), ['call-a', 'call-c']);
+  assert.equal(located[4].verdict.category, 'bad_abandonment', 'a used call from another session is not a sibling');
+  assert.equal(located[0].verdict.category, 'chain');
+  assert.equal(located[0].verdict.sibling, 'call-used');
+  assert.equal(located[1].verdict.category, 'bad_abandonment');
+  assert.equal(located[3].verdict.category, 'bad_abandonment');
+});
+
+test('an orientation digest is no_lookup; a lookup that mentions recent activity is not', () => {
+  const call = (query) => ({ purpose: 'mcp', query, rows: [{ event_id: 'evt-1', rank: 1 }] });
+  assert.deepEqual(settledWithoutTranscript(call('recent activity')), { category: 'no_lookup', reason: 'orientation' });
+  assert.deepEqual(settledWithoutTranscript(call('  Recent Activity ')), { category: 'no_lookup', reason: 'orientation' });
+  assert.equal(settledWithoutTranscript(call('recent activity on the shard cache')), null);
+  assert.equal(settledWithoutTranscript({ purpose: 'mcp', query: 'x', rows: [] }).category, 'empty');
+});
+
+test('sessionless calls: named in a rollout is use at the best rank, minted once gets a session, the rest stay unresolved', () => {
+  const call = (callId) => ({ call_id: callId, session_id: null, purpose: 'mcp', rows: [{ event_id: 'evt-a', rank: 1 }, { event_id: 'evt-b', rank: 4 }] });
+  const evidence = {
+    named: new Set([namedKey('call-named', 'evt-b', FETCHED_SOURCE), namedKey('call-named', 'evt-a', USED_SOURCE)]),
+    minted: new Map([['call-minted', new Set(['codex-session-1'])], ['call-twice', new Set(['s1', 's2'])]]),
+  };
+  const result = attributeSessionless([call('call-named'), call('call-minted'), call('call-twice'), call('call-none')], evidence);
+  assert.equal(result.named, 1);
+  const byId = Object.fromEntries(result.settled.map((s) => [s.call.call_id, s]));
+  assert.equal(byId['call-named'].category, 'unmarked_use');
+  assert.equal(byId['call-named'].verdict.rank, 1);
+  assert.equal(byId['call-twice'].category, 'unresolved', 'a call minted in two rollouts proves no session');
+  assert.equal(byId['call-none'].category, 'unresolved');
+  assert.deepEqual(result.pending.map((c) => [c.call_id, c.session_id]), [['call-minted', 'codex-session-1']]);
+  assert.equal(attributeSessionless([call('call-minted')], null).settled[0].category, 'unresolved', 'a skipped scan attributes nothing');
 });
 
 test('turn one without a cue is no_need; a cue or a subagent makes it bad abandonment', () => {
