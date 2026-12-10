@@ -31,6 +31,29 @@ per checkbox below, under a parent item per section. Add new work there first;
 this file keeps the detail, evidence and settled notes under each item. View it
 with `node ../roadmaip/src/cli.mjs view --roadmap roadmap.toml`.
 
+## Recall: per-query opt-in for an excluded producer (added 2026-12-09)
+
+Roadmap: `recall-producer-opt-in`. Andy turned on `recall.exclude_providers =
+["hermes"]` for day-to-day recall, and asked for an opt-in.
+
+- **Shape.** `--include-provider hermes` (or `all`) on `cartographer-search.sh`;
+  an `include_providers` field on the Turbo `/api/recall` request and the MCP
+  `recall` tool. The per-call list subtracts from the configured exclusion; it
+  never adds one the config lacks.
+- **Turbo today ignores the caller's environment.** It reads the config per
+  query, so `CARTOGRAPHER_EXCLUDE_PROVIDERS=` on a CLI call only affects the
+  portable path. The opt-in has to travel in the request.
+- **Say what was left out.** A FrakBot query with Hermes excluded returns
+  Claude and Codex wrapups about FrakBot, which read like a complete answer.
+  Report the excluded count (keyword hits plus semantic points) once per
+  result set, as the facets do, so the agent can ask again with the opt-in.
+- **Record it.** Add `excluded_providers` and the excluded count to the
+  search-call row; the abandonment probe and hit-rate reports should treat a
+  call whose answer was excluded as its own case, not a miss.
+- **Possible trigger.** A query whose project scope is `frakbot`, or that names
+  Hermes, molts or FrakBot, could opt in by itself. Measure before adding it:
+  the replay showed Hermes rows filling the page exactly on those queries.
+
 ## Antigravity provider support (added 2026-11-25)
 
 Phased integration of Google Antigravity onto Session Cartographer's shared

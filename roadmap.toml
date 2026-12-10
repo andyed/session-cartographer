@@ -470,6 +470,18 @@ title = "Live `/remember` precision pass from explicit-use evidence"
 kind = "feature"
 parent = "area-search"
 
+[item.recall-producer-opt-in]
+title = "Per-query opt-in to recall an excluded producer's records"
+kind = "feature"
+parent = "area-search"
+asked = "Andy, 2026-12-09, after Hermes was measured and the exclusion setting was built: \"Right, for day to day use maybe we need n opt-in? Backlog that, add exclusion.\""
+notes = "Since 5b3d8ca, recall.exclude_providers = [\"hermes\"] in the user config leaves Hermes records (molts, learnings, cron output, Hermes turns) out of every recall, on both engines. Replayed 123 calls with an explicitly used result: MRR 0.337 kept, 0.336 excluded, so day-to-day recall loses nothing measurable. What it loses is the question only Hermes answers: what FrakBot itself wrote or concluded. Today the only way back is CARTOGRAPHER_EXCLUDE_PROVIDERS= on one CLI call, which Turbo does not see because it reads the config, and the MCP recall tool has no way to say it. Detail in TODO.md."
+done_when = [
+  { id = "both-engines", text = "One per-call argument (CLI flag and MCP recall/Turbo request field) re-admits a named excluded producer, or all of them, and the CLI and API return the same set for a fixture where that producer would otherwise be dropped" },
+  { id = "visible", text = "A result set that omitted excluded producers says so once, with the count it left out, so an agent asking about FrakBot knows to opt in" },
+  { id = "telemetry", text = "The call row records which producers were excluded, so served/used analysis can tell an excluded producer's absence from a miss" },
+]
+
 [item.skill-outcome-telemetry-starting-with-muriel]
 title = "Skill-outcome telemetry, starting with Muriel deltas"
 kind = "feature"
