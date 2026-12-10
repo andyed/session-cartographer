@@ -40,6 +40,9 @@
 #                                  candidates are not decayed (default: 10; 0 = off)
 #   CARTOGRAPHER_DECAY_LOOKUP_LIFT — those candidates' scores are multiplied by this
 #                                  (default: 3; 1 = off; under 1 reads as 3)
+#   CARTOGRAPHER_DENOISE         — 0 disables recall precision de-noising (self-hit
+#                                  exclusions and ambient feed / plan-step salience
+#                                  caps); any other value, or unset, leaves it on
 #   CARTOGRAPHER_SERVED_LOG      — default: $DEV/served-log.jsonl (every displayed result)
 #   CARTOGRAPHER_ACCESS_LEDGER   — default: $DEV/access-ledger.jsonl (every --touch)
 #   CARTOGRAPHER_SEARCH_CALL_LOG — default: $DEV/.carto/search-calls.jsonl (standard calls)
@@ -581,6 +584,9 @@ else
   fi
 fi
 EXCLUDE_PROVIDERS=$(printf '%s' "$EXCLUDE_PROVIDERS" | tr 'A-Z' 'a-z' | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -E '^[a-z][a-z0-9_]*$' | paste -sd, - || true)
+# Precision hygiene toggle: matches rankingFromEnv().denoise in explorer/server/search.js.
+DENOISE=1
+[ "${CARTOGRAPHER_DENOISE:-1}" = "0" ] && DENOISE=0
 DEV="${CARTOGRAPHER_DEV_DIR:-$HOME/Documents/dev}"
 CLAUDE_TRANSCRIPTS="${CARTOGRAPHER_CLAUDE_TRANSCRIPTS_DIR:-${CARTOGRAPHER_TRANSCRIPTS_DIR:-$HOME/.claude/projects}}"
 CODEX_TRANSCRIPTS="${CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR:-$HOME/.codex/sessions}"
@@ -1236,7 +1242,7 @@ semantic_search_to_tsv() {
     (if .value.payload.provider and .value.payload.provider != "" then "provider:" + .value.payload.provider + "|" else "" end) +
     (if .value.payload.prompt_intent and .value.payload.prompt_intent != "" then "intent:" + .value.payload.prompt_intent + "|" else "" end) +
     "\t" +
-    (.value.payload.type // (if (.value.payload.event_id // "") | startswith("git-") then "git_commit" else "?" end)) +
+    (.value.payload.type // .value.payload.source // (if (.value.payload.event_id // "") | startswith("git-") then "git_commit" else "?" end)) +
     "\t" +
     ((.value.payload.salience // 0.5) | tostring)
   ' 2>/dev/null
@@ -1260,11 +1266,12 @@ grep_jsonl_to_tsv() {
   # are exact. grep supplies an OR-superset to pass 2, avoiding a second full
   # tokenization scan. `-n` preserves original fallback ids for legacy rows.
   { LC_ALL=C grep -inE "$BM25_CANDIDATE_QUERY" "$file" 2>/dev/null || true; } | \
-    awk -f "$(dirname "$0")/bm25-search.awk" \
+    LC_ALL=C awk -f "$(dirname "$0")/bm25-search.awk" \
       -v query="$AWK_QUERY" -v src="$source" -v proj_filter="$PROJECT" \
       -v max_results="$FUSION_DEPTH" -v candidate_numbered=1 \
       -v since_epoch="${SINCE_EPOCH:-0}" -v before_epoch="${BEFORE_EPOCH:-0}" \
       -v exclude_providers="$EXCLUDE_PROVIDERS" \
+      -v denoise="$DENOISE" \
       "$file" - 2>/dev/null
 }
 
@@ -1373,6 +1380,12 @@ grep_transcripts_to_tsv() {
         session_id="${session_file%.jsonl}"
         ;;
     esac
+
+    # Skip the caller's own active transcript when delta serving is active so
+    # --transcript does not echo back the current prompt or recall command.
+    if [ "$DENOISE" -eq 1 ] && [ -n "$ACTIVE_SESSION_ID" ] && [ "$ALL_MODE" -eq 0 ] && [ "$session_id" = "$ACTIVE_SESSION_ID" ]; then
+      continue
+    fi
 
     if [ -n "$PROJECT" ]; then
       echo "$project_dir" | grep -qi "$PROJECT" || continue
@@ -1493,8 +1506,8 @@ rank_fuse_and_display() {
   CARTO_ACCESS_LEDGER="$ACCESS_LEDGER" CARTO_CODEX_MEMORY_STALE="$DEV/.carto/codex-memory-stale-ids.txt" \
   CARTO_SERVED_LOG="${SERVED_LOG:+$TMPDIR/served-rows.jsonl}" CARTO_FLOOR_OUT="$TMPDIR/floor.tsv" \
   CARTO_SERVE_QUERY="$QUERY" CARTO_SERVE_PROJECT="$PROJECT" \
-  awk -F'\t' -v limit="$LIMIT" -v fusion_depth="$FUSION_DEPTH" -v decay_lambda="$DECAY_LAMBDA" -v now_epoch="$(date +%s)" \
-      -v lookup_max="$LOOKUP_MAX" -v lookup_lift="$LOOKUP_LIFT" -v noise_trim=0.1 \
+  LC_ALL=C awk -F'\t' -v limit="$LIMIT" -v fusion_depth="$FUSION_DEPTH" -v decay_lambda="$DECAY_LAMBDA" -v now_epoch="$(date +%s)" \
+      -v lookup_max="$LOOKUP_MAX" -v lookup_lift="$LOOKUP_LIFT" -v noise_trim=0.1 -v denoise="$DENOISE" \
       -v since_epoch="${SINCE_EPOCH:-0}" -v before_epoch="${BEFORE_EPOCH:-0}" \
       -v reuse_weight="$REUSE_WEIGHT" -v serve_ts="$SERVE_TS" \
       -v call_id="$CALL_ID" -v purpose="$PURPOSE" -v context_session="$CONTEXT_SESSION_ID" -v context_provider="$CONTEXT_PROVIDER" \
@@ -1536,6 +1549,25 @@ rank_fuse_and_display() {
     codex_memory_stale = ENVIRON["CARTO_CODEX_MEMORY_STALE"]
     served_log = ENVIRON["CARTO_SERVED_LOG"]; floor_out = ENVIRON["CARTO_FLOOR_OUT"]
     serve_query = ENVIRON["CARTO_SERVE_QUERY"]; serve_project = ENVIRON["CARTO_SERVE_PROJECT"]
+    denoise_on = (denoise == "" || denoise + 0 != 0)
+    plan_step_salience = 0.10
+    ambient_feed_salience = 0.05
+    query_l = tolower(serve_query)
+    proj_l = tolower(serve_project)
+    carto_scripts_re = "(cartographer-(search|facts|pulse|feed|standup|turbo|mcp|collision)\\.(sh|js)|(hit-rate|abandonment|prompt-intent)-report\\.js|(session|day|trust)-digest\\.js|(age-curve|eval-search|recall-join|codex-call-evidence|recall-practice-audit)\\.js)"
+    query_names_carto = (query_l ~ /(^|[^a-z0-9_])(cartographer-(search|facts|pulse|feed|standup|turbo|mcp|collision)|(hit-rate|abandonment|prompt-intent)-report|(session|day|trust)-digest|age-curve|eval-search|recall-join|codex-call-evidence|recall-practice-audit)([^a-z0-9_]|$)/)
+    query_names_plan = (query_l ~ /plan[[:space:]]+(updated|shown)/)
+    keep_hermes = (index(proj_l, "hermes") > 0 || index(proj_l, "frakbot") > 0 || query_l ~ /(^|[^a-z0-9_])(hermes|frakbot|molts?)([^a-z0-9_]|$)/)
+    nq_distinct = 0
+    if (index(serve_query, "*") == 0) {
+      nq_raw = split(query_l, q_arr, /[^a-z0-9]+/)
+      for (qi = 1; qi <= nq_raw; qi++) {
+        if (q_arr[qi] != "" && !(q_arr[qi] in q_seen)) {
+          q_seen[q_arr[qi]] = 1
+          nq_distinct++
+        }
+      }
+    }
     if (codex_memory_stale != "") {
       while ((getline stale_id < codex_memory_stale) > 0) {
         if (stale_id != "") stale_memory[stale_id] = 1
@@ -1609,6 +1641,36 @@ rank_fuse_and_display() {
     gsub(/\t/, "\\t", value)
     return value
   }
+  function is_plan_step_summary(sum_l) {
+    if (query_names_plan) return 0
+    return (sum_l ~ /^[[:space:]]*(plan updated:[[:space:]]*step[[:space:]]+[0-9]+[[:space:]]+of[[:space:]]+[0-9]+|plan shown[[:space:]]*\([0-9]+[[:space:]]+steps?\))/)
+  }
+  function is_fusion_candidate_noise(etype_l, sum_l,    rest) {
+    if (!denoise_on) return 0
+    if (!query_names_carto) {
+      if (etype_l == "tool_bash" || sum_l ~ /^[[:space:]]*ran:[[:space:]]/) {
+        if (index(sum_l, "cartographer_purpose=") > 0) return 1
+        if (sum_l ~ ("(\\[[[:space:]]+-[fx][[:space:]]+|(^|[^a-z0-9_])test[[:space:]]+-[fx][[:space:]]+)[^;&|]*" carto_scripts_re "([^a-z0-9_.-]|$)")) return 1
+        if (sum_l ~ ("(^|[^a-z0-9_])(bash|sh|zsh|node)[[:space:]]+(-[a-z]+[[:space:]]+)*[\"\047`]?([^[:space:]\"\047`;|&()]*/)?" carto_scripts_re "([^a-z0-9_.-]|$)")) return 1
+        if (sum_l ~ ("(^[[:space:]]*ran:[[:space:]]*|[;&|()`][[:space:]]*)([a-z_][a-z0-9_]*=(\"[^\"]*\"|\047[^\047]*\047|[^[:space:];&|()]+)[[:space:]]+)*[\"\047`]?([^[:space:]\"\047`;|&()]*/)?" carto_scripts_re "([^a-z0-9_.-]|$)")) return 1
+      }
+      if (sum_l ~ /^[[:space:]]*(===[[:space:]]*searching for:[[:space:]]*"|recall[[:space:]]+"[^"]*"[[:space:]]+[^0-9a-z"]+[[:space:]]+[0-9]+[[:space:]]+results?([^a-z0-9]|$)|\(turbo:[[:space:]]+warm explorer via[[:space:]]|\(call_id:[[:space:]]*call-|===[[:space:]]*(evt|git|turn|hermes|memory)-[a-z0-9_.-]+[[:space:]]*===[[:space:]]|===[[:space:]]*thread for:[[:space:]]|launching skill:[[:space:]]*(session-cartographer:)?remember([^a-z0-9_-]|$))/) {
+        return 1
+      }
+    }
+    if (is_plan_step_summary(sum_l)) {
+      rest = sum_l
+      while (sub(/^[[:space:]]*(plan updated:[[:space:]]*step[[:space:]]+[0-9]+[[:space:]]+of[[:space:]]+[0-9]+([[:space:]]+is[[:space:]]+[a-z ]+)?\.?|plan shown[[:space:]]*\([0-9]+[[:space:]]+steps?\)\.?)[[:space:]]*/, "", rest)) {}
+      sub(/[[:space:]]*\|[[:space:]]*project:[[:space:]]*[^[:space:]]+[[:space:]]*$/, "", rest)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", rest)
+      if (length(rest) < 16) return 1
+    }
+    return 0
+  }
+  function is_hermes_ambient(key_l, etype_l) {
+    if (etype_l ~ /^(milestone_)?hermes_(molt|ledger|learning|cron_run|artifact)$/) return 1
+    return (key_l ~ /^hermes-(molt|ledger|learning|cron)-|^turn-hermes-cron_/)
+  }
 
   {
     src = $1; rank = $2; key = $3; ts = $4; proj = $5; summary = $6; extras = $7; etype = $8; sal = $9
@@ -1618,6 +1680,9 @@ rank_fuse_and_display() {
     # legitimate rank-1 result — and fragments merge under key "" at the top.
     if (key == "" || rank !~ /^[0-9]+$/) next
     if (key in stale_memory) next
+    # Candidate hygiene across semantic, transcript, and keyword TSV rows,
+    # before source deduplication and before full_key lookup counting.
+    if (is_fusion_candidate_noise(tolower(etype), tolower(summary))) next
     # RRF expects each source list to contain a document at most once. Some
     # historical logs contain duplicate rows with the same event_id; counting
     # every copy both inflates relevance and produces source labels such as
@@ -1666,15 +1731,19 @@ rank_fuse_and_display() {
     # RRF score: 1/(k + rank), then weighted by per-event salience. Salience is
     # multiplicative — a routine bash command (0.2) ranks 2.5× lower than a
     # neutral event (0.5) and 4.5× lower than a /wrapup milestone (0.9).
-    score = (1.0 / (60 + rank)) * (sal + 0)
+    rrf_unit = 1.0 / (60 + rank)
+    score = rrf_unit * (sal + 0)
 
     # Accumulate scores per unique key (handles same event in multiple sources)
     if (key in rrf_score) {
+      raw_rrf[key] += rrf_unit
       rrf_score[key] += score
       sources[key] = sources[key] "+" src
       # Track max salience seen so deduped keys retain the strongest signal
       if (sal + 0 > salience_map[key] + 0) salience_map[key] = sal
+      if (etype_map[key] == "" || etype_map[key] == "?") etype_map[key] = etype
     } else {
+      raw_rrf[key] = rrf_unit
       rrf_score[key] = score
       sources[key] = src
       timestamp[key] = ts
@@ -1688,6 +1757,39 @@ rank_fuse_and_display() {
     }
   }
   END {
+    # ─── Lookup exemption ───
+    # Between 1 and lookup_max candidates hold every query token: the query
+    # names them, and age is no evidence against a named record. Computed
+    # before query-aware salience caps, sorting, and noise trim — matching
+    # lookupExemption() and applySalience() in explorer/server/search.js.
+    nfull = 0
+    for (fk in full_key) nfull++
+    exempt_on = (lookup_max + 0 > 0 && nfull >= 1 && nfull <= lookup_max + 0)
+
+    # ─── Query-aware salience caps (routine plan steps & ambient digests) ───
+    # Mirrors applySalience() in explorer/server/search.js: non-empty
+    # `Plan updated: step N of M` / `Plan shown` turns cap at 0.10, and
+    # unrequested partial-match Hermes digests/ledgers cap at 0.05 before
+    # relevance noise trim runs. Untouched rows retain their exact accumulated
+    # per-source RRF x salience sum.
+    if (denoise_on) {
+      for (i = 1; i <= n; i++) {
+        k = order[i]
+        cap = 2.0
+        if (is_plan_step_summary(tolower(summaries[k])) && plan_step_salience < cap) {
+          cap = plan_step_salience
+        }
+        if (!keep_hermes && is_hermes_ambient(tolower(k), tolower(etype_map[k]))) {
+          qualified = ((k in full_key) && (nq_distinct >= 2 || exempt_on))
+          if (!qualified && ambient_feed_salience < cap) cap = ambient_feed_salience
+        }
+        if (cap <= 1.0) {
+          eff_sal = (salience_map[k] + 0 < cap) ? (salience_map[k] + 0) : cap
+          rrf_score[k] = raw_rrf[k] * eff_sal
+        }
+      }
+    }
+
     # Sort by RRF score without allowing query breadth to make fusion quadratic.
     merge_sort_order(1, n, order, sort_scratch, rrf_score, stable_rank)
 
@@ -1702,18 +1804,6 @@ rank_fuse_and_display() {
       while (n > 0 && rrf_score[order[n]] < trim_floor) n--
     }
 
-    # ─── Lookup exemption ───
-    # Between 1 and lookup_max candidates hold every query token: the query
-    # names them, and age is no evidence against a named record. They skip the
-    # decay below; everything else decays. Why a switch and not a gentler
-    # curve is measured in lookupExemption() in explorer/server/search.js.
-    # On this path, measured 2026-10-16 on 204k live events (paired cases):
-    # S@10 for known items older than 90 days went 0.23 -> 1.00 (12 of 30
-    # absent from the top 100 -> 0), 30-90 days 0.67 -> 0.97, and the newest
-    # record on recency cases stayed at 0.73.
-    nfull = 0
-    for (fk in full_key) nfull++
-    exempt_on = (lookup_max + 0 > 0 && nfull >= 1 && nfull <= lookup_max + 0)
     # ─── Lookup lift ───
     # Skipping decay keeps a named record on the page but not first: RRF is
     # flat, so a recent 0.8-salience milestone sharing part of the query

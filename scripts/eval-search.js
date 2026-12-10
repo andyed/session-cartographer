@@ -181,7 +181,7 @@ async function runApiSearch(query) {
     apiEngine = { hybridSearch, index: buildIndex(readAllEvents()) };
   }
   const start = performance.now();
-  let res = await apiEngine.hybridSearch(apiEngine.index, query, {});
+  let res = await apiEngine.hybridSearch(apiEngine.index, query, { ranking: { excludeProviders: [] } });
   // A failed leg makes this arm keyword-only for that query, with nothing in
   // the means to say so. On 2026-10-17 the first attempt failed for 4, then 8,
   // of the 9 queries, each the first call after a CLI arm had run for 20-60 s,
@@ -191,7 +191,7 @@ async function runApiSearch(query) {
   // what still failed.
   if (res.semanticStatus === 'unavailable') {
     await new Promise((resolve) => setTimeout(resolve, 2000));
-    res = await apiEngine.hybridSearch(apiEngine.index, query, {});
+    res = await apiEngine.hybridSearch(apiEngine.index, query, { ranking: { excludeProviders: [] } });
   }
   return { events: res.items.slice(0, 50).map(eventFromItem), elapsed: performance.now() - start,
     semanticStatus: res.semanticStatus || null };

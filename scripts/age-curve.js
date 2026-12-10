@@ -96,7 +96,7 @@ export const LOG_NAMES = {
 const SESSION_VARS = ['CARTOGRAPHER_SESSION_ID', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID',
   'CODEX_SESSION_ID', 'CODEX_THREAD_ID', 'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_AGENT',
   'HERMES_SESSION_ID', 'CARTOGRAPHER_PROVIDER'];
-const RANKING_VARS = ['CARTOGRAPHER_DECAY_LAMBDA', 'CARTOGRAPHER_DECAY_LOOKUP_MAX', 'CARTOGRAPHER_DECAY_LOOKUP_LIFT'];
+const RANKING_VARS = ['CARTOGRAPHER_DECAY_LAMBDA', 'CARTOGRAPHER_DECAY_LOOKUP_MAX', 'CARTOGRAPHER_DECAY_LOOKUP_LIFT', 'CARTOGRAPHER_EXCLUDE_PROVIDERS'];
 
 export function bucketOf(ageDays) {
   if (ageDays < 7) return '<7d';
@@ -379,7 +379,10 @@ export async function rankApi(hybridSearch, index, cases, { ranking, done = null
   for (let i = 0; i < cases.length; i++) {
     if (done?.has(i)) { out[i] = done.get(i); continue; }
     const c = cases[i];
-    const res = await hybridSearch(index, c.query, ranking ? { ranking } : {});
+    // No producer exclusion unless the arm names one: the in-process engine
+    // would otherwise read the user's recall.exclude_providers, which the CLI
+    // arms never see (their config points at a missing file).
+    const res = await hybridSearch(index, c.query, { ranking: { excludeProviders: [], ...(ranking || {}) } });
     if (c.kind === 'topical') {
       out[i] = topicalResult(c, res.items.map(eventFromItem), { semantic: res.semanticStatus || null });
     } else {
