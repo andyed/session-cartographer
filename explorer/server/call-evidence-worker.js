@@ -1,8 +1,8 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { scanRollout } from '../../scripts/codex-call-evidence.js';
+import { scanCallEvidenceTranscript } from '../../scripts/codex-call-evidence.js';
 
-// scanRollout reports an unreadable file instead of throwing, so one bad
-// rollout cannot cost the others their evidence.
+// Each scanner reports an unreadable file instead of throwing, so one bad
+// transcript cannot cost the others their evidence.
 const results = [];
-for (const file of workerData.files) results.push(await scanRollout(file));
+for (const file of workerData.files) results.push(await scanCallEvidenceTranscript(file));
 parentPort.postMessage(results);
