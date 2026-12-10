@@ -35,8 +35,9 @@ body {
 .internals-header h1 { margin: 0; color: #f3f4f6; font-size: clamp(30px, 4vw, 52px); font-weight: 570; letter-spacing: -0.035em; line-height: 1; }
 .internals-intro { max-width: 720px; margin: 12px 0 0; color: var(--internals-muted); font-size: 17px; line-height: 1.55; }
 .internals-controls, .internals-window-switch { display: flex; align-items: center; gap: 8px; }
+.internals-controls { flex-wrap: wrap; justify-content: flex-end; }
 .internals-window-switch { padding: 3px; border: 1px solid var(--internals-line); border-radius: 8px; background: rgba(10, 10, 15, 0.7); }
-.internals-window-switch button, .internals-refresh { min-height: 42px; padding: 8px 13px; border: 1px solid transparent; border-radius: 6px; color: var(--internals-muted); font-size: 16px; transition: border-color 120ms ease, background 120ms ease, color 120ms ease; }
+.internals-window-switch button, .internals-refresh { min-height: 44px; padding: 8px 13px; border: 1px solid transparent; border-radius: 6px; color: var(--internals-muted); font-size: 16px; transition: border-color 120ms ease, background 120ms ease, color 120ms ease; }
 .internals-window-switch button:hover, .internals-window-switch button:focus-visible, .internals-refresh:hover, .internals-refresh:focus-visible { color: var(--internals-text); border-color: var(--internals-line-strong); outline: none; }
 .internals-window-switch button.is-active { color: #061114; background: var(--internals-cyan); }
 .internals-refresh { border-color: var(--internals-line); white-space: nowrap; }

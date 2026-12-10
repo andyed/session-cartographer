@@ -387,3 +387,19 @@ test('fingerprint cache coalesces refreshes and missing sources stay honest', as
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the recall purpose counts /remember and MCP calls, and nothing else', () => {
+  const at = '2026-08-28T10:00:00Z';
+  const row = (purpose, callId) => ({ timestamp: at, purpose, call_id: callId, event_id: `e-${callId}`, rank: 1 });
+  const servedRows = [row('remember', 'r1'), row('mcp', 'm1'), row('MCP', 'm2'), row('prompt-cue', 'p1'), row('feed', 'f1'), row('eval', 'v1')];
+  const accessRows = [{ ...row('mcp', 'm1'), source: 'result_used' }, { ...row('prompt-cue', 'p1'), source: 'result_used' }];
+  const count = (purpose) => aggregateInternalsRecords({ nowMs: NOW, servedRows, accessRows, purpose }).utility;
+
+  const recall = count('recall');
+  assert.equal(recall.calls, 3, 'remember, mcp and an upper-case MCP row');
+  assert.equal(recall.callsWithUse, 1, 'the prompt-cue use is not recall');
+  assert.equal(count('remember').calls, 1);
+  assert.equal(count('mcp').calls, 2);
+  assert.equal(count('all').calls, 6);
+  assert.equal(count('remember').calls + count('mcp').calls, recall.calls, 'recall is exactly the two purposes');
+});

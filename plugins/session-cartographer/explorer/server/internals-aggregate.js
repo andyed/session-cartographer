@@ -37,6 +37,20 @@ export function normalizeInternalsWindow(value = '30d') {
   return null;
 }
 
+// A purpose names one telemetry purpose, `all` takes every row, and `recall`
+// takes the purposes an agent asks for: the /remember skill and the MCP recall
+// tool. Hooks (prompt-cue, feed) and tooling (eval, manual) stay out of it.
+export const INTERNALS_PURPOSE_SETS = Object.freeze({
+  recall: Object.freeze(['remember', 'mcp']),
+});
+
+export function internalsPurposeMatches(normalizedPurpose, rowPurpose) {
+  if (normalizedPurpose === 'all') return true;
+  const purpose = String(rowPurpose || '').toLowerCase();
+  const set = INTERNALS_PURPOSE_SETS[normalizedPurpose];
+  return set ? set.includes(purpose) : purpose === normalizedPurpose;
+}
+
 export function normalizeInternalsPurpose(value = 'remember') {
   const normalized = String(value || 'remember').trim().toLowerCase();
   if (!normalized || normalized.length > 64 || !/^[a-z0-9_-]+$/.test(normalized)) return null;
@@ -386,12 +400,12 @@ export function aggregateInternalsRecords({
   const cutoffMs = days === null ? null : nowMs - days * DAY_MS;
   const selectedServed = servedRows.filter((row) => {
     if (!inWindow(row, cutoffMs)) return false;
-    return normalizedPurpose === 'all' || String(row.purpose || '').toLowerCase() === normalizedPurpose;
+    return internalsPurposeMatches(normalizedPurpose, row.purpose);
   });
   const { rows: exactServed, attributedRows: exactAttributedRows } = exactServedPairs(selectedServed);
   const selectedSearchCalls = searchCallRows.filter((row) => {
     if (!inWindow(row, cutoffMs)) return false;
-    return normalizedPurpose === 'all' || String(row.purpose || '').toLowerCase() === normalizedPurpose;
+    return internalsPurposeMatches(normalizedPurpose, row.purpose);
   });
   const searchCallById = new Map();
   for (const row of selectedSearchCalls) {

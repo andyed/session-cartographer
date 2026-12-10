@@ -9,6 +9,15 @@ const WINDOWS = [
   ['all', 'All'],
 ];
 
+// Which callers the page counts. `recall` is what agents ask for: the /remember
+// skill plus the MCP recall tool, which carried 1,310 of 1,422 such calls in
+// November 2026. Showing /remember alone described the other 8%.
+const PURPOSES = [
+  ['recall', 'All recall'],
+  ['mcp', 'MCP'],
+  ['remember', '/remember'],
+];
+
 const FIRST_USE_ORDER = ['1–3', '1-3', '4–7', '4-7', '8–15', '8-15', '16+', 'unknown', 'none', 'no use'];
 
 function at(value, path) {
@@ -537,13 +546,14 @@ function OperationsRail({ data, purposeRows }) {
 
 export default function Internals({ isActive = true }) {
   const [windowValue, setWindowValue] = useState('30d');
+  const [purposeValue, setPurposeValue] = useState('recall');
   const loader = useCallback(({ signal, refresh }) => fetchInternals({
     window: windowValue,
-    purpose: 'remember',
+    purpose: purposeValue,
     refresh,
     signal,
-  }), [windowValue]);
-  const resource = useStaleResource(`remember:${windowValue}`, loader, { enabled: isActive });
+  }), [windowValue, purposeValue]);
+  const resource = useStaleResource(`${purposeValue}:${windowValue}`, loader, { enabled: isActive });
 
   const model = useMemo(() => {
     if (!resource.data) return null;
@@ -590,6 +600,7 @@ export default function Internals({ isActive = true }) {
   const generatedAt = firstValue(meta, ['generatedAt', 'generated_at', 'createdAt', 'created_at']);
   const durationMs = firstNumber(meta, ['buildDurationMs', 'build_duration_ms', 'durationMs', 'duration_ms', 'aggregationMs', 'aggregation_ms']);
   const windowLabel = WINDOWS.find(([value]) => value === windowValue)?.[1] || windowValue;
+  const purposeLabel = PURPOSES.find(([value]) => value === purposeValue)?.[1] || purposeValue;
   const caveats = [
     ...asRows(model?.data?.caveats, ['message', 'label']).map(item => firstValue(item, ['message', 'label', 'text'])),
     ...asRows(model?.data?.warnings, ['message', 'label']).map(item => firstValue(item, ['message', 'label', 'text'])),
@@ -605,7 +616,12 @@ export default function Internals({ isActive = true }) {
             <p className="internals-intro">How Cartographer retrieves history, what gets inspected, and what is marked useful.</p>
           </div>
           <div className="internals-controls">
-            <div className="internals-window-switch" aria-label="Aggregation window">
+            <div className="internals-window-switch" role="group" aria-label="Callers counted">
+              {PURPOSES.map(([value, label]) => (
+                <button type="button" key={value} className={purposeValue === value ? 'is-active' : ''} aria-pressed={purposeValue === value} onClick={() => setPurposeValue(value)}>{label}</button>
+              ))}
+            </div>
+            <div className="internals-window-switch" role="group" aria-label="Aggregation window">
               {WINDOWS.map(([value, label]) => (
                 <button type="button" key={value} className={windowValue === value ? 'is-active' : ''} aria-pressed={windowValue === value} onClick={() => setWindowValue(value)}>{label}</button>
               ))}
@@ -650,7 +666,7 @@ export default function Internals({ isActive = true }) {
             <section className="internals-outcomes" aria-labelledby="internals-outcomes-heading">
               <div className="internals-section-heading">
                 <div>
-                  <p className="internals-kicker">Exact-attributed /remember cohort</p>
+                  <p className="internals-kicker">Exact-attributed cohort · {purposeLabel}</p>
                   <h2 id="internals-outcomes-heading">Retrieval outcomes</h2>
                 </div>
                 <p>Fetching means inspected. Marking used means the caller says it contributed. Neither establishes that the intended answer was correct.</p>
@@ -679,7 +695,7 @@ export default function Internals({ isActive = true }) {
               <div className="internals-main-diagnostics">
                 <section className="internals-section" aria-labelledby="internals-trace-heading">
                   <div className="internals-section-heading is-compact">
-                    <div><p className="internals-kicker">Retrieval activity</p><h2 id="internals-trace-heading">Daily trace</h2></div>
+                    <div><p className="internals-kicker">Retrieval activity · {purposeLabel}</p><h2 id="internals-trace-heading">Daily trace</h2></div>
                     <p>System telemetry—not session lanes.</p>
                   </div>
                   <DailyTrace rows={model.daily} />
