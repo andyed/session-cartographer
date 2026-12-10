@@ -31,6 +31,16 @@ evidence that Qdrant or the embedder stopped. If the current task reports
 network disabled, a host-side HTTP 200 and an in-task connection failure are
 consistent: the service is healthy but unreachable from this task.
 
+Also check that every agent runs the same build of the plugin:
+
+```bash
+node "$ROOT/scripts/installs.js" status
+```
+
+Exit 1 means the copies differ. Report the line it prints; copies out of step
+restart the shared recall service at each switch between agents. Run
+`installs.js update` only when the user asks: it replaces other agents' copies.
+
 ## Apply only with consent
 
 Run `apply` only when the user explicitly asks to enable, configure, or fix

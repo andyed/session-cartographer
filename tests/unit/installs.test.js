@@ -1,0 +1,283 @@
+// Copies of the plugin on different agents that are out of step are named,
+// and one command brings the others up to this copy.
+//
+// Found 2026-12-10: Antigravity's copy was 0.10.2 beside 0.10.3 for Claude
+// Code and Codex, and Codex's 0.10.3 cache predated a fix that the Claude copy
+// of 0.10.3 already had. Nothing reported either; the symptom was a recall
+// service that reloaded at nearly every switch between agents.
+//
+// Hermetic: every case builds its copies under a temp directory and points
+// CARTOGRAPHER_CONFIG there, so the user's installs.json is never read or
+// written. The session-id chain is cleared per CLAUDE.md.
+//
+// Run with: node --test tests/unit/installs.test.js
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import {
+  buildOf, compareVersions, describeInstall, installSkew, installsPath, kindOf,
+  planUpdate, readInstalls, recordInstall, runUpdate, skewNotice,
+} from '../../scripts/installs.js';
+
+for (const name of [
+  'CARTOGRAPHER_SESSION_ID', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CLAUDECODE',
+  'CODEX_SESSION_ID', 'CODEX_THREAD_ID', 'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_AGENT',
+  'CARTOGRAPHER_PROVIDER',
+]) delete process.env[name];
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const CLI = path.join(ROOT, 'scripts', 'installs.js');
+const CONTROL = path.join(ROOT, 'scripts', 'cartographer-turbo.js');
+const HOOK = path.join(ROOT, 'plugins', 'session-cartographer', 'hooks', 'surface-turbo-on-start.sh');
+
+function workspace() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'carto-installs-'));
+  const env = { ...process.env, CARTOGRAPHER_CONFIG: path.join(home, 'config', 'config.json') };
+  return {
+    home,
+    env,
+    // A copy as an agent holds it: a version, runtime scripts and a hook manifest.
+    copy(relative, version, body = 'export const build = 1;\n') {
+      const root = path.join(home, relative);
+      fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+      fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ version }));
+      fs.writeFileSync(path.join(root, 'scripts', 'cartographer-turbo.js'), body);
+      fs.writeFileSync(path.join(root, 'scripts', 'notes.txt'), `not runtime ${relative}\n`);
+      fs.writeFileSync(path.join(root, 'hooks.json'), '{}');
+      return root;
+    },
+    cleanup: () => fs.rmSync(home, { recursive: true, force: true }),
+  };
+}
+
+const GEMINI = '.gemini/config/plugins/session-cartographer';
+const CODEX = '.codex/plugins/cache/session-cartographer/session-cartographer/0.10.3';
+const CLAUDE = '.claude/plugins/cache/session-cartographer/session-cartographer/0.10.3';
+
+test('a build is its runtime scripts, wherever they are copied', () => {
+  const ws = workspace();
+  try {
+    const a = ws.copy('a', '0.10.3');
+    const b = ws.copy('elsewhere/b', '0.10.3');
+    const c = ws.copy('c', '0.10.3', 'export const build = 2;\n');
+    assert.match(buildOf(a), /^[0-9a-f]{12}$/);
+    assert.equal(buildOf(a), buildOf(b), 'the same scripts hash the same in another directory');
+    assert.notEqual(buildOf(a), buildOf(c), 'a changed script is a different build');
+    assert.equal(buildOf(path.join(ws.home, 'missing')), null);
+    assert.equal(describeInstall(path.join(ws.home, 'missing')), null);
+  } finally { ws.cleanup(); }
+});
+
+test('where a copy sits says how it is updated', () => {
+  assert.equal(kindOf('/Users/me/.gemini/config/plugins/session-cartographer'), 'antigravity');
+  assert.equal(kindOf('/Users/me/.codex/plugins/cache/session-cartographer/session-cartographer/0.10.3'), 'codex');
+  assert.equal(kindOf('/Users/me/.claude/plugins/cache/session-cartographer/session-cartographer/0.10.3'), 'claude');
+  assert.equal(kindOf('C:\\Users\\me\\.codex\\plugins\\cache\\session-cartographer\\x\\0.10.3'), 'codex');
+  assert.equal(kindOf('/Users/me/dev/session-cartographer'), 'directory');
+  assert.ok(compareVersions('0.9.12', '0.10.0') < 0, 'fields compare as numbers');
+  assert.equal(compareVersions('0.10.3', '0.10.3'), 0);
+  assert.equal(compareVersions('unknown', '0.10.3'), 0);
+});
+
+test('copies in step produce no notice; an older copy is named with its version', () => {
+  const ws = workspace();
+  try {
+    const own = ws.copy(CLAUDE, '0.10.3');
+    const codex = ws.copy(CODEX, '0.10.3');
+    recordInstall(ws.env, own);
+    recordInstall(ws.env, codex);
+    let installs = readInstalls(ws.env, { ownRoot: own });
+    assert.equal(installs.length, 2);
+    assert.equal(installs[0].own, true, 'this copy is listed first');
+    assert.equal(installSkew(installs), null);
+    assert.equal(skewNotice(installSkew(installs)), null);
+
+    const gemini = ws.copy(GEMINI, '0.10.2', 'export const build = 0;\n');
+    recordInstall(ws.env, gemini);
+    installs = readInstalls(ws.env, { ownRoot: own });
+    const skew = installSkew(installs);
+    assert.deepEqual(skew.behind.map((install) => install.root), [gemini]);
+    assert.deepEqual(skew.differ, []);
+    const notice = skewNotice(skew);
+    assert.match(notice, /Antigravity's copy is 0\.10\.2/);
+    assert.match(notice, /newest is 0\.10\.3/);
+    assert.ok(notice.includes(`node "${path.join(own, 'scripts', 'installs.js')}" update`),
+      'the command runs from this copy, which is at the newest version');
+    assert.doesNotMatch(notice, /Codex/, 'a copy in step is not named');
+  } finally { ws.cleanup(); }
+});
+
+test('the same version with different scripts is reported as a different build', () => {
+  const ws = workspace();
+  try {
+    const own = ws.copy(CLAUDE, '0.10.3', 'export const build = "fixed";\n');
+    const codex = ws.copy(CODEX, '0.10.3');
+    recordInstall(ws.env, own);
+    recordInstall(ws.env, codex);
+    const skew = installSkew(readInstalls(ws.env, { ownRoot: own }));
+    assert.deepEqual(skew.behind, []);
+    assert.deepEqual(skew.differ.map((install) => install.root), [codex]);
+    assert.match(skewNotice(skew), /Codex's copy is a different build of 0\.10\.3/);
+  } finally { ws.cleanup(); }
+});
+
+test('when this copy is the old one the notice says so', () => {
+  const ws = workspace();
+  try {
+    const own = ws.copy(GEMINI, '0.10.2', 'export const build = 0;\n');
+    const claude = ws.copy(CLAUDE, '0.10.3');
+    recordInstall(ws.env, own);
+    recordInstall(ws.env, claude);
+    const notice = skewNotice(installSkew(readInstalls(ws.env, { ownRoot: own })));
+    assert.match(notice, /this copy is 0\.10\.2/);
+    assert.ok(notice.includes(`node "${path.join(claude, 'scripts', 'installs.js')}" update`),
+      'an old copy points at the newest one, never at itself');
+  } finally { ws.cleanup(); }
+});
+
+test('the notice ends when the lagging copy is updated or removed, and old records are forgotten', () => {
+  const ws = workspace();
+  try {
+    const own = ws.copy(CLAUDE, '0.10.3');
+    const gemini = ws.copy(GEMINI, '0.10.2', 'export const build = 0;\n');
+    recordInstall(ws.env, own);
+    recordInstall(ws.env, gemini);
+    assert.ok(installSkew(readInstalls(ws.env, { ownRoot: own })));
+
+    // Updated on disk, without having run since: the record is read against the disk.
+    ws.copy(GEMINI, '0.10.3');
+    assert.equal(installSkew(readInstalls(ws.env, { ownRoot: own })), null);
+
+    ws.copy(GEMINI, '0.10.2', 'export const build = 0;\n');
+    const monthLater = Date.now() + 31 * 24 * 3600 * 1000;
+    assert.equal(installSkew(readInstalls(ws.env, { ownRoot: own, now: monthLater })), null,
+      'a copy not seen for a month is not counted');
+
+    fs.rmSync(gemini, { recursive: true });
+    assert.equal(readInstalls(ws.env, { ownRoot: own }).length, 1, 'a removed copy is dropped');
+  } finally { ws.cleanup(); }
+});
+
+test('a directory copy takes its agent from the session that ran it', () => {
+  const ws = workspace();
+  try {
+    const mirror = ws.copy('dev/mirror', '0.10.3');
+    recordInstall({ ...ws.env, CLAUDE_CODE_SESSION_ID: 'abc' }, mirror);
+    recordInstall({ ...ws.env, CODEX_THREAD_ID: 'def' }, mirror);
+    const [install] = readInstalls(ws.env, { ownRoot: mirror });
+    assert.deepEqual(install.agents, ['claude', 'codex']);
+    assert.equal(install.kind, 'directory');
+    assert.equal(Object.keys(JSON.parse(fs.readFileSync(installsPath(ws.env), 'utf8')).installs).length, 1);
+  } finally { ws.cleanup(); }
+});
+
+test('only the session-start hook records a copy', () => {
+  const ws = workspace();
+  try {
+    const run = (args) => execFileSync(process.execPath, [CONTROL, ...args], { env: ws.env, encoding: 'utf8' });
+    const plain = JSON.parse(run(['resolve', '--json']));
+    assert.equal(plain.install_notice, null);
+    assert.equal(fs.existsSync(installsPath(ws.env)), false, 'a bare resolve, as tests and scripts run it, records nothing');
+    run(['resolve', '--json', '--record-install']);
+    const recorded = JSON.parse(fs.readFileSync(installsPath(ws.env), 'utf8')).installs;
+    assert.deepEqual(Object.keys(recorded), [ROOT]);
+    assert.match(fs.readFileSync(HOOK, 'utf8'), /resolve --json --record-install/, 'the hook is the caller that records');
+
+    // With an older copy on record, the same call carries the sentence the hook shows.
+    const gemini = ws.copy(GEMINI, '0.0.1', 'export const build = 0;\n');
+    recordInstall(ws.env, gemini);
+    assert.match(JSON.parse(run(['resolve', '--json'])).install_notice, /Antigravity's copy is 0\.0\.1/);
+  } finally { ws.cleanup(); }
+});
+
+test('update copies over an Antigravity copy, keeps a backup, and leaves a checkout alone', () => {
+  const ws = workspace();
+  try {
+    const source = ws.copy('release', '9.9.9', 'export const build = "new";\n');
+    const gemini = ws.copy(GEMINI, '0.10.2', 'export const build = "old";\n');
+    const checkout = ws.copy('dev/checkout', '0.10.1', 'export const build = "wip";\n');
+    recordInstall(ws.env, gemini);
+    recordInstall(ws.env, checkout);
+    const plan = () => planUpdate(readInstalls(ws.env, { ownRoot: source }), { ownRoot: source });
+    const versionAt = (root) => JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+
+    const dry = runUpdate(plan(), { dryRun: true });
+    assert.match(dry.lines.join('\n'), /Antigravity: would back up/);
+    assert.equal(versionAt(gemini), '0.10.2', 'a dry run changes nothing');
+
+    const run = runUpdate(plan());
+    const said = run.lines.join('\n');
+    assert.match(said, /Antigravity: updated from 0\.10\.2/);
+    assert.equal(versionAt(gemini), '9.9.9');
+    assert.equal(buildOf(gemini), buildOf(source), 'the copy is now the source build');
+    const config = path.join(ws.home, '.gemini', 'config');
+    const backups = fs.readdirSync(config).filter((name) => name.startsWith('session-cartographer-backup-'));
+    assert.equal(backups.length, 1, 'the previous copy is kept outside the plugins directory');
+    assert.equal(versionAt(path.join(config, backups[0])), '0.10.2');
+    assert.match(said, /checkout or an extracted archive/);
+    assert.equal(versionAt(checkout), '0.10.1', 'a checkout is not touched');
+    assert.equal(run.failed, false);
+
+    const left = installSkew(readInstalls(ws.env, { ownRoot: source }));
+    assert.deepEqual(left.behind.map((install) => install.root), [checkout], 'only the checkout is still behind');
+  } finally { ws.cleanup(); }
+});
+
+test('status exits 1 and names the copy while copies are out of step', () => {
+  const ws = workspace();
+  try {
+    const clean = spawnSync(process.execPath, [CLI, 'status'], { env: ws.env, encoding: 'utf8' });
+    assert.equal(clean.status, 0, clean.stderr);
+    assert.match(clean.stdout, /Only this copy has been recorded/);
+    recordInstall(ws.env, ws.copy(GEMINI, '0.0.1', 'export const build = 0;\n'));
+    const skewed = spawnSync(process.execPath, [CLI, 'status', '--json'], { env: ws.env, encoding: 'utf8' });
+    assert.equal(skewed.status, 1);
+    const report = JSON.parse(skewed.stdout);
+    assert.equal(report.skew, true);
+    assert.match(report.notice, /Antigravity's copy is 0\.0\.1/);
+    assert.equal(fs.existsSync(path.join(path.dirname(installsPath(ws.env)), 'installs.json')), true);
+    assert.equal(Object.keys(JSON.parse(fs.readFileSync(installsPath(ws.env), 'utf8')).installs).includes(ROOT), false,
+      'asking for status does not record the copy that asked');
+  } finally { ws.cleanup(); }
+});
+
+test('Codex and Claude Code copies are refreshed through their own command', () => {
+  const ws = workspace();
+  try {
+    const own = ws.copy('release', '0.10.4', 'export const build = "new";\n');
+    const codex = ws.copy(CODEX, '0.10.3');
+    const claude = ws.copy(CLAUDE, '0.10.3');
+    for (const root of [own, codex, claude]) recordInstall(ws.env, root);
+    const saved = { ...process.env };
+    process.env.CARTOGRAPHER_CODEX_BIN = '/opt/fake/codex';
+    process.env.CARTOGRAPHER_CLAUDE_BIN = '/opt/fake/claude';
+    try {
+      const steps = planUpdate(readInstalls(ws.env, { ownRoot: own }), { ownRoot: own });
+      const byKind = Object.fromEntries(steps.map((step) => [step.install.kind, step]));
+      assert.deepEqual(byKind.codex.args, ['plugin', 'add', 'session-cartographer@session-cartographer']);
+      assert.equal(byKind.codex.bin, '/opt/fake/codex');
+      assert.deepEqual(byKind.claude.args, ['plugin', 'update', 'session-cartographer@session-cartographer']);
+      assert.equal(steps.length, 2, 'this copy is never a step');
+    } finally {
+      process.env = saved;
+    }
+  } finally { ws.cleanup(); }
+});
+
+test('update refuses to run from a copy older than the newest', () => {
+  const ws = workspace();
+  try {
+    const newer = ws.copy(CLAUDE, '999.0.0', 'export const build = "newer";\n');
+    recordInstall(ws.env, newer);
+    const run = spawnSync(process.execPath, [CLI, 'update', '--allow-dirty'], { env: ws.env, encoding: 'utf8' });
+    assert.equal(run.status, 2);
+    assert.match(run.stderr, /newest is 999\.0\.0/);
+    assert.ok(run.stderr.includes(path.join(newer, 'scripts', 'installs.js')), 'it names the copy to run from');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(newer, 'package.json'), 'utf8')).version, '999.0.0', 'nothing was overwritten');
+  } finally { ws.cleanup(); }
+});

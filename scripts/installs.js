@@ -1,0 +1,375 @@
+#!/usr/bin/env node
+// Which copies of Session Cartographer the agents on this machine run, whether
+// they are the same build, and one command to bring the others up to this one.
+//
+// Claude Code, Codex and Antigravity each keep their own copy of the plugin,
+// and all of them share one recall service. Updating one agent and not the
+// others leaves copies out of step. Until 2026-12-10 every copy replaced a
+// service that was not exactly its own version, so two copies one release apart
+// restarted the shared service at nearly every switch between agents (about 50
+// reloads of 5-11 s in two weeks on the machine where it was found, 2026-12-10,
+// each a window for a recall to drop to the portable CLI for a minute or more).
+// Copies with that day's fix keep a newer service, but an older copy still
+// replaces it, and that cannot be changed in a copy already installed. So the
+// copies have to say when they are out of step.
+//
+// How a copy is known: each one records itself (its root, version and a hash
+// of its runtime scripts) in installs.json beside the user config when an
+// agent starts a session with it (the session-start hook). Nothing here
+// guesses where an agent keeps plugins, and a checkout that only ran a command
+// or a test is not listed. Records are checked against the disk each time they are
+// read, so the notice ends as soon as the lagging copy is updated.
+//
+//   node scripts/installs.js status [--json]   list copies; exit 1 if out of step
+//   node scripts/installs.js update [--dry-run] [--allow-dirty]
+//
+// Run with: node scripts/installs.js status
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { readJson, turboConfigPath, writeJsonAtomic } from './turbo-common.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const OWN_ROOT = path.resolve(here, '..');
+
+// A copy not seen for this long is treated as abandoned, not as out of step.
+const FORGET_AFTER_MS = 30 * 24 * 3600 * 1000;
+// A copy re-records itself at most this often; sessions start many times a day.
+const RECORD_EVERY_MS = 6 * 3600 * 1000;
+const PLUGIN_ID = 'session-cartographer@session-cartographer';
+
+export function installsPath(env = process.env) {
+  return path.join(path.dirname(turboConfigPath(env)), 'installs.json');
+}
+
+/**
+ * Hash of the scripts a copy runs. Two copies with one version number can
+ * still differ: a development checkout, or a cache refreshed before a fix
+ * landed under the same version. Only file names and contents count, so the
+ * same build hashes the same wherever it is copied. cartographer-search.sh is
+ * the one shell script every recall goes through; the rest of the shell layer
+ * differs between a checkout and its packaged plugin and is left out.
+ */
+export function buildOf(root) {
+  const dir = path.join(root, 'scripts');
+  let names;
+  try { names = fs.readdirSync(dir); } catch { return null; }
+  const hash = crypto.createHash('sha256');
+  let counted = 0;
+  for (const name of names.sort()) {
+    if (!/\.(js|mjs|cjs|awk)$/.test(name) && name !== 'cartographer-search.sh') continue;
+    let body;
+    try { body = fs.readFileSync(path.join(dir, name)); } catch { continue; }
+    hash.update(`${name}\0${body.length}\0`);
+    hash.update(body);
+    counted += 1;
+  }
+  return counted ? hash.digest('hex').slice(0, 12) : null;
+}
+
+const slashed = (value) => String(value).replace(/\\/g, '/');
+
+/** How a copy is updated, from where it sits. `directory` is anything else. */
+export function kindOf(root) {
+  const where = slashed(root);
+  if (/\/\.gemini\/(config\/)?plugins\//.test(where)) return 'antigravity';
+  if (/\/\.codex\/plugins\/cache\//.test(where)) return 'codex';
+  if (/\/\.claude\/plugins\/cache\//.test(where)) return 'claude';
+  return 'directory';
+}
+
+const AGENT_NAMES = { antigravity: 'Antigravity', codex: 'Codex', claude: 'Claude Code' };
+
+// The agent whose session is running this process, when its environment says.
+function agentFromEnv(env = process.env) {
+  if (env.CARTOGRAPHER_PROVIDER && AGENT_NAMES[env.CARTOGRAPHER_PROVIDER]) return env.CARTOGRAPHER_PROVIDER;
+  if (env.ANTIGRAVITY_CONVERSATION_ID || env.ANTIGRAVITY_AGENT) return 'antigravity';
+  if (env.CODEX_THREAD_ID || env.CODEX_SESSION_ID) return 'codex';
+  if (env.CLAUDE_CODE_SESSION_ID || env.CLAUDE_SESSION_ID || env.CLAUDECODE) return 'claude';
+  return null;
+}
+
+export function describeInstall(root) {
+  const version = readJson(path.join(root, 'package.json'), {})?.version;
+  const build = buildOf(root);
+  if (typeof version !== 'string' || !build) return null;
+  return { root, version, build, kind: kindOf(root) };
+}
+
+function readRegistry(env = process.env) {
+  const data = readJson(installsPath(env), null);
+  return data && typeof data.installs === 'object' && data.installs ? data.installs : {};
+}
+
+/**
+ * Note that an agent started a session with this copy. Called through the
+ * session-start hook; must never throw: a failed write only delays the notice.
+ */
+export function recordInstall(env = process.env, root = OWN_ROOT, now = Date.now()) {
+  try {
+    const own = describeInstall(root);
+    if (!own) return;
+    const installs = readRegistry(env);
+    const previous = installs[root];
+    const agent = AGENT_NAMES[own.kind] ? own.kind : agentFromEnv(env);
+    const agents = [...new Set([...(previous?.agents ?? []), ...(agent ? [agent] : [])])].sort();
+    const unchanged = previous
+      && previous.version === own.version
+      && previous.build === own.build
+      && agents.length === (previous.agents ?? []).length
+      && now - Date.parse(previous.last_seen) < RECORD_EVERY_MS;
+    if (unchanged) return;
+    installs[root] = { version: own.version, build: own.build, agents, last_seen: new Date(now).toISOString() };
+    fs.mkdirSync(path.dirname(installsPath(env)), { recursive: true });
+    writeJsonAtomic(installsPath(env), { version: 1, installs });
+  } catch {}
+}
+
+/**
+ * Recorded copies as they are on disk now. A copy that was removed, or not
+ * seen for a month, is left out; version and build are read again, so an
+ * updated copy reads as updated without having run since.
+ */
+export function readInstalls(env = process.env, { ownRoot = OWN_ROOT, now = Date.now() } = {}) {
+  const installs = readRegistry(env);
+  const roots = new Set([...Object.keys(installs), ownRoot]);
+  const out = [];
+  for (const root of roots) {
+    const recorded = installs[root];
+    if (root !== ownRoot) {
+      if (!recorded || now - Date.parse(recorded.last_seen) > FORGET_AFTER_MS) continue;
+    }
+    const live = describeInstall(root);
+    if (!live) continue;
+    out.push({
+      ...live,
+      agents: recorded?.agents ?? [],
+      last_seen: recorded?.last_seen ?? null,
+      own: root === ownRoot,
+    });
+  }
+  return out.sort((a, b) => Number(b.own) - Number(a.own) || a.root.localeCompare(b.root));
+}
+
+function versionKey(version) {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(version));
+  return match ? match.slice(1).map(Number) : null;
+}
+
+/** Negative when a is older than b; 0 when equal or when either does not parse. */
+export function compareVersions(a, b) {
+  const left = versionKey(a);
+  const right = versionKey(b);
+  if (!left || !right) return 0;
+  for (let i = 0; i < 3; i += 1) {
+    if (left[i] !== right[i]) return left[i] - right[i];
+  }
+  return 0;
+}
+
+export function labelOf(install) {
+  const names = install.agents.map((agent) => AGENT_NAMES[agent]).filter(Boolean);
+  if (names.length) return names.join(' and ');
+  return AGENT_NAMES[install.kind] ?? install.root;
+}
+
+/**
+ * How the copies differ, from this copy's side: `behind` are older releases
+ * than the newest, `differ` share the newest version number but not its
+ * scripts. Null when every copy is the same build.
+ */
+export function installSkew(installs) {
+  if (installs.length < 2) return null;
+  if (new Set(installs.map((install) => install.build)).size === 1) return null;
+  const newest = installs.reduce((top, install) => (compareVersions(install.version, top.version) > 0 ? install : top));
+  const own = installs.find((install) => install.own) ?? null;
+  const behind = installs.filter((install) => compareVersions(install.version, newest.version) < 0);
+  const atNewest = installs.filter((install) => compareVersions(install.version, newest.version) === 0);
+  // Same number, different scripts: neither can be called newer, so the ones
+  // that are not this copy are named, or all of them when this copy is behind.
+  const reference = own && atNewest.includes(own) ? own : null;
+  const differ = new Set(atNewest.map((install) => install.build)).size > 1
+    ? atNewest.filter((install) => install !== reference && (!reference || install.build !== reference.build))
+    : [];
+  // Where to run `update` from: this copy when it is at the newest version,
+  // so that a lagging copy is never used to overwrite a newer one.
+  const updateFrom = reference ?? newest;
+  return { newest: newest.version, behind, differ, own, updateFrom };
+}
+
+/** One sentence for a person, or null when the copies agree. */
+export function skewNotice(skew) {
+  if (!skew) return null;
+  const parts = [];
+  for (const install of skew.behind) {
+    parts.push(`${install.own ? 'this copy' : `${labelOf(install)}'s copy`} is ${install.version}`);
+  }
+  for (const install of skew.differ) {
+    parts.push(`${labelOf(install)}'s copy is a different build of ${install.version}`);
+  }
+  if (!parts.length) return null;
+  return `Session Cartographer copies are out of step (newest is ${skew.newest}): ${parts.join('; ')}. `
+    + 'Mixed copies restart the shared recall service when you switch agents. '
+    + `Update them together: node "${path.join(skew.updateFrom.root, 'scripts', 'installs.js')}" update`;
+}
+
+/** The directory an agent copies as its plugin: this root, or the one packaged inside a checkout. */
+export function pluginRootOf(root) {
+  if (fs.existsSync(path.join(root, 'hooks.json')) || fs.existsSync(path.join(root, '.codex-plugin'))) return root;
+  const nested = path.join(root, 'plugins', 'session-cartographer');
+  return fs.existsSync(path.join(nested, 'hooks.json')) ? nested : null;
+}
+
+function gitDirty(root) {
+  try {
+    const out = execFileSync('git', ['-C', root, 'status', '--porcelain'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return out.trim() !== '';
+  } catch {
+    return false; // not a git work tree: a release archive, nothing to be dirty
+  }
+}
+
+function findBin(name, extra = []) {
+  const override = process.env[`CARTOGRAPHER_${name.toUpperCase()}_BIN`];
+  if (override) return override;
+  for (const dir of (process.env.PATH || '').split(path.delimiter)) {
+    const candidate = path.join(dir, name);
+    if (dir && fs.existsSync(candidate)) return candidate;
+  }
+  return extra.find((candidate) => fs.existsSync(candidate)) ?? null;
+}
+
+/**
+ * What `update` would do for each copy that is not this build. Antigravity
+ * reads a plain directory, so it is copied (after a backup beside it). Codex
+ * and Claude Code own their caches, so their own CLI reinstalls from the
+ * marketplace each has configured. Any other directory is a checkout or an
+ * extracted archive that only its owner should move.
+ */
+export function planUpdate(installs, { ownRoot = OWN_ROOT } = {}) {
+  const own = installs.find((install) => install.own);
+  const source = pluginRootOf(ownRoot);
+  const steps = [];
+  for (const install of installs) {
+    if (install.own || !own || install.build === own.build) continue;
+    const step = { install, label: labelOf(install) };
+    if (install.kind === 'antigravity') {
+      steps.push({ ...step, action: 'copy', source });
+    } else if (install.kind === 'codex') {
+      const bin = findBin('codex', ['/Applications/ChatGPT.app/Contents/Resources/codex']);
+      steps.push({ ...step, action: 'cli', bin, args: ['plugin', 'add', PLUGIN_ID] });
+    } else if (install.kind === 'claude') {
+      steps.push({ ...step, action: 'cli', bin: findBin('claude'), args: ['plugin', 'update', PLUGIN_ID] });
+    } else {
+      steps.push({ ...step, action: 'manual' });
+    }
+  }
+  return steps;
+}
+
+function backupOf(root, now = new Date()) {
+  const stamp = now.toISOString().replace(/[-:]/g, '').slice(0, 15);
+  const target = path.join(path.dirname(path.dirname(root)), `${path.basename(root)}-backup-${stamp}`);
+  fs.cpSync(root, target, { recursive: true });
+  return target;
+}
+
+export function runUpdate(steps, { dryRun = false } = {}) {
+  const lines = [];
+  let failed = false;
+  for (const step of steps) {
+    const { install, label } = step;
+    const from = `${install.version} (${install.build})`;
+    if (step.action === 'manual') {
+      lines.push(`${label}: ${install.root} is a checkout or an extracted archive at ${from}. Move it to the release you want yourself.`);
+      continue;
+    }
+    if (step.action === 'copy') {
+      if (!step.source) { lines.push(`${label}: no packaged plugin found beside this copy to install from.`); failed = true; continue; }
+      if (dryRun) { lines.push(`${label}: would back up ${install.root} and copy ${step.source} over it.`); continue; }
+      const backup = backupOf(install.root);
+      fs.cpSync(step.source, install.root, { recursive: true, force: true });
+      lines.push(`${label}: updated from ${from}. Previous copy kept at ${backup}. Start a new Antigravity chat.`);
+      continue;
+    }
+    const command = `${path.basename(step.bin ?? label.toLowerCase())} ${step.args.join(' ')}`;
+    if (!step.bin) { lines.push(`${label}: its command line tool was not found. Run: ${command}`); failed = true; continue; }
+    if (dryRun) { lines.push(`${label}: would run ${command} (reinstalls from the marketplace ${label} has configured).`); continue; }
+    const hooksFile = path.join(install.root, 'hooks', 'codex-hooks.json');
+    const hooksBefore = install.kind === 'codex' && fs.existsSync(hooksFile) ? fs.readFileSync(hooksFile, 'utf8') : null;
+    const result = spawnSync(step.bin, step.args, { encoding: 'utf8' });
+    if (result.status !== 0) {
+      lines.push(`${label}: ${command} failed: ${(result.stderr || result.stdout || '').trim().split('\n').pop()}`);
+      failed = true;
+      continue;
+    }
+    let after = `${label}: ran ${command}. Restart ${label}.`;
+    if (hooksBefore !== null && fs.existsSync(hooksFile) && fs.readFileSync(hooksFile, 'utf8') !== hooksBefore) {
+      after += ' Its hook definitions changed: approve them under /hooks in the codex command line tool.';
+    }
+    lines.push(after);
+  }
+  return { lines, failed };
+}
+
+function statusLines(installs, skew) {
+  const lines = installs.map((install) => {
+    const who = install.own ? `this copy${install.agents.length ? ` (${labelOf(install)})` : ''}` : labelOf(install);
+    return `${install.version}  ${install.build}  ${who}  ${install.root}`;
+  });
+  lines.push('');
+  lines.push(skewNotice(skew) ?? (installs.length > 1
+    ? 'Every recorded copy is the same build.'
+    : 'Only this copy has been recorded. Other agents appear here after their first session.'));
+  return lines;
+}
+
+function main(argv) {
+  const [command = 'status', ...flags] = argv;
+  const has = (flag) => flags.includes(flag);
+  if (command === 'status') {
+    const installs = readInstalls();
+    const skew = installSkew(installs);
+    if (has('--json')) console.log(JSON.stringify({ installs, skew: Boolean(skew), notice: skewNotice(skew) }, null, 2));
+    else console.log(statusLines(installs, skew).join('\n'));
+    process.exitCode = skew ? 1 : 0;
+    return;
+  }
+  if (command === 'update') {
+    if (!has('--dry-run') && !has('--allow-dirty') && gitDirty(OWN_ROOT)) {
+      // An install copies the tree as it is on disk, uncommitted work included.
+      console.error(`${OWN_ROOT} has uncommitted changes. Commit them or run from a clean copy; --allow-dirty installs them as they are.`);
+      process.exitCode = 2;
+      return;
+    }
+    const installs = readInstalls();
+    const skew = installSkew(installs);
+    if (skew && skew.behind.some((install) => install.own)) {
+      // Updating from here would put an older release over newer copies.
+      console.error(`This copy is ${skew.own.version} and the newest is ${skew.newest}. Run the update from the newest copy:\n`
+        + `  node "${path.join(skew.updateFrom.root, 'scripts', 'installs.js')}" update`);
+      process.exitCode = 2;
+      return;
+    }
+    const steps = planUpdate(installs);
+    if (!steps.length) { console.log('Every recorded copy is already this build.'); return; }
+    const { lines, failed } = runUpdate(steps, { dryRun: has('--dry-run') });
+    console.log(lines.join('\n'));
+    if (!has('--dry-run')) {
+      const after = installSkew(readInstalls());
+      console.log(after ? `\nStill out of step. ${skewNotice(after)}` : '\nEvery recorded copy is now the same build.');
+      process.exitCode = failed || after ? 1 : 0;
+    }
+    return;
+  }
+  console.error('Usage: installs.js status [--json] | update [--dry-run] [--allow-dirty]');
+  process.exitCode = 2;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
+  main(process.argv.slice(2));
+}

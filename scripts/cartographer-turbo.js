@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { RECALL_CONTRACT_VERSION } from '../explorer/server/recall-contract.js';
 import { watchLag, watchSample } from '../explorer/server/jsonl.js';
+import { installSkew, readInstalls, recordInstall, skewNotice } from './installs.js';
 import {
   effectiveTurboSettings,
   processIsAlive,
@@ -335,6 +336,25 @@ async function startServer(settings, env = process.env) {
   return { started: true, pid: child.pid, ready };
 }
 
+// Reading the copies must not fail a controller command that only reports them.
+function installNotice() {
+  try { return skewNotice(installSkew(readInstalls())); } catch { return null; }
+}
+
+function installReport() {
+  try {
+    const installs = readInstalls();
+    const skew = installSkew(installs);
+    return {
+      in_step: !skew,
+      notice: skewNotice(skew),
+      copies: installs.map(({ root, version, build, agents, own }) => ({ root, version, build, agents, own })),
+    };
+  } catch {
+    return null;
+  }
+}
+
 function describeExit({ code, signal }) {
   if (signal) return `signal ${signal}`;
   if (code !== null && code !== undefined) return `code ${code}`;
@@ -461,8 +481,12 @@ const command = process.argv[2];
 try {
   if (command === 'resolve') {
     const settings = readTurboConfig();
+    // The session-start hook passes --record-install, so a copy is listed once
+    // an agent has started a session with it and a checkout that only ran a
+    // command or a test is not (installs.js).
+    if (process.argv.includes('--record-install')) recordInstall();
     if (process.argv.includes('--json')) {
-      console.log(JSON.stringify(settings));
+      console.log(JSON.stringify({ ...settings, install_notice: installNotice() }));
     } else {
       console.log([
         settings.enabled ? '1' : '0',
@@ -556,6 +580,7 @@ try {
       idle_minutes: effectiveIdleMinutes(settings),
       memory: machineTurboPlan(),
       transport,
+      installs: installReport(),
       service: {
         running: service.alive,
         compatible: service.compatible,
