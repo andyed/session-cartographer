@@ -483,6 +483,17 @@ done_when = [
   { id = "telemetry", text = "The call row records which producers were excluded, so served/used analysis can tell an excluded producer's absence from a miss" },
 ]
 
+[item.recall-miss-retrieval-bakeoff]
+title = "Retrieval bake-off on real recall misses: BM25 vs vectors vs fusion"
+kind = "measurement"
+parent = "area-search"
+asked = "Andy, 2026-12-10: \"Cartographer retrieval bake-off. Take 10 real recall misses and compare BM25, vectors, and fusion on whether the right original session makes the top five. Use Junglivity as the first case: a hit on the lookup itself scores zero. No tuning until the baseline is scored.\""
+notes = "Baseline scored 2026-12-10 with scripts/bakeoff-recall-misses.js on 10 labeled misses from the 2026-12-09 abandonment coding. hit@5 as of each call (issued filters): bm25 3, vectors 5, fusion 5; query alone: 4 / 4 / 5; against today's corpus 1 / 1 / 1, because later sessions on the same topic bury the origin. No lookup record reached any top five. Labels, per-case ranks and caveats stay in the private report under .carto/reports/bakeoff-2026-12-10/. Detail in TODO.md."
+done_when = [
+  { id = "baseline", text = "Ten real misses, each labeled with its original session from transcript evidence, scored on BM25, vectors and fusion for hit@5 before any ranking change, with a hit on the lookup itself scoring zero" },
+  { id = "tuning-against-baseline", text = "Any ranking or retrieval change motivated by the bake-off is rerun on the same cases and windows and reported beside the baseline" },
+]
+
 [item.skill-outcome-telemetry-starting-with-muriel]
 title = "Skill-outcome telemetry, starting with Muriel deltas"
 kind = "feature"

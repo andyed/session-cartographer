@@ -54,6 +54,45 @@ Roadmap: `recall-producer-opt-in`. Andy turned on `recall.exclude_providers =
   Hermes, molts or FrakBot, could opt in by itself. Measure before adding it:
   the replay showed Hermes rows filling the page exactly on those queries.
 
+## Retrieval bake-off on real recall misses (added 2026-12-10)
+
+Roadmap: `recall-miss-retrieval-bakeoff`. The harness is
+`scripts/bakeoff-recall-misses.js`.
+
+- **Arms.** All three run the shipped in-process engine with every ranking
+  stage; only the leg differs. `bm25` is the keyword ladders only, `vectors`
+  is the Qdrant leg only, and `fusion` is both, fused by RRF.
+- **Replay.** Each case is replayed as of its call: both clocks (`Date.now()`
+  and a bare `new Date()`) are rewound, results are bounded to the call time,
+  and the access ledger is cut to rows from before the call.
+- **Windows.** `issued` uses the call's own filters, `open` the query alone,
+  and `today` today's corpus.
+- **Scoring.** A record scores if it belongs to a labeled target session and
+  is not a lookup: a `/remember` or recall invocation, a recall echo, or a
+  Cartographer search command.
+- **Baseline (2026-12-10, 10 cases), hit@5:**
+
+  | window | bm25 | vectors | fusion |
+  |---|---|---|---|
+  | issued | 3 | 5 | 5 |
+  | open | 4 | 4 | 5 |
+  | today | 1 | 1 | 1 |
+
+  - BM25's losses are paraphrase and misspelling.
+  - One miss was project attribution: the call's project scope excluded the
+    target sessions, which are filed under the workspace root. The query
+    alone finds them.
+  - Two cases fail every arm. In one the query's wording never meets the
+    session's. The other is a sparsely indexed decision session.
+- **Before reading these as gains over the original calls.**
+  - One labeled "miss" served its target at rank 1 and was not recognised by
+    the agent. That is a presentation failure, not a retrieval one.
+  - Two original calls ran on the portable CLI, not the in-process engine.
+  - One original call had semantic available and missed, but replays at
+    rank 1. Either it was indexed after the call or ranking changed since.
+    `retro-index-progress` records transcript mtime, not index time, so this
+    cannot be told apart yet.
+
 ## Antigravity provider support (added 2026-11-25)
 
 Phased integration of Google Antigravity onto Session Cartographer's shared
