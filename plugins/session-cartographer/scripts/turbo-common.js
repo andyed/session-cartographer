@@ -27,7 +27,36 @@ export function turboPaths(env = process.env) {
     pid: path.join(state, 'server.json'),
     ready: path.join(state, 'ready.json'),
     log: path.join(state, 'server.log'),
+    // Held by the one controller that is spawning a server; see ensureRunning.
+    startLock: path.join(state, 'start.lock'),
   };
+}
+
+/**
+ * Whether a running server of `serverVersion` can answer a controller of
+ * `ownVersion`. The recall contract version is the compatibility gate and is
+ * checked separately; this only decides who replaces whom. A newer server is
+ * kept, so an agent whose plugin lags a release does not kill the service the
+ * other agents share. Until 2026-12-10 the test was equality, and Antigravity
+ * on 0.10.2 beside Claude and Codex on 0.10.3 restarted the service at nearly
+ * every switch between agents (about 50 cold loads of 5-11 s in two weeks,
+ * each one a window for a caller to drop to the portable CLI). An older server
+ * is still replaced, which is how a release reaches a long-running service.
+ * Versions that do not parse as dotted integers fall back to equality.
+ */
+export function runtimeServes(serverVersion, ownVersion) {
+  if (serverVersion === ownVersion) return true;
+  const parse = (value) => {
+    const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(value ?? ''));
+    return match ? match.slice(1).map(Number) : null;
+  };
+  const server = parse(serverVersion);
+  const own = parse(ownVersion);
+  if (!server || !own) return false;
+  for (let i = 0; i < 3; i += 1) {
+    if (server[i] !== own[i]) return server[i] > own[i];
+  }
+  return true;
 }
 
 export function readJson(file, fallback = null) {

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Turbo start.** Recalls that arrive while the service is loading wait for it instead of dropping to the portable CLI, concurrent callers start one server between them, and an agent on an older plugin no longer restarts a newer running service. `server.log` records each replacement.
+
 ## 0.10.3 (2026-12-09)
 
 - **Internals: who started recall.** A new section splits every recall call, per agent (Claude, Codex, Antigravity), into *you asked* (`/remember`, `$remember` or a recall cue), *agent chose*, and a dotted line for hook calls and calls with no prompt evidence. Prompts come from Claude transcripts, Codex rollouts and Antigravity brain transcripts. Served from `GET /api/internals/origins`.
