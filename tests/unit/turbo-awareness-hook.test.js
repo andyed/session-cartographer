@@ -29,6 +29,8 @@ function runHook(root, enabled, envOverrides = {}) {
     env: {
       ...process.env,
       CARTOGRAPHER_CONFIG: config,
+      // Keeps the agents' real plugin copies out of the notice under test.
+      CARTOGRAPHER_AGENT_HOME: root,
       CARTOGRAPHER_DEV_DIR: path.join(root, 'dev'),
       ...envOverrides,
     },

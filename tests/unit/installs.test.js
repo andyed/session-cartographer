@@ -20,7 +20,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  buildOf, compareVersions, describeInstall, installSkew, installsPath, kindOf,
+  buildOf, compareVersions, conventionalInstalls, describeInstall, installSkew, installsPath, kindOf,
   planUpdate, readInstalls, recordInstall, runUpdate, skewNotice,
 } from '../../scripts/installs.js';
 
@@ -37,7 +37,12 @@ const HOOK = path.join(ROOT, 'plugins', 'session-cartographer', 'hooks', 'surfac
 
 function workspace() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'carto-installs-'));
-  const env = { ...process.env, CARTOGRAPHER_CONFIG: path.join(home, 'config', 'config.json') };
+  // CARTOGRAPHER_AGENT_HOME keeps the agents' real install locations out of every case.
+  const env = {
+    ...process.env,
+    CARTOGRAPHER_CONFIG: path.join(home, 'config', 'config.json'),
+    CARTOGRAPHER_AGENT_HOME: home,
+  };
   return {
     home,
     env,
@@ -153,13 +158,17 @@ test('the notice ends when the lagging copy is updated or removed, and old recor
     ws.copy(GEMINI, '0.10.3');
     assert.equal(installSkew(readInstalls(ws.env, { ownRoot: own })), null);
 
-    ws.copy(GEMINI, '0.10.2', 'export const build = 0;\n');
+    fs.rmSync(gemini, { recursive: true });
+    assert.equal(readInstalls(ws.env, { ownRoot: own }).length, 1, 'a removed copy is dropped');
+
+    // A recorded copy outside any agent's install location, such as a mirror
+    // that was moved away from, stops counting after a month unseen.
+    const mirror = ws.copy('dev/old-mirror', '0.10.2', 'export const build = 0;\n');
+    recordInstall(ws.env, mirror);
+    assert.ok(installSkew(readInstalls(ws.env, { ownRoot: own })));
     const monthLater = Date.now() + 31 * 24 * 3600 * 1000;
     assert.equal(installSkew(readInstalls(ws.env, { ownRoot: own, now: monthLater })), null,
       'a copy not seen for a month is not counted');
-
-    fs.rmSync(gemini, { recursive: true });
-    assert.equal(readInstalls(ws.env, { ownRoot: own }).length, 1, 'a removed copy is dropped');
   } finally { ws.cleanup(); }
 });
 
@@ -233,7 +242,7 @@ test('status exits 1 and names the copy while copies are out of step', () => {
   try {
     const clean = spawnSync(process.execPath, [CLI, 'status'], { env: ws.env, encoding: 'utf8' });
     assert.equal(clean.status, 0, clean.stderr);
-    assert.match(clean.stdout, /Only this copy has been recorded/);
+    assert.match(clean.stdout, /Only this copy was found/);
     recordInstall(ws.env, ws.copy(GEMINI, '0.0.1', 'export const build = 0;\n'));
     const skewed = spawnSync(process.execPath, [CLI, 'status', '--json'], { env: ws.env, encoding: 'utf8' });
     assert.equal(skewed.status, 1);
@@ -279,5 +288,59 @@ test('update refuses to run from a copy older than the newest', () => {
     assert.match(run.stderr, /newest is 999\.0\.0/);
     assert.ok(run.stderr.includes(path.join(newer, 'scripts', 'installs.js')), 'it names the copy to run from');
     assert.equal(JSON.parse(fs.readFileSync(path.join(newer, 'package.json'), 'utf8')).version, '999.0.0', 'nothing was overwritten');
+  } finally { ws.cleanup(); }
+});
+
+test('copies too old to record themselves are found where each agent keeps its plugin', () => {
+  const ws = workspace();
+  try {
+    const own = ws.copy('release', '0.10.4', 'export const build = "new";\n');
+    // None of these ever ran this code, so installs.json does not exist.
+    const gemini = ws.copy(GEMINI, '0.10.2', 'export const build = 0;\n');
+    ws.copy('.codex/plugins/cache/session-cartographer/session-cartographer/0.9.12', '0.9.12', 'export const build = -1;\n');
+    const codex = ws.copy('.codex/plugins/cache/session-cartographer/session-cartographer/0.10.3', '0.10.3');
+    const claudeCache = ws.copy(CLAUDE, '0.10.3');
+    fs.writeFileSync(path.join(ws.home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({
+      plugins: { 'session-cartographer@session-cartographer': [{ installPath: claudeCache }] },
+    }));
+    assert.equal(fs.existsSync(installsPath(ws.env)), false);
+
+    assert.deepEqual(
+      conventionalInstalls(ws.env).map(({ root, agent }) => [agent, root]).sort(),
+      [['antigravity', gemini], ['claude', claudeCache], ['codex', codex]],
+      'Codex contributes its highest cached version only',
+    );
+    const notice = skewNotice(installSkew(readInstalls(ws.env, { ownRoot: own })));
+    assert.match(notice, /Antigravity's copy is 0\.10\.2/);
+    assert.match(notice, /Codex's copy is 0\.10\.3/);
+    assert.match(notice, /Claude Code's copy is 0\.10\.3/);
+
+    // A directory marketplace runs in place: the cache beside it is not the copy in use.
+    const mirror = path.join(ws.home, 'dev', 'mirror');
+    ws.copy('dev/mirror/plugins/session-cartographer', '0.10.4', 'export const build = "new";\n');
+    fs.writeFileSync(path.join(ws.home, '.claude', 'plugins', 'known_marketplaces.json'), JSON.stringify({
+      'session-cartographer': { source: { source: 'directory', path: mirror } },
+    }));
+    const after = readInstalls(ws.env, { ownRoot: own });
+    assert.equal(after.some((install) => install.root === claudeCache), false, 'the unused cache is not listed');
+    const inPlace = after.find((install) => install.root === path.join(mirror, 'plugins', 'session-cartographer'));
+    assert.deepEqual(inPlace.agents, ['claude']);
+    assert.doesNotMatch(skewNotice(installSkew(after)), /Claude Code/);
+  } finally { ws.cleanup(); }
+});
+
+test('when this copy is the odd one out at one version, it is the one named', () => {
+  const ws = workspace();
+  try {
+    const own = ws.copy('dev/worktree', '0.10.3', 'export const build = "wip";\n');
+    for (const relative of [GEMINI, CODEX, CLAUDE]) ws.copy(relative, '0.10.3');
+    fs.writeFileSync(path.join(ws.home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({
+      plugins: { 'session-cartographer@session-cartographer': [{ installPath: path.join(ws.home, CLAUDE) }] },
+    }));
+    const skew = installSkew(readInstalls(ws.env, { ownRoot: own }));
+    assert.deepEqual(skew.differ.map((install) => install.root), [own]);
+    const notice = skewNotice(skew);
+    assert.match(notice, /this copy is a different build of 0\.10\.3/);
+    assert.doesNotMatch(notice, /Codex|Antigravity|Claude Code/, 'copies that agree with each other are not named');
   } finally { ws.cleanup(); }
 });

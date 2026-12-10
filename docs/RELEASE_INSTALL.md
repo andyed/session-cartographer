@@ -104,8 +104,8 @@ To see the copies and whether they agree:
 node plugins/session-cartographer/scripts/installs.js status
 ```
 
-It lists each copy an agent has started a session with, by version and build,
-and exits 1 when they differ. To bring the others up to the copy you run it
+It lists the copy at each agent's install location and any other copy an agent
+has started a session with, by version and build, and exits 1 when they differ. To bring the others up to the copy you run it
 from:
 
 ```bash
@@ -121,8 +121,8 @@ approve hooks again only if their definitions changed.
 
 When Turbo is on and the copies differ, each new session is told so in one
 line, and `cartographer-turbo.js status` reports it under `installs`. The
-notice stops once the copies match. Releases before this section have no
-notice: on those, the sign is a slow first recall after switching agents.
+notice stops once the copies match. An older copy is reported by the newer
+ones, so the notice appears in the agents you have already updated.
 
 ## Send a note to another session
 
