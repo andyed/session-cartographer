@@ -92,6 +92,15 @@ for (const [, doc] of index.docs) {
   }
 }
 
+// Tuning arms: fusion with one declared change, run beside the baseline arms on
+// the same cases, windows and corpus (done-when: tuning-against-baseline).
+//   fusion-sw2  the semantic ladder's RRF votes count double. The keyword pool
+//               is split into one ladder per source, so keyword agreement casts
+//               several votes against the semantic leg's one; the baseline had
+//               fusion pulling vectors' hits down on D (1 -> 4) and J (4 -> 6).
+// One value, declared before the run: ten cases are too few to sweep.
+const TUNING_ARMS = { 'fusion-sw2': { semanticWeight: 2 } };
+
 const LOOKUP_RE = /^\s*\/remember\b|cartographer-search\.sh|\/recall\.json|call_mcp_tool[^|]*recall|=== Searching for|\brecall "|Launching skill: [^\s]*remember/i;
 
 function sessionOf(item) {
@@ -124,9 +133,15 @@ async function runArm(arm, c, window) {
     };
   }
   const prevSemantic = process.env.CARTOGRAPHER_SEMANTIC;
+  const prevWeight = process.env.CARTOGRAPHER_RRF_SEMANTIC_WEIGHT;
   try {
     if (arm === 'bm25') process.env.CARTOGRAPHER_SEMANTIC = '0';
     else delete process.env.CARTOGRAPHER_SEMANTIC;
+    // Tuning arms are fusion with one knob changed; baseline arms run the
+    // shipped weight whatever the caller's environment says.
+    const tuning = TUNING_ARMS[arm];
+    if (tuning?.semanticWeight !== undefined) process.env.CARTOGRAPHER_RRF_SEMANTIC_WEIGHT = String(tuning.semanticWeight);
+    else delete process.env.CARTOGRAPHER_RRF_SEMANTIC_WEIGHT;
     let sinceMs = null;
     let beforeMs = window === 'today' ? null : callMs;
     if (window === 'issued') {
@@ -162,11 +177,13 @@ async function runArm(arm, c, window) {
     globalThis.Date = RealDate;
     if (prevSemantic === undefined) delete process.env.CARTOGRAPHER_SEMANTIC;
     else process.env.CARTOGRAPHER_SEMANTIC = prevSemantic;
+    if (prevWeight === undefined) delete process.env.CARTOGRAPHER_RRF_SEMANTIC_WEIGHT;
+    else process.env.CARTOGRAPHER_RRF_SEMANTIC_WEIGHT = prevWeight;
   }
 }
 
 const cases = JSON.parse(readFileSync(casesPath, 'utf8'));
-const ARMS = ['bm25', 'vectors', 'fusion'];
+const ARMS = ['bm25', 'vectors', 'fusion', ...Object.keys(TUNING_ARMS)];
 const WINDOWS = ['issued', 'open', 'today'];
 const results = [];
 for (const c of cases) {

@@ -352,12 +352,24 @@ function bucketBySource(items) {
 // `exemptIds` and `fullIds` (fusion ids) come back as `exempt` and `full`, Sets
 // of the output items themselves, so salience and activation can test them
 // without attaching private fields to response items.
+// Weight on the semantic ladder's RRF votes. The keyword pool is split into one
+// ladder per source, so a record the keyword legs agree on collects several
+// votes while the semantic leg casts one. Read per call so the retrieval
+// bake-off can set it per arm. Default 1 is the shipped fusion; a non-finite or
+// negative value falls back to 1.
+function semanticLadderWeight() {
+  const w = parseFloat(process.env.CARTOGRAPHER_RRF_SEMANTIC_WEIGHT ?? '1');
+  return Number.isFinite(w) && w >= 0 ? w : 1;
+}
+
 function rrfFuseMany(ladders, limit, exemptIds = null, fullIds = null) {
   const scores = new Map();
+  const semanticWeight = semanticLadderWeight();
   for (const { source, list } of ladders) {
+    const weight = source === 'semantic' ? semanticWeight : 1;
     for (let rank = 0; rank < list.length; rank++) {
       const { id, event } = list[rank];
-      const rrfScore = 1 / (RRF_K + rank + 1);
+      const rrfScore = weight / (RRF_K + rank + 1);
       if (scores.has(id)) {
         const entry = scores.get(id);
         entry.score += rrfScore;
