@@ -28,6 +28,7 @@ import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
 
 for (const name of [
   'CARTOGRAPHER_SESSION_ID',
@@ -71,6 +72,7 @@ async function startAgainst(url) {
   const corpusDir = fs.mkdtempSync(path.join(os.tmpdir(), 'carto-turbo-corpus-'));
   const env = {
     ...process.env,
+    ...OFFLINE_INDEX_ENV,
     CARTOGRAPHER_DEV_DIR: corpusDir,
     CARTOGRAPHER_TURBO_STATE_DIR: stateDir,
     CARTOGRAPHER_TURBO_URL: url,

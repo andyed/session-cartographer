@@ -31,6 +31,7 @@ import path from 'node:path';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
+import { OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
 
 for (const name of [
   'CARTOGRAPHER_SESSION_ID',
@@ -74,6 +75,7 @@ async function isolated() {
   const port = await freePort();
   const env = {
     ...process.env,
+    ...OFFLINE_INDEX_ENV,
     CARTOGRAPHER_DEV_DIR: corpusDir,
     CARTOGRAPHER_TURBO_STATE_DIR: stateDir,
     CARTOGRAPHER_TURBO_URL: `http://127.0.0.1:${port}`,

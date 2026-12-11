@@ -23,6 +23,7 @@ import {
   buildOf, compareVersions, conventionalInstalls, describeInstall, installSkew, installsPath, kindOf,
   planUpdate, readInstalls, recordInstall, runUpdate, skewNotice,
 } from '../../scripts/installs.js';
+import { OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
 
 for (const name of [
   'CARTOGRAPHER_SESSION_ID', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CLAUDECODE',
@@ -40,6 +41,7 @@ function workspace() {
   // CARTOGRAPHER_AGENT_HOME keeps the agents' real install locations out of every case.
   const env = {
     ...process.env,
+    ...OFFLINE_INDEX_ENV,
     CARTOGRAPHER_CONFIG: path.join(home, 'config', 'config.json'),
     CARTOGRAPHER_AGENT_HOME: home,
   };

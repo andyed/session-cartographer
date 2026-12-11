@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const HOOK = path.join(ROOT, 'plugins/session-cartographer/hooks/surface-turbo-on-start.sh');
@@ -28,6 +29,7 @@ function runHook(root, enabled, envOverrides = {}) {
     encoding: 'utf8',
     env: {
       ...process.env,
+      ...OFFLINE_INDEX_ENV,
       CARTOGRAPHER_CONFIG: config,
       // Keeps the agents' real plugin copies out of the notice under test.
       CARTOGRAPHER_AGENT_HOME: root,
