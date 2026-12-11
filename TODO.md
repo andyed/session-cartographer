@@ -92,6 +92,23 @@ Roadmap: `recall-miss-retrieval-bakeoff`. The harness is
     rank 1. Either it was indexed after the call or ranking changed since.
     `retro-index-progress` records transcript mtime, not index time, so this
     cannot be told apart yet.
+- **Tuning arm 1 (2026-12-10 evening): semantic ladder weight 2.** Branch
+  `feat/bakeoff-semantic-weight` adds `CARTOGRAPHER_RRF_SEMANTIC_WEIGHT`
+  (default 1, the shipped fusion) and a `fusion-sw2` arm to the harness, run
+  beside a rerun of the three baseline arms.
+
+  | window | fusion | fusion-sw2 |
+  |---|---|---|
+  | issued | 6 · 0.375 | 5 · 0.435 |
+  | open | 5 · 0.386 | 4 · 0.421 |
+  | today | 1 · 0.100 | 1 · 0.103 |
+
+  - It moves D to rank 1 and drops C out of the top five (issued 4 → 10).
+    A one-case trade on ten cases is noise: not adopted.
+  - The rerun baseline drifted since the morning (fusion issued 5 → 6; G
+    `navares` fell out of the top 50). The replay corpus is live, so every
+    arm must rerun its baseline in the same run.
+  - Neither harness branch is on main yet.
 
 ## Antigravity provider support (added 2026-11-25)
 
