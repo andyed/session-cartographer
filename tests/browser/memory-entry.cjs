@@ -515,7 +515,11 @@ async function port() {
           const beforeURL=legacy.url();
           const params=new URL(beforeURL).searchParams;
           const inTime=new Date((Date.parse(params.get('from'))+Date.parse(params.get('through')))/2).toISOString();
-          const refresh=legacy.waitForResponse(response=>new URL(response.url()).pathname==='/api/activity-scope' && response.status()===200,{timeout:8000});
+          // useFocusWorkspace spaces stream-triggered refreshes STREAM_REFRESH_GAP_MS (8 s)
+          // after the last poll's start, and both refreshes below follow a poll that
+          // has just run: allow that gap plus the fetch, not the gap alone.
+          const STREAM_REFRESH_WAIT_MS=15000;
+          const refresh=legacy.waitForResponse(response=>new URL(response.url()).pathname==='/api/activity-scope' && response.status()===200,{timeout:STREAM_REFRESH_WAIT_MS});
           fs.appendFileSync(log,[
             {event_id:'scoped-live-relevant',session_id:'scoped-live-session',provider:'claude',project:explorerProject,timestamp:inTime,type:'research_search',summary:'New scoped research'},
             {event_id:'scoped-live-unrelated',session_id:'unrelated-live',project:'unrelated-live',timestamp:inTime,type:'research_search',summary:'Unrelated scoped research'},
@@ -526,7 +530,7 @@ async function port() {
           assert.equal(await legacy.getByText('Unrelated scoped research',{exact:true}).count(),0);
           const toggle=legacy.locator('.focus-timeline-workspace .fw-find input');
           await toggle.focus();
-          const fresh=legacy.waitForResponse(response=>new URL(response.url()).pathname==='/api/activity-scope' && response.status()===200,{timeout:8000});
+          const fresh=legacy.waitForResponse(response=>new URL(response.url()).pathname==='/api/activity-scope' && response.status()===200,{timeout:STREAM_REFRESH_WAIT_MS});
           fs.appendFileSync(log,JSON.stringify({event_id:'scoped-live-unrelated-2',session_id:'unrelated-live',project:'unrelated-live',timestamp:inTime,type:'research_search',summary:'Another unrelated record'})+'\n');
           await fresh;
           assert.equal(await toggle.evaluate(el=>el===document.activeElement),true,'Refresh must retain keyboard focus');
