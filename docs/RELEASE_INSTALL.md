@@ -90,6 +90,40 @@ Antigravity discovers these components:
   with `node plugins/session-cartographer/scripts/antigravity-source.js --backfill`.
   Add `--write` to index those records. Coverage depends on what Antigravity retained.
 
+## Keep every agent on the same build
+
+Each agent keeps its own copy of the plugin, and all of them share one recall
+service. After an update, update every agent you use, not only the one you are
+in. Copies that are out of step restart the shared service whenever you switch
+agents: the first recall after a switch waits 5-11 s for the history to load,
+and a recall that arrives during that load can take a minute or more.
+
+To see the copies and whether they agree:
+
+```bash
+node plugins/session-cartographer/scripts/installs.js status
+```
+
+It lists the copy at each agent's install location and any other copy an agent
+has started a session with, by version and build, and exits 1 when they differ. To bring the others up to the copy you run it
+from:
+
+```bash
+node plugins/session-cartographer/scripts/installs.js update
+```
+
+Antigravity's copy is replaced directly and the previous one is kept beside
+the plugins directory. Codex and Claude Code are refreshed with their own
+`plugin add` and `plugin update` commands, from the marketplace each has
+configured. A checkout or an extracted archive is left alone. Add `--dry-run`
+to see the steps first. Restart each agent afterwards; Codex asks you to
+approve hooks again only if their definitions changed.
+
+When Turbo is on and the copies differ, each new session is told so in one
+line, and `cartographer-turbo.js status` reports it under `installs`. The
+notice stops once the copies match. An older copy is reported by the newer
+ones, so the notice appears in the agents you have already updated.
+
 ## Send a note to another session
 
 Use `/standup` to find a peer that shares your local Cartographer history.

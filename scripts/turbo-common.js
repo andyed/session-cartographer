@@ -27,7 +27,36 @@ export function turboPaths(env = process.env) {
     pid: path.join(state, 'server.json'),
     ready: path.join(state, 'ready.json'),
     log: path.join(state, 'server.log'),
+    // Held by the one controller that is spawning a server; see ensureRunning.
+    startLock: path.join(state, 'start.lock'),
   };
+}
+
+/**
+ * Whether a running server of `serverVersion` can answer a controller of
+ * `ownVersion`. The recall contract version is the compatibility gate and is
+ * checked separately; this only decides who replaces whom. A newer server is
+ * kept, so an agent whose plugin lags a release does not kill the service the
+ * other agents share. Until 2026-12-10 the test was equality, and Antigravity
+ * on 0.10.2 beside Claude and Codex on 0.10.3 restarted the service at nearly
+ * every switch between agents (about 50 cold loads of 5-11 s in two weeks,
+ * each one a window for a caller to drop to the portable CLI). An older server
+ * is still replaced, which is how a release reaches a long-running service.
+ * Versions that do not parse as dotted integers fall back to equality.
+ */
+export function runtimeServes(serverVersion, ownVersion) {
+  if (serverVersion === ownVersion) return true;
+  const parse = (value) => {
+    const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(value ?? ''));
+    return match ? match.slice(1).map(Number) : null;
+  };
+  const server = parse(serverVersion);
+  const own = parse(ownVersion);
+  if (!server || !own) return false;
+  for (let i = 0; i < 3; i += 1) {
+    if (server[i] !== own[i]) return server[i] > own[i];
+  }
+  return true;
 }
 
 export function readJson(file, fallback = null) {
@@ -182,8 +211,12 @@ export function countCorpusRows(env = process.env) {
     try {
       const buffer = Buffer.allocUnsafe(1 << 20);
       let bytes;
+      // indexOf is native memchr. The byte loop it replaced cost 955 of the
+      // 1,121 ms CPU in `status` on a 450 MB corpus, and the Memory tab runs
+      // `status` before each of its polls (2.2-5 s wall at load 20+).
       while ((bytes = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) {
-        for (let i = 0; i < bytes; i++) if (buffer[i] === 10) rows += 1;
+        const chunk = buffer.subarray(0, bytes);
+        for (let i = chunk.indexOf(10); i !== -1; i = chunk.indexOf(10, i + 1)) rows += 1;
       }
     } finally {
       fs.closeSync(fd);

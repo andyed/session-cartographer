@@ -7,6 +7,8 @@ import { projectMemoryScope } from '../../shared/activity-scope.js';
 
 const BASE = import.meta.env.BASE_URL || '/';
 const HOUR = 3600000;
+// Least time between refreshes that live stream events trigger.
+const STREAM_REFRESH_GAP_MS = 8000;
 const CONNECTION_FAILURES = new Set(['connection-unavailable', 'request-timeout']);
 const LENSES = ['concurrent', 'sessions', 'chronological'];
 export function readWorkspaceRoute(search = window.location.search) {
@@ -111,18 +113,20 @@ export default function useFocusWorkspace({ isActive = true, tab = 'memory' } = 
   useEffect(() => {
     if (!isActive) return;
     const controller = new AbortController(); sourceRequest.current = controller;
-    let timer, scheduled = false, running = false, pending = false;
+    let timer, scheduled = false, running = false, pending = false, lastStarted = 0;
     const scheduleRefresh = () => {
       if (running) { pending = true; return; }
       if (scheduled) return;
       clearTimeout(timer); scheduled = true;
       // Let the backend's two-second snapshot cache expire; coalesce bursts.
-      timer = setTimeout(poll, 2500);
+      // While agents write, the stream fires every few seconds, and each
+      // refresh projects a new snapshot: space them STREAM_REFRESH_GAP_MS apart.
+      timer = setTimeout(poll, Math.max(2500, lastStarted + STREAM_REFRESH_GAP_MS - Date.now()));
     };
     invalidate.current = scheduleRefresh;
     async function poll() {
       if (controller.signal.aborted) return;
-      scheduled = false; running = true; pending = false;
+      scheduled = false; running = true; pending = false; lastStarted = Date.now();
       setRefreshing(true);
       try {
         let nextStatus = { ready: true };

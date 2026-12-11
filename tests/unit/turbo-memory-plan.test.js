@@ -18,6 +18,7 @@ import {
   processIsAlive,
   turboMemoryPlan,
 } from '../../scripts/turbo-common.js';
+import { OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const CONTROL = path.join(ROOT, 'scripts/cartographer-turbo.js');
@@ -33,6 +34,7 @@ function workspace(rows = 3) {
   fs.writeFileSync(path.join(dev, 'changelog.jsonl'), `${lines.join('\n')}\n`);
   const env = {
     ...process.env,
+    ...OFFLINE_INDEX_ENV,
     HOME: root,
     CARTOGRAPHER_CONFIG: path.join(root, 'config.json'),
     CARTOGRAPHER_DEV_DIR: dev,

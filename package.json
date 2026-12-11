@@ -4,6 +4,11 @@
   "type": "module",
   "description": "Map and search Claude Code and Codex session history",
   "license": "MIT",
+  "scripts": {
+    "setup": "npm ci --prefix explorer --no-audit --no-fund",
+    "test": "node tests/run-unit.mjs",
+    "test:docs": "node scripts/docs-list.mjs --check && node --test tests/doc-routing.test.mjs tests/doc-journeys.test.mjs"
+  },
   "devDependencies": {
     "@playwright/test": "^1.58.2"
   }

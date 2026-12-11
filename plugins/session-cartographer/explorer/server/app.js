@@ -74,8 +74,12 @@ export function createExplorerApp() {
   // ─── Watch for new events ───
   // A rewrite of history cannot be repaired by appending: every already-indexed
   // record keeps its stale value. Reload from disk instead.
+  // Counts every change to the stored corpus, merges included: the Memory desk
+  // reuses a snapshot only while this and the array's shape are unchanged.
+  let corpusGeneration = 0;
   function reloadCorpus(source) {
     if (closed) return;
+    corpusGeneration += 1;
     events = readAllEvents();
     index = buildIndex(events);
     byEventId = indexEventsById(events);
@@ -86,6 +90,7 @@ export function createExplorerApp() {
   // past every event appended while the corpus loaded.
   const stopWatching = watchFiles((newEvents) => {
     if (closed) return;
+    corpusGeneration += 1;
 
     // A second copy is the same event arriving from another log, or a row the
     // load read and the watcher delivered as well, not news: fold its fields
@@ -130,7 +135,7 @@ export function createExplorerApp() {
   // One rollout reader for both consumers: the Memory Desk's Recall view and
   // Internals' recall origins both need which Codex session minted a call.
   const callEvidence = createCallEvidenceSource();
-  const handleMemory = createMemoryHandler({ getEvents: () => events, transcriptEnricher, callEvidence });
+  const handleMemory = createMemoryHandler({ getEvents: () => events, getRevision: () => corpusGeneration, transcriptEnricher, callEvidence });
   app.use(async (req, res, next) => {
     if (!await handleMemory(req, res)) next();
   });

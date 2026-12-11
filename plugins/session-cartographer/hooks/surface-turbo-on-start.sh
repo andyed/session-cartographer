@@ -11,7 +11,7 @@ case "$SOURCE" in compact) exit 0 ;; esac
 
 . "$(dirname "$0")/common.sh"
 CONTROL=$(cartographer_script cartographer-turbo.js) || exit 0
-RESOLVED=$(node "$CONTROL" resolve --json 2>/dev/null) || exit 0
+RESOLVED=$(node "$CONTROL" resolve --json --record-install 2>/dev/null) || exit 0
 ACTIVE=$(printf '%s' "$RESOLVED" | jq -r '.enabled // false' 2>/dev/null)
 ACTIVATION_SOURCE="shared_config"
 
@@ -69,6 +69,15 @@ fi
 
 CTX="[Session Cartographer · Turbo active]
 Warm shared recall is available across Claude Code and Codex. When this task depends on prior decisions, fixes, research, or recent project state, use Session Cartographer's remember skill before guessing. Skip recall for self-contained requests; do not run it automatically."
+
+# Copies of the plugin on different agents that are out of step restart the
+# shared service at each switch between agents (scripts/installs.js). One line,
+# and only while it is true: the controller checks the copies on disk.
+INSTALL_NOTICE=$(printf '%s' "$RESOLVED" | jq -r '.install_notice // empty' 2>/dev/null)
+if [ -n "$INSTALL_NOTICE" ]; then
+  CTX="$CTX
+$INSTALL_NOTICE Tell the user once."
+fi
 
 jq -n --arg ctx "$CTX" \
   '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$ctx}}'

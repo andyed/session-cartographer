@@ -688,6 +688,31 @@ closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked
 
 # ---- Session viewer competitive review (queued 2026-10-29) ----
 
+[item.recall-cli-fallback-under-load]
+title = "Recall still drops to the portable CLI under load: slow answers and starts killed at the deadline"
+kind = "bug"
+parent = "area-infrastructure"
+asked = "Andy, 2026-12-10: \"Taking a look at how our agents are using Session Cartographer. And if you have opportunities identified, you can make those changes and likely validate that they were successful today\""
+notes = "Measured 2026-12-10 over 30 days of search-calls.jsonl: 13 of 1,389 recalls fell back to the portable CLI (median 94 s, longest 1,071 s). Six raced a cold start begun by a sibling recall in the same message, and server.log shows about 50 restarts, nearly all at a switch between agents, because Antigravity's plugin is 0.10.2 beside 0.10.3 and controllers replaced any server not exactly their own version. 2d0b0bb fixes both: a caller joins a start in flight, start.lock serializes spawns, a same-or-newer server is kept, and server.log records each replacement. Still open: three fallbacks were HTTP answers slower than the 4,000 ms budget, four followed a start killed at the 20 s ready deadline with load average 27-113, and Antigravity's installed 0.10.2 controller still replaces a 0.10.3 server until that install is updated."
+done_when = [
+  { id = "join-and-keep-newer", text = "Concurrent callers share one start and a controller keeps a same-or-newer server (tests/unit/turbo-concurrent-start.test.js)" },
+  { id = "no-switch-restarts", text = "With every agent on a build that has 2d0b0bb, server.log shows no replacement at an agent switch across a day of mixed Claude, Codex and Antigravity recall" },
+  { id = "load-fallbacks", text = "The slow-answer and killed-start fallbacks are either removed or bounded well under the portable CLI's 20-100 s" },
+]
+
+[item.plugin-copies-out-of-step-notice]
+title = "Tell the user when agents run different builds of the plugin, and update them together"
+kind = "feature"
+parent = "area-infrastructure"
+asked = "Andy, 2026-12-10: \"So this in-sync bug has bitten us many times. Are we really committed to having the agent restart the server if the model is not correct? Alternatively, it feels like maybe we need to notify and document this issue for our end users so that they don't get bit by it as often as we have.\""
+notes = "Decided 2026-12-10 with Andy: keep replace-only-when-older (2d0b0bb) and add a notice, documentation and an update command. Built in scripts/installs.js: a copy records itself in installs.json at session start; copies that differ by release or by build are named in the session-start context, in turbo status and by the setup skill; installs.js update refreshes the others from the copy it runs in. docs/RELEASE_INSTALL.md has the section for users. A single shared runtime for all agents was set aside as a separate packaging decision."
+done_when = [
+  { id = "notice", text = "A session started while copies differ is told which copy is behind, and the notice stops once they match (tests/unit/installs.test.js, turbo-awareness-hook.test.js)" },
+  { id = "update-command", text = "One command brings Antigravity, Codex and Claude Code copies to the same build and refuses to run from the older copy" },
+  { id = "documented", text = "The install doc tells users to update every agent together, with the symptom and the check" },
+  { id = "seen-in-use", text = "On this machine, after a day of mixed use, installs.js status lists all three agents on one build" },
+]
+
 [item.area-session-viewer-competitive-review]
 title = "Session viewer competitive review"
 kind = "area"
@@ -972,4 +997,18 @@ done_when = [
   { id = "host-loads-it", text = "Claude Code or Codex documents loading a root plugin.json/mcp.json in the Agent Plugins format, checked against its release notes or by installing a test plugin" },
   { id = "hooks-published", text = "A published (not draft) spec version defines hooks, and each of our hook events in hooks/hooks.json and hooks/codex-hooks.json is mapped to a spec event or listed as unmapped" },
   { id = "decision", text = "Adopt or decline recorded here; if adopted, the spec manifests are generated from the existing manifests at release and a test fails when they drift" },
+]
+
+# ---- Outside contributors (added 2026-12-10) ----
+
+[item.contributor-onramp]
+title = "One-command tests and a contributing guide for outside contributors"
+kind = "chore"
+parent = "area-documentation"
+asked = "Andy, 2026-12-10: \"fix session-cartographer: no npm test script, so a newcomer can't run the tests in one command. and add a contributing to this\". Earlier the same day: \"there is an opportunity for our open source projects to create tickets that others could help us on the project with. I've had one ask for that from a coder\"."
+docs = ["CONTRIBUTING.md", "docs/TESTING.md"]
+notes = "GitHub issues are for bug reports, proposals and work scoped for outside contributors; this file stays the plan. No contributor issues have been opened yet: Andy decides which to open."
+done_when = [
+  { id = "npm-test", text = "`npm run setup && npm test` runs the public unit suite from a fresh clone, removes inherited session ids, and is the command CI runs" },
+  { id = "guide", text = "CONTRIBUTING.md covers setup, checks, layout, invariants and where help is wanted, and README links to it" },
 ]

@@ -34,17 +34,28 @@ those.
 ## Running the suite
 
 ```bash
+npm run setup   # once per clone: the Explorer's dependencies
+npm test
+```
+
+`npm test` runs `tests/run-unit.mjs`, which is the equivalent of this command
+on any platform:
+
+```bash
 env -u CLAUDE_SESSION_ID -u CLAUDE_CODE_SESSION_ID -u CODEX_SESSION_ID \
   -u ANTIGRAVITY_CONVERSATION_ID -u ANTIGRAVITY_AGENT -u CARTOGRAPHER_SESSION_ID \
   node --test tests/unit/*.test.js
 ```
 
-Use Node 22 to match CI. The shell expands the glob to explicit test files;
-the runner prints the current totals. One file:
+It removes the inherited session ids, stops with a message when the Explorer's
+dependencies are missing, and expands the file list itself. CI runs the same
+script. Use Node 22 to match CI; the runner prints the current totals. One file:
 
 ```bash
-node --test tests/unit/project-scope-parity.test.js
+npm test -- tests/unit/project-scope-parity.test.js
 ```
+
+`npm run test:docs` runs the documentation routing checks.
 
 Two smoke scripts exist for packaging: `tests/release-smoke.sh` and
 `tests/source-marketplace-smoke.sh`.

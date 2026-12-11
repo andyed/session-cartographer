@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { firstResolved, isResolved } from '../../scripts/sentinels.js';
 import { editSummaryPaths } from '../../scripts/edit-paths.js';
 import { eventEpochMs } from './event-time.js';
+import { createCorpusIndex } from './memory-corpus.js';
 import { CORPUS_ROOT } from './jsonl.js';
 import { createTranscriptEnricher, missingTokens } from './memory-transcript.js';
 import { activityFromMemory, normalizeActivityScope, projectMemoryScope } from '../shared/activity-scope.js';
@@ -24,6 +25,8 @@ const DIFF_LIMIT = 256 * 1024;
 const DIFF_LINES = 4000;
 export const MEMORY_CONTRACT_VERSION = 1;
 export const MEMORY_REFRESH_MS = 5000;
+// How far a reused live snapshot may start before the requested window.
+const LIVE_REUSE_SLACK_MS = 5 * 60 * 1000;
 
 function text(value) {
   return typeof value === 'string' && isResolved(value) ? value.trim() : '';
@@ -149,30 +152,30 @@ function providerLabel(event) {
   return value || null;
 }
 
-/** A fold over the owning service's warm corpus, with no ranking or log reads. */
-export function projectMemory(events, { now = Date.now(), hours = DEFAULT_WINDOW_HOURS, corpusRoot = CORPUS_ROOT } = {}) {
+// What the revision covers: a change to any of these is a change to the source.
+function revisionFingerprint(event, t) {
+  return `${t}:${text(event.event_id)}:${projectLabel(event)}:${providerLabel(event) || ''}:${eventType(event)}`;
+}
+
+/** An index the handler keeps across polls; see memory-corpus.js. */
+export function createMemoryCorpusIndex() {
+  return createCorpusIndex({ sessionOf: sessionId, fingerprint: revisionFingerprint });
+}
+
+/**
+ * A fold over the owning service's warm corpus, with no ranking or log reads.
+ * `corpus` is an index already synced to `events`; without one, a fresh index is
+ * built, which costs a pass over every event.
+ */
+export function projectMemory(events, { now = Date.now(), hours = DEFAULT_WINDOW_HOURS, corpusRoot = CORPUS_ROOT, corpus = null } = {}) {
   if (!Number.isInteger(hours) || hours < 1 || hours > MAX_WINDOW_HOURS) throw new RangeError('Memory window hours must be an integer between 1 and 2160.');
   const start = now - hours * HOUR_MS;
-  let availableStart = null;
-  let availableEnd = null;
+  const index = corpus || createMemoryCorpusIndex().sync(events);
+  const availableStart = index.availableStart;
+  const availableEnd = index.availableEnd;
   const deduped = new Map();
   const anonymous = [];
-  const fullRanges = new Map();
-  const revisionParts = [];
-  for (const event of events) {
-    const t = eventEpochMs(event);
-    if (!Number.isFinite(t)) continue;
-    const sid = sessionId(event);
-    if (sid) {
-      const range = fullRanges.get(sid) || { from: t, through: t };
-      range.from = Math.min(range.from, t);
-      range.through = Math.max(range.through, t);
-      fullRanges.set(sid, range);
-    }
-    revisionParts.push(`${t}:${text(event.event_id)}:${projectLabel(event)}:${providerLabel(event) || ''}:${eventType(event)}`);
-    availableStart = availableStart === null ? t : Math.min(availableStart, t);
-    availableEnd = availableEnd === null ? t : Math.max(availableEnd, t);
-    if (t < start || t > now) continue;
+  for (const event of index.window(start, now)) {
     const id = text(event.event_id);
     if (!id) { anonymous.push(event); continue; }
     if (!deduped.has(id)) deduped.set(id, { ...event });
@@ -222,7 +225,7 @@ export function projectMemory(events, { now = Date.now(), hours = DEFAULT_WINDOW
     });
     if (!id) { unattributed += 1; continue; }
     if (!sessions.has(id)) {
-      sessions.set(id, { id, title: '', fullTitle: '', group: '', projects: Object.create(null), events: [], wraps: [], notes: [], outcomes: [], provider: null, providers: [], cwd: null, count: 0, lifecycleOnly: true, transcript: null, transcriptPaths: [], promptTitle: '', _editEvidence: [], fullRange: fullRanges.get(id) || null });
+      sessions.set(id, { id, title: '', fullTitle: '', group: '', projects: Object.create(null), events: [], wraps: [], notes: [], outcomes: [], provider: null, providers: [], cwd: null, count: 0, lifecycleOnly: true, transcript: null, transcriptPaths: [], promptTitle: '', _editEvidence: [], fullRange: index.range(id) ? { ...index.range(id) } : null });
       fileMaps.set(id, new Map());
     }
     const session = sessions.get(id);
@@ -285,7 +288,7 @@ export function projectMemory(events, { now = Date.now(), hours = DEFAULT_WINDOW
   }
   const requestedRange = { from: start, through: now, lower: 'closed' };
   const observedExtent = { from: availableStart, through: availableEnd };
-  const sourceRevision = `memory-${stableHash(revisionParts.sort())}`;
+  const sourceRevision = index.revision;
   const corpusId = `corpus-${stableHash([path.resolve(corpusRoot)])}`;
   const truncatedSessions = result.filter((session) => session.notePreview.truncated).length;
   const coverage = {
@@ -567,7 +570,7 @@ async function reviewRange(filePath, content, bounds, nowMs, contentTruncated = 
 }
 
 /** Shared by Express and the zero-dependency Turbo HTTP server. */
-export function createMemoryHandler({ getEvents, corpusRoot = CORPUS_ROOT, now = Date.now, cacheMs = 2000, transcriptEnricher = createTranscriptEnricher(), recallSource = createRecallSource(), callEvidence = null, lookupIndexed = fetchIndexedEvents, dayDigest = createDayDigestSource({ corpusRoot }), fileReader = createFileReader(), openInEditor = editorLauncher() }) {
+export function createMemoryHandler({ getEvents, getRevision = null, corpusRoot = CORPUS_ROOT, now = Date.now, cacheMs = 2000, transcriptEnricher = createTranscriptEnricher(), recallSource = createRecallSource(), callEvidence = null, lookupIndexed = fetchIndexedEvents, dayDigest = createDayDigestSource({ corpusRoot }), fileReader = createFileReader(), openInEditor = editorLauncher() }) {
   // Keep historical windows and session links isolated from the live cache.
   const cache = new Map();
   function readEnd(value) {
@@ -582,25 +585,49 @@ export function createMemoryHandler({ getEvents, corpusRoot = CORPUS_ROOT, now =
     if (!Number.isInteger(hours) || hours < 1 || hours > MAX_WINDOW_HOURS) throw new MemoryError(400, 'Memory window hours must be an integer between 1 and 2160.');
     return hours;
   }
-  async function snapshot(end = null, sessionId = null, hours = DEFAULT_WINDOW_HOURS, refresh = false) {
-    const key = `${end ?? 'live'}:${hours}:${sessionId || ''}`;
+  // One index for the handler's life, synced on each request: a poll then
+  // costs the window it shows, not the whole corpus.
+  const corpusIndex = createMemoryCorpusIndex();
+  function syncCorpus() {
+    const events = getEvents();
+    corpusIndex.sync(events);
+    // The servers count merges into stored events too, which keep the array's
+    // shape; without their counter, the index revision stands alone.
+    return { events, revision: `${corpusIndex.revision}:${getRevision ? getRevision() : ''}` };
+  }
+  // A polled live window: `through` is a fresh millisecond each time, so an
+  // exact-key cache never hit and every poll rebuilt the snapshot. Reuse the
+  // last build while the corpus is unchanged, it still covers the window's
+  // start, and no event has landed between its end and this request's end.
+  // The base may then start up to LIVE_REUSE_SLACK_MS before the request; scope
+  // projection trims to the exact range.
+  function reusable(entry, revision, start, end) {
+    return entry && !entry.pending && entry.revision === revision
+      && entry.start <= start && start - entry.start <= LIVE_REUSE_SLACK_MS
+      && (end <= entry.end || !corpusIndex.hasEventsAfter(entry.end, end));
+  }
+  async function snapshot(end = null, sessionId = null, hours = DEFAULT_WINDOW_HOURS, refresh = false, { live = false } = {}) {
     const time = now();
+    const liveKey = live && !sessionId && end !== null && end >= time - LIVE_REUSE_SLACK_MS;
+    const key = liveKey ? `live-window:${hours}` : `${end ?? 'live'}:${hours}:${sessionId || ''}`;
+    // A live entry is shared by requests whose windows differ; it serves only
+    // those whose start it covers.
+    const covers = (entry) => !liveKey || entry.start <= end - hours * HOUR_MS;
     const existing = cache.get(key);
-    if (!refresh && existing && (existing.pending || (time >= existing.at && time - existing.at < cacheMs))) return existing.promise;
-    let events = getEvents();
+    if (!refresh && existing && covers(existing) && (existing.pending || (time >= existing.at && time - existing.at < cacheMs))) return existing.promise;
+    const corpus = syncCorpus();
+    let events = corpus.events;
     let windowEnd = end ?? time;
+    if (liveKey && !refresh && reusable(existing, corpus.revision, windowEnd - hours * HOUR_MS, windowEnd)) {
+      // Nothing has changed since the build, so its records are current now.
+      const result = await existing.promise;
+      return { ...result, snapshotAt: time, source: { ...result.source, snapshotAt: time } };
+    }
     let corpusBounds = null;
     if (sessionId) {
       if (!/^[\w-]{1,256}$/.test(sessionId)) throw new MemoryError(400, 'Invalid session id.');
-      corpusBounds = { availableStart: null, availableEnd: null };
-      events = events.filter(event => {
-        const t = eventEpochMs(event);
-        if (Number.isFinite(t)) {
-          corpusBounds.availableStart = corpusBounds.availableStart === null ? t : Math.min(corpusBounds.availableStart, t);
-          corpusBounds.availableEnd = corpusBounds.availableEnd === null ? t : Math.max(corpusBounds.availableEnd, t);
-        }
-        return String(firstResolved([event.session_id, event.session, event.sessionId], '')) === sessionId;
-      });
+      corpusBounds = { availableStart: corpusIndex.availableStart, availableEnd: corpusIndex.availableEnd };
+      events = events.filter(event => String(firstResolved([event.session_id, event.session, event.sessionId], '')) === sessionId);
       // A live permalink follows the session while active. Once it has left
       // the field, reopen its last recorded window at the selected duration.
       const latest = events.reduce((last, event) => {
@@ -609,13 +636,13 @@ export function createMemoryHandler({ getEvents, corpusRoot = CORPUS_ROOT, now =
       }, 0);
       if (end === null && latest && latest < time - hours * HOUR_MS) windowEnd = latest;
     }
-    const projected = projectMemory(events, { now: windowEnd, hours, corpusRoot });
+    const projected = projectMemory(events, { now: windowEnd, hours, corpusRoot, corpus: sessionId ? null : corpusIndex });
     projected.snapshotAt = time;
     projected.source.snapshotAt = time;
     if (corpusBounds) Object.assign(projected, corpusBounds);
     const promise = enrichMemory(projected, transcriptEnricher, corpusRoot);
     cache.delete(key);
-    const entry = { at: time, promise, pending: true };
+    const entry = { at: time, promise, pending: true, revision: corpus.revision, start: windowEnd - hours * HOUR_MS, end: windowEnd };
     cache.set(key, entry);
     while (cache.size > 12) cache.delete(cache.keys().next().value);
     try {
@@ -667,7 +694,7 @@ export function createMemoryHandler({ getEvents, corpusRoot = CORPUS_ROOT, now =
     if (from > through) throw new MemoryError(400, 'Activity from must not be later than through.');
     const hours = Math.max(1, Math.ceil((through - from) / HOUR_MS));
     if (hours > MAX_WINDOW_HOURS) throw new MemoryError(422, 'Activity ranges wider than 90 days are not supported.');
-    return projectMemoryScope(await snapshot(through, sessionId, hours, params.get('refresh') === '1'), activityScope(params, from, through));
+    return projectMemoryScope(await snapshot(through, sessionId, hours, params.get('refresh') === '1', { live: true }), activityScope(params, from, through));
   }
 
   async function activity(params) {
@@ -681,7 +708,7 @@ export function createMemoryHandler({ getEvents, corpusRoot = CORPUS_ROOT, now =
     if (from > through || contextFrom > from || contextThrough < through || contextFrom > contextThrough) throw new MemoryError(400, 'Activity ranges must be ordered, and context must contain the focus interval.');
     const contextHours = Math.max(1, Math.ceil((contextThrough - contextFrom) / HOUR_MS));
     if (contextHours > MAX_WINDOW_HOURS) throw new MemoryError(422, 'Activity ranges wider than 90 days are not supported.');
-    const base = await snapshot(contextThrough, null, contextHours, params.get('refresh') === '1');
+    const base = await snapshot(contextThrough, null, contextHours, params.get('refresh') === '1', { live: true });
     const context = projectMemoryScope(base, activityScope(params, contextFrom, contextThrough));
     if (params.get('shape') === 'context') return {
       source: context.source,

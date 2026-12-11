@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Turbo start.** Recalls that arrive while the service is loading wait for it instead of dropping to the portable CLI, concurrent callers start one server between them, and an agent on an older plugin no longer restarts a newer running service. `server.log` records each replacement.
+- **Copies out of step.** Each agent's copy of the plugin records itself at session start. When copies differ by release or build, new sessions are told in one line and `cartographer-turbo.js status` lists them. `node scripts/installs.js status` shows every copy; `installs.js update` brings the others up to the one it runs from.
+
 ## 0.10.3 (2026-12-09)
 
 - **Internals: who started recall.** A new section splits every recall call, per agent (Claude, Codex, Antigravity), into *you asked* (`/remember`, `$remember` or a recall cue), *agent chose*, and a dotted line for hook calls and calls with no prompt evidence. Prompts come from Claude transcripts, Codex rollouts and Antigravity brain transcripts. Served from `GET /api/internals/origins`.
