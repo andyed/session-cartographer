@@ -108,7 +108,7 @@ Roadmap: `recall-miss-retrieval-bakeoff`. The harness is
   - The rerun baseline drifted since the morning (fusion issued 5 → 6; G
     `navares` fell out of the top 50). The replay corpus is live, so every
     arm must rerun its baseline in the same run.
-  - Neither harness branch is on main yet.
+  - Harness and knob landed on main in f8101f0 (2026-12-10).
 
 ## Antigravity provider support (added 2026-11-25)
 
