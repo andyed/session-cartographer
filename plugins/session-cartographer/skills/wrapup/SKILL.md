@@ -84,6 +84,38 @@ committed, and any unreconciled work. A reconciliation gap is an `unresolved[]`
 entry, not grounds to claim the plan is current. Keep the roadmap edits with
 normal task commits. This step does not install a Git hook or authorize a push.
 
+## Step 0.6: Account for the user's feedback
+
+Feedback given in conversation is lost when the session ends unless it landed
+somewhere a later session reads. On 2026-11-20, in a burst of parallel
+sessions, the user's icon feedback never left its conversation and a board
+default shipped as the app icon. List what the user said from the transcript,
+not from memory:
+
+```bash
+node "$ROOT/scripts/session-prompts.js"     # --session <id> for another session
+```
+
+Read every message. Pick out each one that carries a judgment: a preference,
+a correction, a rejection, a design or copy call, a priority, a decision, or a
+standing rule ("never…", "from now on…"). Skip plain requests ("add the lock")
+whose result is the work itself. For each judgment, name where it landed:
+
+- a roadmap item's `asked` or `notes` (the item id), in the user's own words;
+- a memory file (its name), for standing guidance;
+- a repository document or a commit (path or sha);
+- or **nowhere**.
+
+Land each "nowhere" now, in the owning roadmap item, memory or doc, before
+writing the synthesis. If it can't land this session (an item in a repository
+you may not edit, a decision still open), make it an `unresolved[]` entry that
+quotes it and names where it belongs. Show the user the accounting as a short
+table (feedback, where it landed), so a misfiled or missing one is visible.
+
+If the script prints no messages for a session that had a conversation, the
+transcript format has changed: say so, and account from the conversation,
+marked unverified.
+
 ## Step 0.75: Leave the disk as you found it
 
 Clean up what this session created, and nothing else. The digest's `leaving`
