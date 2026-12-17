@@ -1026,3 +1026,30 @@ done_when = [
   { id = "addressable", text = "tell accepts any session id standup prints, SILENT ones included, or its refusal says the session cannot receive notes and why" },
   { id = "delivered", text = "A note told to a Codex Desktop session that standup had listed as SILENT is shown to it on its next prompt" },
 ]
+
+# ---- Parallel-session failure classes (added 2026-12-17 from the feedback-memory audit) ----
+
+[item.wrapup-feedback-accounting]
+title = "/wrapup accounts for every piece of the user's feedback: where it landed, or that it landed nowhere"
+kind = "feature"
+relates = ["standup-gate-coordination"]
+asked = "Andy, 2026-12-17, after an audit of the feedback memories sorted by what parallel sessions cause (item 4 there: 'Get your feedback out of the conversation where it was given'): \"2 and 4\""
+docs = ["scripts/session-prompts.js", "plugins/session-cartographer/skills/wrapup/SKILL.md"]
+notes = "The MAJOR FAIL of 2026-11-20 (memory feedback-parallel-burst-drops-andys-feedback): in a burst of parallel sessions Andy's icon feedback never left its conversation and a board default shipped as the app icon. scripts/session-prompts.js lists the messages the user typed in a session from its transcript (plain entries, slash-command arguments, mid-turn queued_command attachments marked human, Codex user_message events); wrapup Step 0.6 reads it, sorts out the judgments, and names where each landed or lands it before the synthesis. Not enforceable: whether a message is a judgment stays the agent's call. Shown to work on its own session (8 of 8 messages, 3 mid-turn); not yet used in a real wrapup."
+done_when = [
+  { id = "prompts-from-log", text = "A script lists the user's own messages in a session from its transcript, mid-turn messages included, Claude and Codex" },
+  { id = "wrapup-step", text = "/wrapup has a step that names where each judgment landed and lands or records the ones that landed nowhere" },
+  { id = "used", text = "A real /wrapup shows the accounting table and lands at least one piece of feedback that would otherwise have stayed in the conversation" },
+]
+
+[item.shared-checkout-write-guard]
+title = "A hook refuses whole-tree writes in a shared main checkout that holds other sessions' uncommitted work"
+kind = "feature"
+relates = ["standup-gate-coordination"]
+asked = "Andy, 2026-12-17: \"backlog 3\" (item 3 of the parallel-failure audit: 'Every session writes in its own worktree. A PreToolUse hook would refuse git commit -a, git stash and plugin installs in a shared main checkout that has changes from other sessions.')"
+notes = "Five feedback memories are one failure class, all prose rules today: no commit -am in the shared mavericks checkout (swept peer WIP to main 12-07), never stash someone else's WIP, copy-plugin-runtime and plugin installs from a dirty checkout copy peer WIP into the plugin caches, push the tested sha (a peer's merge landed on local main mid-run), audit an origin snapshot rather than the checkout. On 2026-12-17 the mavericks main checkout held 10 files of other sessions' uncommitted edits and this repo's held peer edits to roadmap.toml and TODO.md. Shape to decide: which commands the hook refuses (commit -a/-am, commit with no pathspec over a tree with unattributed changes, stash, checkout/switch/reset that touch them, copy-plugin-runtime.sh, plugin install), how it attributes a dirty path to a session (standup's edit events; unattributed counts as someone else's), and the override (naming the paths stays allowed)."
+done_when = [
+  { id = "refuses", text = "In a checkout with another session's uncommitted edits, git commit -a, git stash and copy-plugin-runtime.sh are refused with the paths and the session that owns them" },
+  { id = "named-paths", text = "git commit -- <named paths> and work in the session's own worktree pass untouched" },
+  { id = "attribution", text = "A dirty path is attributed to the session whose edit event last touched it; a path no session claims counts as someone else's" },
+]
