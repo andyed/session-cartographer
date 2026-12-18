@@ -53,7 +53,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { isResolved } from './sentinels.js';
 import { renderText as renderFactsText } from './facts-render.js';
-import { sendNote, checkNoteText, pickRecipient, senderFromEnv, sentReport, topProject, TARGET_PATTERN } from './mailbox.js';
+import { sendNote, checkNoteText, pickRecipient, senderFromEnv, sentReport, topProject, withSilentCodex, codexHomeOf, TARGET_PATTERN } from './mailbox.js';
 import { renderExpandedRecall, EXPANDED_MAX_HITS } from './recall-presentation.js';
 
 // Resolve physically, as cartographer-search.sh does: a skills symlink into the
@@ -879,7 +879,7 @@ async function toolTell(args, { signal }) {
   if (result.code !== 0) return errorResult(failure('standup', result));
   let roster;
   try { roster = JSON.parse(result.stdout); } catch { return errorResult('tell: standup returned output that is not JSON.'); }
-  const sessions = Array.isArray(roster?.sessions) ? roster.sessions : [];
+  const sessions = withSilentCodex(Array.isArray(roster?.sessions) ? roster.sessions : [], { codexHome: codexHomeOf(env) });
 
   const sender = senderFromEnv(env, { fallbackProvider: providerFromClient(clientInfo?.name) });
   const self = sessions.find((s) => sender.id && String(s.id).toLowerCase() === sender.id.toLowerCase());

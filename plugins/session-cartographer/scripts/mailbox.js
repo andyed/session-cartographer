@@ -42,11 +42,13 @@
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appendJsonl } from './jsonl-lock.js';
 import { isResolved } from './sentinels.js';
 import { devDir, mailboxRoot, safeSessionId, readNote, pendingNotes, pendingCounts } from './mailbox-store.js';
+import { codexRollouts, codexThreadMeta } from './standup-silence.js';
 
 export { devDir, mailboxRoot, safeSessionId, pendingNotes, pendingCounts };
 
@@ -282,6 +284,31 @@ export function pickRecipient(sessions, target, senderId = '') {
   return matches[0];
 }
 
+/**
+ * standup's roster plus the Codex sessions its SILENT section lists: main
+ * threads whose rollout was written in the window but which logged no events
+ * (a Codex update that invalidated hook trust did this to every session from
+ * 2026-12-08). The roster comes from logged events only, so without this a
+ * silent session could not be told anything. Sub-threads (guardian reviews,
+ * spawned agents) are left out: they never run the prompt hook. The ids come
+ * from Codex's own rollout store, so the rule that a note goes only to a
+ * session this machine has seen still holds.
+ */
+export function withSilentCodex(sessions, { codexHome, now = Date.now(), windowMs = 2 * 24 * 3600e3 } = {}) {
+  const pool = Array.isArray(sessions) ? [...sessions] : [];
+  if (!codexHome) return pool;
+  const known = new Set(pool.map((s) => String(s.id).toLowerCase()));
+  for (const r of codexRollouts({ codexHome, sinceMs: now - windowMs, now })) {
+    if (known.has(r.id)) continue;
+    const meta = codexThreadMeta(r.path);
+    if (meta && isResolved(meta.parent)) continue;
+    known.add(r.id);
+    const project = meta?.cwd ? path.basename(meta.cwd) : '';
+    pool.push({ id: r.id, provider: 'codex', idle_ms: Math.max(0, now - r.mtimeMs), projects: project ? { [project]: 1 } : {}, silent: true });
+  }
+  return pool;
+}
+
 /** What the sender is told after a note is queued. */
 export function sentReport(sent, to, sender) {
   const when = to.provider === 'antigravity'
@@ -293,7 +320,12 @@ export function sentReport(sent, to, sender) {
     `It is delivered ${when}, labelled as a note from ${sender.provider} session ${sender.id || '(unidentified: this client exposes no session id, so the recipient cannot reply)'}.`,
     `Idle ${idle}. Standup shows it as waiting until then.`,
   ];
-  if (to.provider === 'codex') lines.push('Codex runs the delivery hook only once its user has approved it in /hooks.');
+  if (to.silent) {
+    lines.push('Standup lists it as SILENT: its hooks have logged nothing, so it is probably not running the delivery hook either.',
+      'Until its user re-approves the cartographer hooks in Codex /hooks, the note waits; tell the user if it is urgent.');
+  } else if (to.provider === 'codex') {
+    lines.push('Codex runs the delivery hook only once its user has approved it in /hooks.');
+  }
   return lines.join('\n');
 }
 
@@ -348,7 +380,11 @@ function roster(env) {
     { env, encoding: 'utf8', timeout: 30_000, maxBuffer: 8 * 1024 * 1024 });
   if (res.status !== 0) throw new Error(`standup failed${res.stderr ? `: ${clip(res.stderr, 200)}` : ''}.`);
   const parsed = JSON.parse(res.stdout);
-  return Array.isArray(parsed?.sessions) ? parsed.sessions : [];
+  return withSilentCodex(Array.isArray(parsed?.sessions) ? parsed.sessions : [], { codexHome: codexHomeOf(env) });
+}
+
+export function codexHomeOf(env = process.env) {
+  return env.CODEX_HOME || path.join(os.homedir(), '.codex');
 }
 
 function sendMain(argv, env = process.env) {

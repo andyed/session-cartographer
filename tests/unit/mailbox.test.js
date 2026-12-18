@@ -54,6 +54,8 @@ function env(fx, overrides = {}) {
   for (const key of IDENTITY_VARS) delete out[key];
   return {
     ...out, ...OFFLINE_INDEX_ENV, CARTOGRAPHER_DEV_DIR: fx.dev, TMPDIR_BASE: fx.root,
+    // Never the machine's own Codex store: send now reads it for SILENT sessions.
+    CODEX_HOME: path.join(fx.root, 'codex'),
     CARTOGRAPHER_INDEXER: path.join(NO_INDEXER_ROOT, 'scripts', 'index-event.sh'),
     ...overrides,
   };
@@ -354,6 +356,47 @@ test('send from a Codex shell resolves CODEX_THREAD_ID as sender and refuses sel
     const self = cli(['--to', CODEX.slice(0, 8), '--note', 'self'], asCodex);
     assert.equal(self.status, 1);
     assert.match(self.stderr, /that is this session/);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('send reaches a Codex session standup lists only as SILENT, but not its sub-threads', () => {
+  const fx = fixture();
+  try {
+    const now = Date.now();
+    const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+    const row = (id, ago) => ({ event_id: id, timestamp: iso(now - ago * 60e3), type: 'tool_bash',
+      provider: 'claude', project: 'mavericks', session_id: CLAUDE, summary: 'Ran: ls' });
+    fs.writeFileSync(path.join(fx.dev, 'changelog.jsonl'), `${[row('evt-q-1', 9), row('evt-q-2', 4)].map((r) => JSON.stringify(r)).join('\n')}\n`);
+    for (const name of ['session-milestones.jsonl', 'research-log.jsonl', 'tool-use-log.jsonl']) fs.writeFileSync(path.join(fx.dev, name), '');
+
+    // Two rollouts written minutes ago that logged no events: a main thread and a guardian sub-thread of it.
+    const GUARD = 'dddddddd-4444-7444-8444-444444444444';
+    const d = new Date(now);
+    const dir = path.join(fx.root, 'codex', 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
+    fs.mkdirSync(dir, { recursive: true });
+    const meta = (id, extra) => `${JSON.stringify({ type: 'session_meta', payload: { id, cwd: '/x/dev/mavericks', originator: 'Codex Desktop', ...extra } })}\n`;
+    fs.writeFileSync(path.join(dir, `rollout-2026-12-18T06-00-00-${CODEX}.jsonl`), meta(CODEX, { source: 'vscode' }));
+    fs.writeFileSync(path.join(dir, `rollout-2026-12-18T06-01-00-${GUARD}.jsonl`),
+      meta(GUARD, { parent_thread_id: CODEX, source: { subagent: { other: 'guardian' } } }));
+
+    const cli = (args) => spawnSync(process.execPath, [MAILBOX_CLI, 'send', ...args],
+      { env: env(fx, { CLAUDE_CODE_SESSION_ID: CLAUDE }), encoding: 'utf8' });
+
+    const ok = cli(['--to', CODEX.slice(0, 8), '--note', 'Staging is free.']);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.match(ok.stdout, new RegExp(`Queued note-\\S+ for codex session ${CODEX} \\(mavericks\\)`));
+    assert.match(ok.stdout, /Standup lists it as SILENT/, 'the sender learns the note may wait');
+    assert.doesNotMatch(ok.stdout, /only once its user has approved it/, 'one Codex caveat, not two');
+    const pending = pendingNotes({ dev: fx.dev, session: CODEX }).map((x) => x.note);
+    assert.equal(pending.length, 1);
+    assert.deepEqual([pending[0].to.provider, pending[0].from.session_id], ['codex', CLAUDE]);
+
+    const sub = cli(['--to', GUARD, '--note', 'x']);
+    assert.equal(sub.status, 1, 'a guardian sub-thread never runs the prompt hook, so it is not addressable');
+    assert.match(sub.stderr, /no session in the last 2 days/);
+    assert.equal(pendingNotes({ dev: fx.dev, session: GUARD }).length, 0);
   } finally {
     fx.cleanup();
   }
