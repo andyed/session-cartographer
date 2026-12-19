@@ -1053,3 +1053,17 @@ done_when = [
   { id = "named-paths", text = "git commit -- <named paths> and work in the session's own worktree pass untouched" },
   { id = "attribution", text = "A dirty path is attributed to the session whose edit event last touched it; a path no session claims counts as someone else's" },
 ]
+
+[item.project-foundational-state-at-start]
+title = "A session starts knowing the project's foundational state: what is shipped on each platform and what release is next"
+kind = "feature"
+parent = "area-project-registry"
+asked = "Andy, 2026-12-18, after a six-hour El Niño Surfer session asked whether the next release was 1.5 or 1.6 when 1.5 had shipped: \"log epic session carto fail -- prevalent with fable, a basic inocmpetence at foundational knowledge. we should be supporting this brilliant senile ai\", \"it's pretty foudnational\", \"shouold be documented in multiple ways\", \"age of worktree is plausible\", then \"file the carto item\""
+docs = ["docs/FACTS.md", "docs/BRIEFINGS.md"]
+notes = "Unplaced. The failing session (Claude 279460e7, mavericks, wrapup evt-4cjzviea3rss) ran one recall, never oriented, and read release state off one roadmap field: the app-1-5 phase had no released entry, as 1.3 and 1.4 also did not. The repository recorded the fact four ways on main (MARKETING_VERSION = 1.5 in the iOS xcconfig, What's New (version 1.5) in both store listing docs, roadmap notes that iOS 1.5 (92) and Mac 1.5 (61) were submitted 2026-12-15, a feat/1.5 branch), and a targeted recall for the release returned six wrapups, none of which states that 1.5 shipped. So nothing put the fact in front of the agent, and the agent did not go and get it. Andy's framing is that this is prevalent with Fable (strong reasoning over missing basics) and that the tooling should carry the basics. Proposed shape, the filing agent's and not accepted by Andy: a small per-project facts card (shipped version per platform with date and evidence, next release, live URLs, default branch and whether the checkout is behind origin or the worktree is old) that the SessionStart note and orient print first; filled from evidence that already exists (version strings in the repo, roadmap phases and receipts, release wrapups, store or TestFlight records) and never from a guess; a fact with no evidence prints as unknown, with where to look, and never as a default. Related gap seen the same day: a delegated session that the user then drove directly sent no note to the session that started it, and its branch was merged by name with an unreviewed commit on it."
+done_when = [
+  { id = "card", text = "orient and the SessionStart note open with shipped version per platform and the next release for the project, each with its evidence and date, or unknown with where to look" },
+  { id = "sourced", text = "The card is derived from recorded evidence (repo version strings, roadmap phases and receipts, release wrapups); a missing roadmap released field alone never reads as unshipped" },
+  { id = "stale", text = "The card says when the checkout is behind its remote or the worktree predates the latest release record" },
+  { id = "replay", text = "Replayed on the 2026-12-18 mavericks session, the start note states that 1.5 is shipped except Apple TV and 1.6 is next" },
+]
