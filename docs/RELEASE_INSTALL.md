@@ -116,8 +116,16 @@ Antigravity's copy is replaced directly and the previous one is kept beside
 the plugins directory. Codex and Claude Code are refreshed with their own
 `plugin add` and `plugin update` commands, from the marketplace each has
 configured. A checkout or an extracted archive is left alone. Add `--dry-run`
-to see the steps first. Restart each agent afterwards; Codex asks you to
-approve hooks again only if their definitions changed.
+to see the steps first. Restart each agent afterwards.
+
+Codex runs the plugin's hooks only while your approval of them matches the
+installed plugin, and a reinstall changes what it compares even when the hook
+definitions are the same. Codex does not say when it skips them: it simply
+logs no events and receives no notes, and standup lists its sessions as
+SILENT. So after reinstalling Codex, `update` asks Codex whether it still
+runs the hooks, and exits 1 if they need approving. Approve them under
+`/hooks` in Codex, then quit the Codex app completely and reopen it: threads
+that were already open keep skipping the hooks until then.
 
 When Turbo is on and the copies differ, each new session is told so in one
 line, and `cartographer-turbo.js status` reports it under `installs`. The

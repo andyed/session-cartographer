@@ -23,6 +23,8 @@
 //
 //   node scripts/installs.js status [--json]   list copies; exit 1 if out of step
 //   node scripts/installs.js update [--dry-run] [--allow-dirty]
+//                       after reinstalling Codex, asks Codex whether it still
+//                       runs the hooks; exit 1 if they need approving again
 //
 // Run with: node scripts/installs.js status
 
@@ -30,7 +32,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readJson, turboConfigPath, writeJsonAtomic } from './turbo-common.js';
 
@@ -328,6 +330,7 @@ function backupOf(root, now = new Date()) {
 export function runUpdate(steps, { dryRun = false } = {}) {
   const lines = [];
   let failed = false;
+  let codexBin = null; // set once Codex has reinstalled, so its hook approval can be checked
   for (const step of steps) {
     const { install, label } = step;
     const from = `${install.version} (${install.build})`;
@@ -346,21 +349,98 @@ export function runUpdate(steps, { dryRun = false } = {}) {
     const command = `${path.basename(step.bin ?? label.toLowerCase())} ${step.args.join(' ')}`;
     if (!step.bin) { lines.push(`${label}: its command line tool was not found. Run: ${command}`); failed = true; continue; }
     if (dryRun) { lines.push(`${label}: would run ${command} (reinstalls from the marketplace ${label} has configured).`); continue; }
-    const hooksFile = path.join(install.root, 'hooks', 'codex-hooks.json');
-    const hooksBefore = install.kind === 'codex' && fs.existsSync(hooksFile) ? fs.readFileSync(hooksFile, 'utf8') : null;
     const result = spawnSync(step.bin, step.args, { encoding: 'utf8' });
     if (result.status !== 0) {
       lines.push(`${label}: ${command} failed: ${(result.stderr || result.stdout || '').trim().split('\n').pop()}`);
       failed = true;
       continue;
     }
-    let after = `${label}: ran ${command}. Restart ${label}.`;
-    if (hooksBefore !== null && fs.existsSync(hooksFile) && fs.readFileSync(hooksFile, 'utf8') !== hooksBefore) {
-      after += ' Its hook definitions changed: approve them under /hooks in the codex command line tool.';
-    }
-    lines.push(after);
+    lines.push(`${label}: ran ${command}. Restart ${label}.`);
+    if (install.kind === 'codex') codexBin = step.bin;
   }
-  return { lines, failed };
+  return { lines, failed, codexBin };
+}
+
+/**
+ * Whether Codex still runs this plugin's hooks, asked of Codex itself.
+ *
+ * Codex runs a plugin hook only while the hash it stores for the user's
+ * approval matches the installed plugin, and that hash covers more than
+ * hooks/codex-hooks.json: on 2026-12-19 a reinstall that left that file
+ * byte-identical still turned all 16 hooks from "trusted" to "modified".
+ * A modified hook is skipped without a word, so Codex logs no events and
+ * receives no notes (that went unseen from 2026-12-08 to 2026-12-18). The
+ * approval belongs to the user, so this only reports it.
+ *
+ * `codex app-server` speaks JSON-RPC on stdio and exits at end of input before
+ * it answers hooks/list, so the exchange is asynchronous and bounded.
+ */
+export function codexHookTrust(bin, { cwd = os.homedir(), timeoutMs = 20000 } = {}) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let child;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { child?.kill(); } catch {}
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish({ error: `no answer in ${Math.round(timeoutMs / 1000)} s` }), timeoutMs);
+    try {
+      child = spawn(bin, ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'] });
+    } catch (error) {
+      finish({ error: error.message });
+      return;
+    }
+    child.on('error', (error) => finish({ error: error.message }));
+    child.on('close', (code) => finish({ error: `codex app-server exited (${code}) before answering` }));
+    const send = (message) => { try { child.stdin.write(`${JSON.stringify(message)}\n`); } catch {} };
+    let buffer = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      buffer += chunk;
+      let newline;
+      while ((newline = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, newline);
+        buffer = buffer.slice(newline + 1);
+        let message;
+        try { message = JSON.parse(line); } catch { continue; }
+        if (message.id === 1) {
+          send({ method: 'initialized' });
+          send({ id: 2, method: 'hooks/list', params: { cwds: [cwd] } });
+        } else if (message.id === 2) {
+          if (message.error) { finish({ error: message.error.message || 'hooks/list failed' }); return; }
+          const hooks = (message.result?.data ?? []).flatMap((entry) => entry.hooks ?? [])
+            .filter((hook) => String(hook.key ?? '').startsWith(`${PLUGIN_ID}:`));
+          finish({
+            total: hooks.length,
+            untrusted: hooks.filter((hook) => hook.trustStatus !== 'trusted')
+              .map((hook) => ({ key: hook.key, status: hook.trustStatus ?? 'unknown' })),
+          });
+          return;
+        }
+      }
+    });
+    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'cartographer-installs', version: '1' } } });
+  });
+}
+
+/** What the user has to do, if anything, for Codex to run the hooks again. */
+export function trustNotice(trust) {
+  const restart = 'then quit the Codex app completely (Cmd-Q for ChatGPT) and reopen it: threads already open keep skipping the hooks until then';
+  if (!trust || trust.error) {
+    return `Codex: could not ask Codex whether it still runs the cartographer hooks (${trust?.error ?? 'no answer'}). `
+      + `A reinstall usually needs them approved again: check under /hooks in Codex, ${restart}.`;
+  }
+  if (trust.total === 0) {
+    return 'Codex: Codex lists no cartographer hooks for this machine, so it logs no events and delivers no notes. Check that the plugin is enabled in Codex.';
+  }
+  if (!trust.untrusted.length) return `Codex: all ${trust.total} cartographer hooks are approved.`;
+  const statuses = [...new Set(trust.untrusted.map((hook) => hook.status))].join(', ');
+  return `Codex: ${trust.untrusted.length} of ${trust.total} cartographer hooks are no longer approved (${statuses}), `
+    + 'and Codex skips them without saying so: no events are logged and no notes are delivered. '
+    + `Approve them under /hooks in Codex, ${restart}.`;
 }
 
 function statusLines(installs, skew) {
@@ -375,7 +455,7 @@ function statusLines(installs, skew) {
   return lines;
 }
 
-function main(argv) {
+async function main(argv) {
   const [command = 'status', ...flags] = argv;
   const has = (flag) => flags.includes(flag);
   if (command === 'status') {
@@ -404,12 +484,19 @@ function main(argv) {
     }
     const steps = planUpdate(installs);
     if (!steps.length) { console.log('Every recorded copy is already this build.'); return; }
-    const { lines, failed } = runUpdate(steps, { dryRun: has('--dry-run') });
+    const { lines, failed, codexBin } = runUpdate(steps, { dryRun: has('--dry-run') });
+    let untrusted = false;
+    if (codexBin) {
+      // Every reinstall so far has cost the user's approval of the hooks.
+      const trust = await codexHookTrust(codexBin);
+      untrusted = Boolean(trust.error || !trust.total || trust.untrusted.length);
+      lines.push(trustNotice(trust));
+    }
     console.log(lines.join('\n'));
     if (!has('--dry-run')) {
       const after = installSkew(readInstalls());
       console.log(after ? `\nStill out of step. ${skewNotice(after)}` : '\nEvery recorded copy is now the same build.');
-      process.exitCode = failed || after ? 1 : 0;
+      process.exitCode = failed || after || untrusted ? 1 : 0;
     }
     return;
   }
@@ -418,5 +505,5 @@ function main(argv) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
-  main(process.argv.slice(2));
+  await main(process.argv.slice(2));
 }

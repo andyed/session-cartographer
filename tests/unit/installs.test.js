@@ -21,7 +21,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   buildOf, compareVersions, conventionalInstalls, describeInstall, installSkew, installsPath, kindOf,
-  planUpdate, readInstalls, recordInstall, runUpdate, skewNotice,
+  codexHookTrust, planUpdate, readInstalls, recordInstall, runUpdate, skewNotice, trustNotice,
 } from '../../scripts/installs.js';
 import { OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
 
@@ -344,5 +344,106 @@ test('when this copy is the odd one out at one version, it is the one named', ()
     const notice = skewNotice(skew);
     assert.match(notice, /this copy is a different build of 0\.10\.3/);
     assert.doesNotMatch(notice, /Codex|Antigravity|Claude Code/, 'copies that agree with each other are not named');
+  } finally { ws.cleanup(); }
+});
+
+// A stand-in for the codex binary. `app-server` answers initialize and
+// hooks/list over stdio the way Codex 0.177 does; FAKE_TRUST lists the
+// trustStatus of each cartographer hook, and one hook of another plugin is
+// always unapproved so the check must ignore it. FAKE_APP_SERVER=exit quits
+// before answering, =hang never answers. `plugin add` copies FAKE_SOURCE's
+// runtime scripts over FAKE_TARGET, as a reinstall would.
+function fakeCodex(dir) {
+  const bin = path.join(dir, 'codex');
+  fs.writeFileSync(bin, `#!${process.execPath}
+const fs = require('node:fs'), path = require('node:path');
+const [command] = process.argv.slice(2);
+if (command === 'plugin') {
+  fs.cpSync(path.join(process.env.FAKE_SOURCE, 'scripts'), path.join(process.env.FAKE_TARGET, 'scripts'), { recursive: true, force: true });
+  process.exit(0);
+}
+if (process.env.FAKE_APP_SERVER === 'exit') process.exit(3);
+if (process.env.FAKE_APP_SERVER === 'hang') setInterval(() => {}, 1000);
+const statuses = (process.env.FAKE_TRUST || 'trusted').split(',');
+const reply = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+let buf = '';
+process.stdin.on('data', (d) => {
+  if (process.env.FAKE_APP_SERVER === 'hang') return;
+  buf += d;
+  let i;
+  while ((i = buf.indexOf('\\n')) >= 0) {
+    const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
+    if (m.id === 1) reply({ id: 1, result: { userAgent: 'fake' } });
+    if (m.id === 2) reply({ id: 2, result: { data: [{ cwd: m.params.cwds[0], hooks: [
+      ...statuses.map((trustStatus, n) => ({ key: 'session-cartographer@session-cartographer:hooks/codex-hooks.json:stop:' + n + ':0', trustStatus })),
+      { key: 'other@other:hooks/hooks.json:stop:0:0', trustStatus: 'untrusted' },
+    ] }] } });
+  }
+});
+`);
+  fs.chmodSync(bin, 0o755);
+  return bin;
+}
+
+test('Codex is asked whether it still runs the cartographer hooks, and other plugins are ignored', async () => {
+  const ws = workspace();
+  const saved = { ...process.env };
+  try {
+    const bin = fakeCodex(ws.home);
+    process.env.FAKE_TRUST = 'trusted,modified,trusted';
+    const trust = await codexHookTrust(bin, { cwd: ws.home, timeoutMs: 10000 });
+    assert.deepEqual(trust, {
+      total: 3,
+      untrusted: [{ key: 'session-cartographer@session-cartographer:hooks/codex-hooks.json:stop:1:0', status: 'modified' }],
+    });
+    const notice = trustNotice(trust);
+    assert.match(notice, /1 of 3 cartographer hooks are no longer approved \(modified\)/);
+    assert.match(notice, /no notes are delivered/);
+    assert.match(notice, /under \/hooks in Codex/);
+    assert.match(notice, /quit the Codex app completely/, 'open threads need a restart to pick up the approval');
+
+    process.env.FAKE_TRUST = 'trusted,trusted';
+    assert.equal(trustNotice(await codexHookTrust(bin, { cwd: ws.home, timeoutMs: 10000 })),
+      'Codex: all 2 cartographer hooks are approved.');
+
+    process.env.FAKE_APP_SERVER = 'exit';
+    const exited = await codexHookTrust(bin, { cwd: ws.home, timeoutMs: 10000 });
+    assert.match(exited.error, /exited \(3\) before answering/);
+    assert.match(trustNotice(exited), /could not ask Codex.*check under \/hooks/);
+
+    process.env.FAKE_APP_SERVER = 'hang';
+    const started = Date.now();
+    const hung = await codexHookTrust(bin, { cwd: ws.home, timeoutMs: 300 });
+    assert.match(hung.error, /no answer/);
+    assert.ok(Date.now() - started < 5000, 'a silent Codex does not hold the update open');
+
+    const missing = await codexHookTrust(path.join(ws.home, 'no-such-codex'), { timeoutMs: 5000 });
+    assert.ok(missing.error, 'a missing binary is reported, not thrown');
+  } finally {
+    process.env = saved;
+    ws.cleanup();
+  }
+});
+
+test('update reports Codex hooks that need approving after the reinstall, and exits 1 for them', () => {
+  const ws = workspace();
+  try {
+    const bin = fakeCodex(ws.home);
+    const run = (trust) => {
+      const codex = ws.copy(CODEX, '0.10.3', `export const build = "old-${trust}";\n`);
+      recordInstall(ws.env, codex);
+      const env = { ...ws.env, CARTOGRAPHER_CODEX_BIN: bin, FAKE_SOURCE: ROOT, FAKE_TARGET: codex, FAKE_TRUST: trust };
+      return spawnSync(process.execPath, [CLI, 'update', '--allow-dirty'], { env, encoding: 'utf8', timeout: 60000 });
+    };
+
+    const stale = run('modified,modified');
+    assert.match(stale.stdout, /Codex: ran codex plugin add session-cartographer@session-cartographer/);
+    assert.match(stale.stdout, /2 of 2 cartographer hooks are no longer approved/);
+    assert.match(stale.stdout, /now the same build/, 'the copies themselves agree, so the exit code is the hooks');
+    assert.equal(stale.status, 1);
+
+    const fine = run('trusted,trusted');
+    assert.match(fine.stdout, /Codex: all 2 cartographer hooks are approved\./);
+    assert.equal(fine.status, 0, fine.stdout + fine.stderr);
   } finally { ws.cleanup(); }
 });
