@@ -193,6 +193,29 @@ inputs: wrapups with `decisions[]`, `unresolved[]`, `gotchas[]` and
   will be measured. This item authorizes a review proposal, not implementation
   of decision capture.
 
+- **[ ] One searchable handoff receipt per `/wrapup` (2026-12-11).**
+  Reuse the existing wrapup event and recall path. Record machine, worktree,
+  commit and clean/dirty state, what was actually verified (with evidence),
+  and what is still open. Keep accepted, committed, and shipped separate;
+  any unknown stays unknown. No new hook layer and no automatic promotion
+  of model summaries into facts.
+  **First acceptance test:** ask two natural-language questions in separate
+  fresh sessions without supplying the receipt ID, path, or merge IDs:
+  1. Where was the accepted lower-leg/foot fix at the first December 6 handoff?
+     At 13:34 UTC it was reported accepted but uncommitted in the BIGFU barrel
+     worktree's `src/rig.js`; staging still had the old geometry. Attribute
+     the worktree state to the original handoff, not a remote inspection.
+  2. Did it land later, and where was it verified? On December 6 the fix merged
+     to [staging](https://github.com/andyed/mavericks/commit/1b79ff99d34e26c863a9d0a4091612f157bbaaaa)
+     at 15:31 UTC and [main](https://github.com/andyed/mavericks/commit/ef1cdab1bbc9ea4da0c85190eed983326f06679f)
+     at 15:38 UTC. A Pillar Point staging check was reported at 16:00 UTC.
+     A later web release lists a descendant source commit; don't infer
+     native release or fresh device verification from it.
+  Require contemporaneous sources, not this recap alone. A later merge
+  doesn't rewrite the handoff, and a clean Cylon checkout can't establish
+  BIGFU's state. Reference:
+  [Mem-Harness handbacks](https://github.com/IronAdamant/Mem-Harness#what-the-harness-tells-agents-by-itself).
+
 ## XERJ effectiveness evaluation (backlogged 2026-10-29)
 
 - **[ ] Trial XERJ for coding work, starting with Psychodeli.** Compare current

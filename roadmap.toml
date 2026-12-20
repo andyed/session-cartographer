@@ -888,6 +888,18 @@ kind = "decision"
 parent = "area-self-serve-recall-dogfood"
 notes = "Authorizes a review proposal for a small MCP decision-capture write surface, not its implementation."
 
+[item.wrapup-searchable-handoff-receipt]
+title = "One searchable handoff receipt per /wrapup"
+kind = "feature"
+parent = "area-self-serve-recall-dogfood"
+docs = ["TODO.md", "https://github.com/IronAdamant/Mem-Harness"]
+notes = "Prototype one receipt in the existing wrapup and recall path before adding hooks or a separate store. Record machine, worktree, commit and clean/dirty state, verified evidence, and what remains open. Acceptance is not shipping; no automatic promotion of model summaries to facts."
+done_when = [
+  { id = "evidence", text = "The receipt records observed Git state, evidence for checks actually run, and outstanding work; missing evidence stays unknown." },
+  { id = "bigfu-recall", text = "A fresh session uses normal Carto recall and original evidence to identify the reported dirty BIGFU barrel worktree and distinguish acceptance from staging or release at the first handoff." },
+  { id = "bigfu-later-status", text = "A separate fresh session finds dated staging/main merges and the reported staging check. It does not treat the stale handoff as current, infer a native release, or pass by finding this recap alone." },
+]
+
 # ---- Cursor history (2026-12-19) ----
 
 [item.cursor-history]
