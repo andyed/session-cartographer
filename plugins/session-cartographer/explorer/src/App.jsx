@@ -176,8 +176,10 @@ export default function App() {
 
           {/* Nav — flush right */}
           <div className="flex items-center justify-between sm:justify-start gap-3 flex-shrink-0">
+            {/* Release trains are reached by deep link (/trains?repo=<name>) that an agent hands to a person,
+                not by a tab: a seventh tab wraps the nav at phone width, and most repos have no train. */}
             <nav aria-label="Explorer views" className="flex w-full flex-wrap gap-px sm:w-auto sm:gap-1">
-              {['memory', 'timeline', 'search', ...(isDemoMode ? [] : ['images', 'flow', 'trains', 'internals'])].map(t => (
+              {['memory', 'timeline', 'search', ...(isDemoMode ? [] : ['images', 'flow', 'internals'])].map(t => (
                 <button
                   key={t}
                   onClick={() => handleTabClick(t)}
