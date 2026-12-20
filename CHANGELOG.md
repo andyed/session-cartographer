@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Cursor transcripts.** Agent JSONL under `~/.cursor/projects/*/agent-transcripts` indexes as provider `cursor` with `turn-cursor-…` ids. Hook detection matches that path before the Codex `model` fallback. Explorer opens the same files. SQLite bubbles supply model, timestamps, and composers that have no JSONL file. Live Cursor hooks stay later.
 - **Turbo start.** Recalls that arrive while the service is loading wait for it instead of dropping to the portable CLI, concurrent callers start one server between them, and an agent on an older plugin no longer restarts a newer running service. `server.log` records each replacement.
 - **Copies out of step.** Each agent's copy of the plugin records itself at session start. When copies differ by release or build, new sessions are told in one line and `cartographer-turbo.js status` lists them. `node scripts/installs.js status` shows every copy; `installs.js update` brings the others up to the one it runs from.
 

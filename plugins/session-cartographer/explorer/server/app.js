@@ -18,7 +18,7 @@ import {
   FACTS_VERBS,
   FactsContractError,
 } from './facts-contract.js';
-import { antigravitySessionIndex, codexSessionIndex, isAllowedTranscriptPath, normalizeTranscriptEntries, readTranscriptEntries, resolveTranscriptPath, transcriptRoots } from './transcripts.js';
+import { antigravitySessionIndex, codexSessionIndex, cursorSessionIndex, isAllowedTranscriptPath, normalizeTranscriptEntries, readTranscriptEntries, resolveTranscriptPath, transcriptRoots } from './transcripts.js';
 import { COMPRESSED_UNREADABLE, canReadZstd, isCompressedTranscript } from '../../scripts/transcript-file.js';
 import { summarizeSessions } from './sessions.js';
 import { sessionFlowmap } from './flowmap.js';
@@ -439,9 +439,17 @@ export function createExplorerApp() {
   function deriveSessionTranscript({ session_id, provider, project, recorded_path }) {
     if (recorded_path && existsSync(recorded_path)) return recorded_path;
 
-    const tryAntigravity = provider !== 'claude' && provider !== 'codex';
-    const tryCodex = provider !== 'claude' && provider !== 'antigravity';
-    const tryClaude = provider !== 'codex' && provider !== 'antigravity';
+    const tryCursor = provider !== 'claude' && provider !== 'codex' && provider !== 'antigravity';
+    const tryAntigravity = provider !== 'claude' && provider !== 'codex' && provider !== 'cursor';
+    const tryCodex = provider !== 'claude' && provider !== 'antigravity' && provider !== 'cursor';
+    const tryClaude = provider !== 'codex' && provider !== 'antigravity' && provider !== 'cursor';
+
+    if (tryCursor && session_id) {
+      const hit = cursorSessionIndex().get(session_id);
+      if (hit) return hit;
+      const sqlite = resolveTranscriptPath(`cursor-sqlite:${session_id}`);
+      if (sqlite) return sqlite;
+    }
 
     if (tryAntigravity && session_id) {
       const hit = antigravitySessionIndex().get(session_id);
@@ -516,10 +524,14 @@ export function createExplorerApp() {
     const raw = req.query.path || req.query.session_id || '';
     if (!raw) return { error: 'path or session_id required', code: 'TRANSCRIPT_PATH_REQUIRED', status: 400 };
 
-    const expanded = req.query.path ? resolve(String(raw).replace(/^~/, homedir())) : String(raw);
-    const found = resolveTranscriptPath(expanded);
+    const expanded = req.query.path ? String(raw).replace(/^~/, homedir()) : String(raw);
+    const found = resolveTranscriptPath(expanded.startsWith('cursor-sqlite:') ? expanded : (req.query.path ? resolve(expanded) : expanded));
     if (!found) {
       return { error: 'transcript not found in any transcript root', code: 'TRANSCRIPT_NOT_FOUND', status: 404 };
+    }
+
+    if (found.startsWith('cursor-sqlite:')) {
+      return { path: found, recorded: expanded };
     }
 
     const resolved = resolve(found);
@@ -544,6 +556,7 @@ export function createExplorerApp() {
     const located = locateTranscript(req);
     if (located.error) return located;
     try {
+      if (located.path.startsWith('cursor-sqlite:')) return located;
       if (!isAllowedTranscriptPath(realpathSync(located.path), TRANSCRIPT_ROOTS)) return { error: 'transcript resolves outside allowed roots', code: 'TRANSCRIPT_FORBIDDEN', status: 403 };
     } catch { return { error: 'transcript is unavailable', code: 'TRANSCRIPT_UNREADABLE', status: 404 }; }
     return located;

@@ -488,6 +488,14 @@ test('resultHandles extracts Antigravity conversation ids from turn ids and tran
   assert.equal(ownHandles.has(cid), false);
 });
 
+test('resultHandles extracts a Cursor composer id from a turn-cursor id', () => {
+  const cid = '199d5eef-18b4-405e-ad77-891a21bc3a36';
+  const cursorPath = `/Users/tester/.cursor/projects/Users-tester-dev/agent-transcripts/${cid}/${cid}.jsonl`;
+  const handles = resultHandles(`turn-cursor-${cid}-3`, [cursorPath]);
+  assert.equal(handles.has(cid), true);
+  assert.equal(handles.has(`cursor-${cid}`), false, 'the provider prefix is not part of the session id');
+});
+
 test('Antigravity transcripts: strips envelopes and step metadata, scores post-recall leads and text, and recognizes subagent delegation', () => {
   const rows = [
     { step_index: 0, source: 'SYSTEM_SDK', type: 'SYSTEM_MESSAGE', created_at: '2026-12-01T10:00:00Z', content: 'SessionStart hook notice' },

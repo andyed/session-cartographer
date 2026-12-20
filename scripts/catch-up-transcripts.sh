@@ -26,8 +26,8 @@ while [ $# -gt 0 ]; do
 done
 
 case "$PROVIDER" in
-  all|claude|codex|antigravity) ;;
-  *) echo "Error: --provider must be all, claude, codex, or antigravity" >&2; exit 2 ;;
+  all|claude|codex|antigravity|cursor) ;;
+  *) echo "Error: --provider must be all, claude, codex, antigravity, or cursor" >&2; exit 2 ;;
 esac
 
 mkdir -p "$STATE_DIR"

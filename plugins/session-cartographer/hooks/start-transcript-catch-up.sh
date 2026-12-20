@@ -11,7 +11,7 @@ CATCHUP=$(cartographer_script catch-up-transcripts.sh)
 # The worker owns cooldown and locking. Detaching keeps SessionStart fast.
 CATCHUP_PROVIDER="codex"
 case "${CARTOGRAPHER_PROVIDER:-}" in
-  antigravity|all|claude|codex) CATCHUP_PROVIDER="$CARTOGRAPHER_PROVIDER" ;;
+  antigravity|all|claude|codex|cursor) CATCHUP_PROVIDER="$CARTOGRAPHER_PROVIDER" ;;
 esac
 nohup "$CATCHUP" --provider "$CATCHUP_PROVIDER" >/dev/null 2>&1 </dev/null &
 exit 0

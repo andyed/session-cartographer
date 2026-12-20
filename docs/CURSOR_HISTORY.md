@@ -1,6 +1,6 @@
 ---
 summary: "Spec for indexing Cursor sessions, including Grok, as one Cartographer provider."
-read_when: ["Adding Cursor as a Cartographer provider", "Deciding how Grok history and token usage are stored"]
+read_when: ["Adding Cursor as a Cartographer provider", "Deciding how Grok history and token usage are stored", "Seeing how Cursor live hooks fit after the read-only index"]
 ---
 # Cursor history and usage
 
@@ -27,79 +27,72 @@ Cursor keeps open:
 | Turn | `cursorDiskKV` key `bubbleId:<composerId>:<bubbleId>` | `type`, `text`, `createdAt`, `toolFormerData.name`, `tokenCount` |
 | Project | `workspaceStorage/<workspaceId>/workspace.json` field `folder` | A `file://` path. `project` comes from `cartographer_project()` on that directory. The hash is not a project name. |
 
-On that date the file held 3 composers and 56 bubbles. `usageData` was `{}`,
-and no bubble had a non-zero `tokenCount`. History does not wait on usage.
-Record tokens only when Cursor writes them. Do not estimate.
+On that morning the file held 3 composers and 56 bubbles. `usageData` was
+`{}`, and no bubble had a non-zero `tokenCount`. History does not wait on
+usage. Record tokens only when Cursor writes them. Do not estimate.
 
-`~/.cursor/projects/.../agent-transcripts` was not populated. If Cursor later
-writes JSONL there, that root is an additional catch-up source, the way Codex
-has sessions plus archives. SQLite remains the live store. There is no JSONL
-to put in `transcript_path`.
+Later on 2026-12-19 Cursor was writing JSONL at
+`~/.cursor/projects/<slug>/agent-transcripts/<composerId>/<composerId>.jsonl`.
+That afternoon the same machine held 5 `composerHeaders` rows, 3 JSONL
+composers, and 903 `bubbleId:` keys. A bubble is Cursor's name for one chat
+record. Plain keys `bubbleId:<composerId>:<bubbleId>` held the user prompts
+(`type` 1). Nested `.../s:` rows held assistant text. Nested `.../t:` rows
+held tool calls, including `rawArgs` and `result`. JSONL stays the turn body
+when the file exists, because it already has the assistant replies. SQLite
+supplies `modelConfig.modelName`, bubble `createdAt`, and composers that
+have bubbles and no JSONL file. JSONL lines have no timestamps; bubbles are
+matched in conversation order, and a JSONL turn with no matching bubble uses
+the file mtime.
 
 ## Adapter
 
 Read-only index first, live hooks second, the same order Antigravity shipped
-in. Raw bubbles stop at `scripts/cursor-source.js`. Downstream code sees the
-existing turn document.
+in. Raw rows stop at `scripts/cursor-source.js`. Downstream code sees the
+existing turn document. JSONL is the body when the file exists. SQLite fills
+model, timestamps, and composers that have no JSONL file.
 
 ```json
 {
   "event_id": "turn-cursor-<composerId>-<index>",
   "provider": "cursor",
-  "model": "<modelConfig.modelName>",
+  "model": "grok-4.7",
   "session": "<composerId>",
   "type": "transcript",
   "summary": "user text plus retained assistant text",
-  "transcript_path": "cursor-sqlite:<composerId>"
+  "transcript_path": "/absolute/path/to/<composerId>.jsonl"
 }
 ```
 
 The `turn-cursor-` prefix is required so a composer id cannot overwrite a
 Claude or Codex Qdrant point.
 
-- Open the database `mode=ro`. Never write it.
-- Index user text and assistant text. Do not index `toolFormerData.result` or
-  `rawArgs` bodies. A tool result can be tens of kilobytes and can include
-  Cartographer's own recall output. Indexing it feeds the corpus back into
-  itself. Tool name plus path becomes the existing `tool_file_edit` /
-  `tool_bash` rows, through the same redaction the bash hook already uses.
-- `isSubagent` composers are not sessions. Fold them under the parent named by
-  `subagentComposerIds`. Time adjacency is not identity.
-- Checkpoint key is `cursor <composerId> <lastUpdatedAt> <bubbleCount>`. No
-  filesystem path in the key.
+- Open `state.vscdb` read-only. Never write it.
+- Index user text and assistant text. Do not index tool inputs or results. A
+  tool result can be tens of kilobytes and can include Cartographer's own
+  recall output. Indexing it feeds the corpus back into itself. Both JSONL
+  and bubble adapters keep the tool name only.
+- Skip `isSubagent` composers. Folding them under `subagentComposerIds` waits
+  until a parent link is present. Time adjacency is not identity. A missing
+  parent is counted and not listed.
+- Checkpoint key is `cursor <composerId> <mtime-or-lastUpdatedAt> <lastUpdatedAt> <bubbleCount> <project>`.
+  No filesystem path in the key.
 - `cursor-source.js --show <composerId>` is the drill-down, the same role as
-  `hermes-source.js --show`. `resolve-transcript.sh` learns the
-  `cursor-sqlite:` locator and must not report the transcript missing because
-  no `.jsonl` exists.
-- Add `cursor` to the provider enum in `docs/PROVIDERS.md`,
-  `scripts/provider-exclusion.js`, and
-  `tests/unit/carto-provider-coverage.test.js`. Retro-index gains
-  `--provider cursor`.
+  `hermes-source.js --show`. `resolve-transcript.sh` finds the JSONL by
+  composer id, then `cursor-sqlite:<composerId>` when the composer has
+  bubbles and no JSONL file.
+- Add `cursor` to the provider enum in `docs/PROVIDERS.md` and
+  `tests/unit/carto-provider-coverage.test.js`. `provider-exclusion.js`
+  already accepts any producer name, so `recall.exclude_providers` can leave
+  `cursor` out without a new enum. Retro-index gains `--provider cursor`.
 
 ## Live capture
 
-Cursor hooks are a different file from Claude's. User scope is
-`~/.cursor/hooks.json`. They exchange JSON on stdin and fail open.
-
-| Hook | Writes |
-|---|---|
-| `sessionStart`, `sessionEnd` | Session milestone. Session id from the payload. |
-| `beforeSubmitPrompt` | User turn |
-| `stop` | Turn-complete milestone |
-| `postToolUse` | Edit and shell rows, matcher limited to the write and shell tools |
-| `preCompact` | Compaction milestone |
-
-The first captured payload is the fixture. Do not invent
-`CURSOR_CONVERSATION_ID`. On 2026-12-19 a Cursor MCP `mark_used` recorded
-`no_session` because the client received no session id, the same gap
-Antigravity had with stdio MCP children. Until the hook payload or the MCP
-client info carries the composer id, Cursor recall uses stay unattributed.
-Shell and hooks must see that id even when the MCP child does not. `unknown`
-is a legal provider label. A guessed id is not.
-
-Hot hooks append to the five existing logs and call `index-event.sh`. They do
-not rescan `state.vscdb`. Catch-up on another agent's `sessionStart`
-reconciles bubbles the hooks missed.
+The live-hook contract is [CURSOR_HOOKS.md](CURSOR_HOOKS.md). Cursor hooks
+are a different file from Claude's. User scope is `~/.cursor/hooks.json`.
+They exchange JSON on stdin and fail open. On 2026-12-19 this session already
+logged 103 `Write` rows with the composer id and Cursor transcript path, all
+stored as `codex`, with no Shell rows and no milestones. The first native
+Cursor payload is still the fixture.
 
 ## Usage
 

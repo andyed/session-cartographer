@@ -18,6 +18,7 @@
  *   codex       11.58    11.17    11.80     10.27   #8fd3c7
  *   hermes      11.27    10.87    11.49     10.00   #cdb9ff
  *   antigravity 11.70    11.26    11.93     10.33   #9ecbff
+ *   cursor      11.77    11.32    12.00     10.39   #f2c14e
  *   (other)     10.78    10.40    10.99      9.57   #b9c0cb
  *
  * card = a session card (bg-gray-900/40 over the page); expanded = the event
@@ -41,6 +42,7 @@ const AGENTS = {
   codex: { label: 'codex', color: '#8fd3c7' },
   hermes: { label: 'hermes', color: '#cdb9ff' },
   antigravity: { label: 'antigravity', color: '#9ecbff' },
+  cursor: { label: 'cursor', color: '#f2c14e' },
 };
 
 const UNKNOWN_AGENT = { label: '', color: NEUTRAL };

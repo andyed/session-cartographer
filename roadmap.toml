@@ -880,8 +880,9 @@ notes = "Authorizes a review proposal for a small MCP decision-capture write sur
 title = "Index Cursor sessions, including Grok, as one provider"
 kind = "feature"
 spec = "docs/CURSOR_HISTORY.md"
+docs = ["docs/CURSOR_HOOKS.md"]
 asked = "a tight spec for enabling grok history / usage in the carto project"
-notes = "Provider is cursor; the model name, including Grok, is a field on the turn. Read-only SQLite index first, then user hooks. Unplaced: no release named. Token fields were empty on the 2026-12-19 install, so usage is recorded only when Cursor writes it."
+notes = "Provider is cursor; the model name, including Grok, is a field on the turn. Read-only SQLite index first, then user hooks. Unplaced: no release named. Token fields were empty on the 2026-12-19 install, so usage is recorded only when Cursor writes it. JSONL/SQLite adapter is on main; live hooks are specified in docs/CURSOR_HOOKS.md and not implemented. Cursor Write rows still land as provider codex under the installed 0.10.3 detector until that plugin is reloaded."
 done_when = [
   { id = "fixture", text = "A sanitized composer round-trips through cursor-source.js into one turn-cursor document, and provider-adapters fails if that shape drifts." },
   { id = "index", text = "retro-index.sh --provider cursor indexes this machine's composers, get returns the turn, and Explorer opens it through --show." },

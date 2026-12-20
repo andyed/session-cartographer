@@ -953,7 +953,7 @@ export function turnSiblings(entries, at, end, ownCallId) {
 /** Handles that name a served result outright: its event_id, and its transcript's stem and session. */
 export function resultHandles(eventId, transcriptPaths = [], ownSession = null) {
   const handles = new Set([eventId.toLowerCase()]);
-  const turn = /^turn-(?:(?:codex|hermes|antigravity)-)?(.+)-\d+$/u.exec(eventId);
+  const turn = /^turn-(?:(?:codex|hermes|antigravity|cursor)-)?(.+)-\d+$/u.exec(eventId);
   if (turn) handles.add(turn[1].toLowerCase());
   for (const transcript of transcriptPaths) {
     if (!transcript) continue;

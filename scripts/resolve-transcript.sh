@@ -31,6 +31,7 @@ NEEDLE="${1:-}"
 CLAUDE_TRANSCRIPTS="${CARTOGRAPHER_CLAUDE_TRANSCRIPTS_DIR:-${CARTOGRAPHER_TRANSCRIPTS_DIR:-$HOME/.claude/projects}}"
 CODEX_TRANSCRIPTS="${CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR:-$HOME/.codex/sessions}"
 CODEX_ARCHIVED="${CARTOGRAPHER_CODEX_ARCHIVED_DIR:-$HOME/.codex/archived_sessions}"
+CURSOR_TRANSCRIPTS="${CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR:-$HOME/.cursor/projects}"
 ANTIGRAVITY_DIRS=()
 if [ -n "${CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR:-}" ]; then
   IFS=':' read -r -a _ag_parts <<< "$CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR"
@@ -96,6 +97,9 @@ esac
 ID="$BASE"
 ID="${ID%.jsonl}"
 ID="${ID##*-rollout-}"
+case "$NEEDLE" in
+  cursor-sqlite:*) ID="${NEEDLE#cursor-sqlite:}" ;;
+esac
 # Codex rollout names are rollout-<timestamp>-<uuid>; keep the trailing uuid.
 case "$ID" in
   rollout-*) ID="${ID##*-}" ;;
@@ -121,5 +125,28 @@ if [ -d "$CLAUDE_TRANSCRIPTS" ]; then
   HIT=$(find "$CLAUDE_TRANSCRIPTS" -name "${ID}.jsonl" -type f 2>/dev/null | head -1)
   [ -n "$HIT" ] && { printf '%s\n' "$HIT"; exit 0; }
 fi
+
+# Cursor: ~/.cursor/projects/<slug>/agent-transcripts/<id>/<id>.jsonl
+# A recorded path that moved with the project slug is recovered by composer id.
+# A composer with bubbles and no JSONL resolves to cursor-sqlite:<id>.
+case "$ID" in
+  ""|"."|".."|*/*|*\\*) ;;
+  *)
+    if [ -d "$CURSOR_TRANSCRIPTS" ]; then
+      HIT=$(find "$CURSOR_TRANSCRIPTS" -mindepth 4 -maxdepth 4 -path "*/agent-transcripts/${ID}/${ID}.jsonl" -type f 2>/dev/null | head -1)
+      [ -n "$HIT" ] && { printf '%s\n' "$HIT"; exit 0; }
+    fi
+    CURSOR_SOURCE="$(dirname "$0")/cursor-source.js"
+    if [ -f "$CURSOR_SOURCE" ]; then
+      META=$(node "$CURSOR_SOURCE" --meta "$ID" 2>/dev/null || true)
+      BUBBLES=$(printf '%s' "$META" | sed -n 's/.*"bubbleCount":\([0-9][0-9]*\).*/\1/p')
+      SUB=$(printf '%s' "$META" | sed -n 's/.*"isSubagent":\([^,}]*\).*/\1/p')
+      if [ -n "$BUBBLES" ] && [ "$BUBBLES" -gt 0 ] && [ "$SUB" != "true" ]; then
+        printf 'cursor-sqlite:%s\n' "$ID"
+        exit 0
+      fi
+    fi
+    ;;
+esac
 
 exit 1

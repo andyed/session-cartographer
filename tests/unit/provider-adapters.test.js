@@ -9,6 +9,7 @@ import { isAllowedTranscriptPath, normalizeTranscriptEntries, transcriptRoots } 
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CODEX_ADAPTER = join(ROOT, 'scripts', 'codex-transcript-to-turns.awk');
+const CURSOR_ADAPTER = join(ROOT, 'scripts', 'cursor-source.js');
 const CODEX_PROJECT_INFERER = join(ROOT, 'scripts', 'infer-codex-project.js');
 const COMMON_HOOKS = join(ROOT, 'plugins', 'session-cartographer', 'hooks', 'common.sh');
 const HOOK_CONFIG = join(ROOT, 'plugins', 'session-cartographer', 'hooks', 'hooks.json');
@@ -127,10 +128,44 @@ describe('Codex project inference', () => {
   });
 });
 
+describe('Cursor transcript adapter', () => {
+  test('emits provider-neutral turn documents with Cursor provenance', () => {
+    const session = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    const dir = mkdtempSync(join(tmpdir(), 'cartographer-cursor-adapter-'));
+    const path = join(dir, `${session}.jsonl`);
+    writeFileSync(path, `${[
+      { role: 'user', message: { content: [{ type: 'text', text: '<user_query>Index Cursor history</user_query>' }] } },
+      { role: 'assistant', message: { content: [
+        { type: 'text', text: 'Use one shared memory plane' },
+        { type: 'tool_use', name: 'Read', input: { path: '/secret/token.txt' } },
+      ] } },
+      { type: 'turn_ended', status: 'success' },
+    ].map(JSON.stringify).join('\n')}\n`);
+    const turns = execFileSync('node', [CURSOR_ADAPTER, '--turns', path, '--project', 'shared-project'], { encoding: 'utf8' })
+      .trim().split('\n').filter(Boolean).map(JSON.parse);
+
+    assert.equal(turns.length, 1);
+    assert.equal(turns[0].provider, 'cursor');
+    assert.equal(turns[0].type, 'transcript');
+    assert.equal(turns[0].event_id, `turn-cursor-${session}-1`);
+    assert.equal(turns[0].session, session);
+    assert.equal(turns[0].project, 'shared-project');
+    assert.match(turns[0].summary, /Index Cursor history/);
+    assert.match(turns[0].summary, /shared memory plane/);
+    assert.match(turns[0].summary, /tool: Read/);
+    assert.doesNotMatch(turns[0].summary, /secret\/token/);
+  });
+});
+
 describe('hook provider detection', () => {
   test('detects providers from transcript provenance', () => {
     assert.equal(detectProvider({ transcript_path: '/Users/me/.claude/projects/p/s.jsonl' }), 'claude');
     assert.equal(detectProvider({ transcript_path: '/Users/me/.codex/sessions/2026/07/13/r.jsonl' }), 'codex');
+    // Cursor payloads carry model, which used to fall through to codex.
+    assert.equal(detectProvider({
+      transcript_path: '/Users/me/.cursor/projects/Users-andyed-Documents-dev/agent-transcripts/491f2835-c656-4b2d-8af3-88e8bce48d83/491f2835-c656-4b2d-8af3-88e8bce48d83.jsonl',
+      model: 'grok-4.7',
+    }), 'cursor');
   });
 
   test('detects providers from a Windows transcript path', () => {
@@ -145,11 +180,13 @@ describe('hook provider detection', () => {
     assert.equal(from(String.raw`C:\Users\me\.claude\projects\C--dev-p\s.jsonl`), 'claude');
     assert.equal(from(String.raw`C:\Users\me\.codex\sessions\2026\07\13\r.jsonl`), 'codex');
     assert.equal(from(String.raw`C:\Users\me\.codex\archived_sessions\r.jsonl`), 'codex');
+    assert.equal(from(String.raw`C:\Users\me\.cursor\projects\Users-me-dev\agent-transcripts\abc\abc.jsonl`), 'cursor');
   });
 
   test('supports an explicit custom-producer override', () => {
     assert.equal(detectProvider({}, { CARTOGRAPHER_PROVIDER: 'codex' }), 'codex');
     assert.equal(detectProvider({}, { CARTOGRAPHER_PROVIDER: 'antigravity' }), 'antigravity');
+    assert.equal(detectProvider({}, { CARTOGRAPHER_PROVIDER: 'cursor' }), 'cursor');
   });
 });
 

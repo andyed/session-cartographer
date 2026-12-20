@@ -8,6 +8,13 @@ import { normalizeEvidenceEntries } from './transcript-evidence.js';
 import { listCodexRollouts } from '../../scripts/codex-call-evidence.js';
 import { isCompressedTranscript, readTranscriptText } from '../../scripts/transcript-file.js';
 
+const CURSOR_SOURCE = resolve(fileURLToPath(import.meta.url), '..', '..', '..', 'scripts', 'cursor-source.js');
+const CURSOR_SQLITE_PREFIX = 'cursor-sqlite:';
+
+export function isCursorSqliteLocator(value) {
+  return typeof value === 'string' && /^cursor-sqlite:[0-9a-fA-F-]{8,}$/.test(value);
+}
+
 function antigravityBrainRoots(env = process.env, home = homedir()) {
   if (env.CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR) {
     return [resolve(env.CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR)];
@@ -27,6 +34,7 @@ export function transcriptRoots(env = process.env, home = homedir()) {
     // root, isAllowedTranscriptPath() rejects every archived transcript.
     resolve(env.CARTOGRAPHER_CODEX_ARCHIVED_DIR || `${home}/.codex/archived_sessions`),
     ...antigravityBrainRoots(env, home),
+    resolve(env.CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR || `${home}/.cursor/projects`),
   ];
 }
 
@@ -82,6 +90,20 @@ function noiseSummary(content, noiseType) {
  * "empty".
  */
 export function readTranscriptEntries(file) {
+  if (isCursorSqliteLocator(file)) {
+    // The SQLite store is not a transcript file. Reconstruct role/message
+    // rows in a child process so the Explorer main thread never opens
+    // state.vscdb.
+    try {
+      const output = execFileSync('node', [CURSOR_SOURCE, '--entries', file], { encoding: 'utf8' });
+      return output.split('\n').flatMap((line) => {
+        try { return line.trim() ? [JSON.parse(line)] : []; } catch { return []; }
+      });
+    } catch (error) {
+      if (error.status === 1) return [];
+      throw error;
+    }
+  }
   let text;
   try {
     text = readTranscriptText(file);
@@ -179,7 +201,9 @@ export function resolveTranscriptPath(needle, { cache = resolutionCache, now = D
   if (!isResolvableNeedle(needle)) return '';
 
   const cached = cache.get(needle);
-  if (cached && (cached.path ? existsSync(cached.path) : cached.until > now())) return cached.path;
+  if (cached && (isCursorSqliteLocator(cached.path) || (cached.path ? existsSync(cached.path) : cached.until > now()))) {
+    return cached.path;
+  }
 
   let path = '';
   if (existsSync(needle)) {
@@ -193,8 +217,9 @@ export function resolveTranscriptPath(needle, { cache = resolutionCache, now = D
         stdio: ['ignore', 'pipe', 'ignore'],
       }).trim();
       // find joins its root and the file with `/`, which a Windows root
-      // (C:\…\archived_sessions) leaves half-converted.
-      if (path) path = resolve(path);
+      // (C:\…\archived_sessions) leaves half-converted. A sqlite locator is
+      // not a filesystem path: resolve() would prefix the cwd and break open.
+      if (path && !isCursorSqliteLocator(path)) path = resolve(path);
     } catch {
       path = ''; // exit 1 is "not found", not a failure worth surfacing
     }
@@ -263,5 +288,37 @@ export function antigravitySessionIndex({ env = process.env, home = homedir(), n
   }
 
   antigravityIndexCache = { map, until: now() + INDEX_TTL_MS };
+  return map;
+}
+
+let cursorIndexCache = null;
+
+/**
+ * Map of Cursor composer id → transcript path.
+ * Cursor writes `<root>/<slug>/agent-transcripts/<id>/<id>.jsonl`.
+ */
+export function cursorSessionIndex({ env = process.env, home = homedir(), now = Date.now, force = false } = {}) {
+  if (!force && cursorIndexCache && cursorIndexCache.until > now()) return cursorIndexCache.map;
+
+  const root = resolve(env.CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR || `${home}/.cursor/projects`);
+  const map = new Map();
+  let projects;
+  try { projects = readdirSync(root, { withFileTypes: true }); } catch {
+    cursorIndexCache = { map, until: now() + INDEX_TTL_MS };
+    return map;
+  }
+  for (const project of projects) {
+    if (!project.isDirectory()) continue;
+    const transcripts = join(root, project.name, 'agent-transcripts');
+    let sessions;
+    try { sessions = readdirSync(transcripts, { withFileTypes: true }); } catch { continue; }
+    for (const session of sessions) {
+      if (!session.isDirectory() || map.has(session.name)) continue;
+      const candidate = join(transcripts, session.name, `${session.name}.jsonl`);
+      if (existsSync(candidate)) map.set(session.name, candidate);
+    }
+  }
+
+  cursorIndexCache = { map, until: now() + INDEX_TTL_MS };
   return map;
 }

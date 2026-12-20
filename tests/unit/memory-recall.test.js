@@ -286,6 +286,7 @@ test('recall endpoints validate input and write nothing', async () => {
 test('turn ids name their session; point ids match the indexer', () => {
   assert.deepEqual(parseTurnId('turn-0559fb36-eb75-4d12-8326-a0a1069831e6-30'), { provider: 'claude', session_id: '0559fb36-eb75-4d12-8326-a0a1069831e6', turn: 30 });
   assert.deepEqual(parseTurnId('turn-codex-019ffe93-f554-71b0-bacc-2043577e8f67-32'), { provider: 'codex', session_id: '019ffe93-f554-71b0-bacc-2043577e8f67', turn: 32 });
+  assert.deepEqual(parseTurnId('turn-cursor-491f2835-c656-4b2d-8af3-88e8bce48d83-1'), { provider: 'cursor', session_id: '491f2835-c656-4b2d-8af3-88e8bce48d83', turn: 1 });
   assert.equal(parseTurnId('evt-abc'), null);
   // index-event.sh's cartographer_point_id, spelled in shell.
   const id = 'turn-0559fb36-eb75-4d12-8326-a0a1069831e6-30';

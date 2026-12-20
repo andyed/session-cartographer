@@ -228,12 +228,27 @@ function pairEvidence(messages) {
   return evidence;
 }
 
+const isCursorEntry = entry => entry && (entry.role === 'user' || entry.role === 'assistant') && entry.message && entry.type == null;
+
+export function stripCursorUserEnvelope(content) {
+  if (typeof content !== 'string') return '';
+  const match = content.match(/<user_query>\s*([\s\S]*?)\s*<\/user_query>/);
+  if (match) return match[1].trim();
+  return content
+    .replace(/<timestamp>[\s\S]*?<\/timestamp>/g, '')
+    .replace(/<message_address>[\s\S]*?<\/message_address>/g, '')
+    .replace(/<\/?user_query>/g, '')
+    .trim();
+}
+
 export function normalizeEvidenceEntries(entries) {
   const provider = entries.some(isAntigravityEntry)
     ? 'antigravity'
     : entries.some(entry => ['session_meta', 'response_item', 'event_msg'].includes(entry.type))
       ? 'codex'
-      : 'claude';
+      : entries.some(isCursorEntry)
+        ? 'cursor'
+        : 'claude';
   const legacyPrompts = new Set(entries.filter(e => e.type === 'event_msg' && e.payload?.type === 'user_message')
     .map(e => `${e.timestamp || ''}\0${e.payload.message || ''}`));
   const ids = new Set();
@@ -302,6 +317,19 @@ export function normalizeEvidenceEntries(entries) {
         rawBlocks = [...(p.summary || []), ...(Array.isArray(p.content) ? p.content : [])].map(b => ({ type: 'thinking', text: b.text || '' })); role = 'assistant';
       } else return;
       sourceUuid = p.id || p.item?.id || (CALL_TYPES.has(p.type) ? p.call_id : '') || '';
+    } else if (provider === 'cursor') {
+      if (e.role !== 'user' && e.role !== 'assistant') return;
+      rawBlocks = Array.isArray(p.content) ? p.content : [];
+      if (e.role === 'user') {
+        rawBlocks = rawBlocks.map(block => (
+          block && block.type === 'text' && typeof block.text === 'string'
+            ? { ...block, text: stripCursorUserEnvelope(block.text) }
+            : block
+        ));
+      }
+      role = e.role;
+      sourceUuid = '';
+      type = e.role;
     } else {
       if (!['user', 'assistant', 'progress'].includes(e.type)) return;
       rawBlocks = p.content ?? (e.data?.type ? [e.data.type] : []);

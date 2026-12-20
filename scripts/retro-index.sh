@@ -22,7 +22,7 @@
 # were not indexed at their last write, because this script walked the live
 # tree only and they were archived before the next catch-up.
 #
-# Usage: ./retro-index.sh [--provider all|claude|codex|antigravity] [--limit-days N]
+# Usage: ./retro-index.sh [--provider all|claude|codex|antigravity|cursor] [--limit-days N]
 #                         [--project NAME] [--transcript PATH] [--fresh]
 
 set -o pipefail
@@ -45,8 +45,8 @@ while [ $# -gt 0 ]; do
 done
 
 case "$PROVIDER_FILTER" in
-  all|claude|codex|antigravity) ;;
-  *) echo "Error: --provider must be all, claude, codex, or antigravity"; exit 2 ;;
+  all|claude|codex|antigravity|cursor) ;;
+  *) echo "Error: --provider must be all, claude, codex, antigravity, or cursor"; exit 2 ;;
 esac
 
 # CARTOGRAPHER_TRANSCRIPTS_DIR remains the backwards-compatible Claude
@@ -55,6 +55,7 @@ CLAUDE_TRANSCRIPTS="${CARTOGRAPHER_CLAUDE_TRANSCRIPTS_DIR:-${CARTOGRAPHER_TRANSC
 CODEX_TRANSCRIPTS="${CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR:-$HOME/.codex/sessions}"
 # Codex archives sessions rather than deleting them; index that root too.
 CODEX_ARCHIVED="${CARTOGRAPHER_CODEX_ARCHIVED_DIR:-$HOME/.codex/archived_sessions}"
+CURSOR_TRANSCRIPTS="${CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR:-$HOME/.cursor/projects}"
 ANTIGRAVITY_DIRS=()
 if [ -n "${CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR:-}" ]; then
   IFS=':' read -r -a _ag_parts <<< "$CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR"
@@ -82,6 +83,7 @@ ANTIGRAVITY_TURN_GROUPER="$SCRIPT_DIR/antigravity-transcript-to-turns.awk"
 # checkpoint pre-check below never reaches it.
 CODEX_PROJECT_INFERER="${CARTOGRAPHER_CODEX_PROJECT_INFERER:-$SCRIPT_DIR/infer-codex-project.js}"
 ANTIGRAVITY_PROJECT_INFERER="${CARTOGRAPHER_ANTIGRAVITY_PROJECT_INFERER:-$SCRIPT_DIR/antigravity-source.js}"
+CURSOR_SOURCE="${CARTOGRAPHER_CURSOR_SOURCE:-$SCRIPT_DIR/cursor-source.js}"
 
 # Resume checkpoint — lives alongside the carto event logs.
 DEV="${CARTOGRAPHER_DEV_DIR:-$HOME/Documents/dev}"
@@ -116,12 +118,21 @@ if [ "$PROVIDER_FILTER" = "all" ] || [ "$PROVIDER_FILTER" = "antigravity" ]; the
     fi
 fi
 
+if [ "$PROVIDER_FILTER" = "all" ] || [ "$PROVIDER_FILTER" = "cursor" ]; then
+    if [ ! -f "$CURSOR_SOURCE" ]; then
+        echo "Error: Cannot find $CURSOR_SOURCE"
+        exit 1
+    fi
+fi
+
 if [ -n "$TRANSCRIPT_FILTER" ] && [ ! -f "$TRANSCRIPT_FILTER" ]; then
-    echo "Error: --transcript path does not exist: $TRANSCRIPT_FILTER"
-    exit 2
+    case "$TRANSCRIPT_FILTER" in
+        cursor-sqlite:*) ;;
+        *) echo "Error: --transcript path does not exist: $TRANSCRIPT_FILTER"; exit 2 ;;
+    esac
 fi
 if [ -n "$TRANSCRIPT_FILTER" ] && [ "$PROVIDER_FILTER" = "all" ]; then
-    echo "Error: --transcript requires --provider claude, --provider codex, or --provider antigravity"
+    echo "Error: --transcript requires --provider claude, --provider codex, --provider antigravity, or --provider cursor"
     exit 2
 fi
 
@@ -208,6 +219,16 @@ discover_transcripts() {
             [ -d "$ag_root" ] || continue
             find "$ag_root" -mindepth 4 -maxdepth 4 -path "*/.system_generated/logs/transcript.jsonl" -type f "${FIND_ARGS[@]}" -print 2>/dev/null | \
             while IFS= read -r path; do printf 'antigravity\t%s\n' "$path"; done
+        done
+    fi
+    if [ "$PROVIDER_FILTER" = "all" ] || [ "$PROVIDER_FILTER" = "cursor" ]; then
+        [ -d "$CURSOR_TRANSCRIPTS" ] && find "$CURSOR_TRANSCRIPTS" -mindepth 4 -maxdepth 4 -path "*/agent-transcripts/*/*.jsonl" -type f "${FIND_ARGS[@]}" -print 2>/dev/null | \
+        while IFS= read -r path; do printf 'cursor\t%s\n' "$path"; done
+        # Composers that never wrote JSONL still live in state.vscdb. JSONL
+        # wins when both exist, so this walk only emits cursor-sqlite: ids.
+        node "$CURSOR_SOURCE" --sqlite-only 2>/dev/null | \
+        while IFS= read -r locator; do
+            [ -n "$locator" ] && printf 'cursor\t%s\n' "$locator"
         done
     fi
 }
@@ -309,6 +330,19 @@ while IFS=$'\t' read -r provider transcript; do
         project_dir=$(node "$ANTIGRAVITY_PROJECT_INFERER" --project "$session_id" "$transcript" 2>/dev/null)
         project_dir="${project_dir:-unknown}"
         turn_grouper="$ANTIGRAVITY_TURN_GROUPER"
+    elif [ "$provider" = "cursor" ]; then
+        case "$transcript" in
+            cursor-sqlite:*) session_id="${transcript#cursor-sqlite:}" ;;
+            *) session_id="${session_file%.jsonl}" ;;
+        esac
+        cursor_meta=$(node "$CURSOR_SOURCE" --meta "$session_id" 2>/dev/null || true)
+        cursor_updated=$(printf '%s' "$cursor_meta" | jq -r '.lastUpdatedAt // 0' 2>/dev/null)
+        cursor_bubbles=$(printf '%s' "$cursor_meta" | jq -r '.bubbleCount // 0' 2>/dev/null)
+        cursor_updated="${cursor_updated:-0}"
+        cursor_bubbles="${cursor_bubbles:-0}"
+        project_dir=$(node "$CURSOR_SOURCE" --project-of "$transcript" 2>/dev/null)
+        project_dir="${project_dir:-unknown}"
+        turn_grouper=""
     else
         project_dir=$(basename "$(dirname "$transcript")")
         session_id="${session_file%.jsonl}"
@@ -322,12 +356,22 @@ while IFS=$'\t' read -r provider transcript; do
     # Resume check — skip a session already indexed at this transcript mtime.
     # A transcript that has grown since (new mtime) is reprocessed; the overlap
     # dedupes in Qdrant via the deterministic turn-<sid>-<idx> point IDs.
-    transcript_mtime=$(file_mtime "$transcript")
+    if [ "$provider" = "cursor" ] && [ ! -f "$transcript" ]; then
+        transcript_mtime="${cursor_updated:-0}"
+    else
+        transcript_mtime=$(file_mtime "$transcript")
+    fi
     # Project is part of the Codex checkpoint identity. This deliberately
     # invalidates pre-attribution Codex checkpoints once, allowing generic
     # `project=dev` points to be replaced by deterministic-ID upserts under
     # their inferred repository. Claude keeps accepting its legacy keys.
-    progress_key="$provider $session_id $transcript_mtime $project_dir"
+    # Cursor adds SQLite lastUpdatedAt and bubble count so a JSONL reindex
+    # picks up model and timestamps without waiting for the file mtime.
+    if [ "$provider" = "cursor" ]; then
+        progress_key="$provider $session_id $transcript_mtime ${cursor_updated:-0} ${cursor_bubbles:-0} $project_dir"
+    else
+        progress_key="$provider $session_id $transcript_mtime $project_dir"
+    fi
     provider_legacy_progress_key="$provider $session_id $transcript_mtime"
     legacy_progress_key="$session_id $transcript_mtime"
     if grep -qxF "$progress_key" "$PROGRESS_FILE" 2>/dev/null || \
@@ -347,9 +391,15 @@ while IFS=$'\t' read -r provider transcript; do
     # increments don't propagate; write to a counter file and sum at the end.
     # tpath is the path on disk, .zst included: resolve-transcript.sh takes a
     # recorded path in either spelling.
-    transcript_rows "$transcript" | awk -f "$turn_grouper" \
-        -v sid="$session_id" -v proj="$project_dir" -v tpath="$transcript" \
-        2>/dev/null | \
+    emit_turns() {
+        if [ "$provider" = "cursor" ]; then
+            node "$CURSOR_SOURCE" --turns "$transcript" --project "$project_dir"
+        else
+            transcript_rows "$transcript" | awk -f "$turn_grouper" \
+                -v sid="$session_id" -v proj="$project_dir" -v tpath="$transcript"
+        fi
+    }
+    emit_turns 2>/dev/null | \
     while IFS= read -r payload; do
         [ -z "$payload" ] && continue
         if echo "$payload" | PE_GATE_REJECT="${PE_GATE_REJECT:-2.0}" "$INDEXER"; then

@@ -9,17 +9,18 @@ Codex are concurrent producers and consumers of one shared memory plane.
 
 ```text
 Claude hooks ──> Claude adapter ──┐
-                                 ├─> normalized JSONL turns/events
-Codex hooks ───> Codex adapter ──┘              │
-                                                ├─> BM25
-                                                ├─> Qdrant + RRF
-                                                └─> Explorer
+Codex hooks ───> Codex adapter ───┤
+Cursor JSONL/SQLite ──> cursor-source ─┼─> normalized JSONL turns/events
+                                 │              │
+                                 │              ├─> BM25
+                                 │              ├─> Qdrant + RRF
+                                 │              └─> Explorer
 ```
 
 ## Invariants
 
 1. **Provider is provenance, not partitioning.** Every new event or normalized
-   turn carries `provider: "claude" | "codex" | "hermes" | "antigravity" | "unknown"`. All providers use
+   turn carries `provider: "claude" | "codex" | "hermes" | "antigravity" | "cursor" | "unknown"`. All providers use
    the same logs, Qdrant collection, scoring, and Explorer index.
 2. **Consumers search across providers by default.** Claude can recall Codex
    work and Codex can recall Claude work. Provider filters are optional facets,
@@ -32,20 +33,20 @@ Codex hooks ───> Codex adapter ──┘              │
    transcript path and provider-specific payload fields. This is safe when both
    agents are working at once.
 5. **Unknown is preferable to a false label.** Custom hook producers may set
-   `CARTOGRAPHER_PROVIDER=claude|codex|antigravity`; otherwise ambiguous inputs are stored
+   `CARTOGRAPHER_PROVIDER=claude|codex|antigravity|cursor`; otherwise ambiguous inputs are stored
    as `unknown` and remain searchable.
 
 ## Boundaries
 
-| Boundary | Claude | Codex | Antigravity | Shared output |
-|---|---|---|---|---|
-| Plugin manifest | `.claude-plugin/plugin.json` | `.codex-plugin/plugin.json` | `.antigravity-plugin/plugin.json` + root `hooks.json` + `mcp_config.json` | Same skills, MCP, and hooks |
-| Transcript root | `~/.claude/projects` | `~/.codex/sessions` (+ `archived_sessions`) | `~/.gemini/antigravity/brain` (+ `-ide`/`-cli`) | Normalized `transcript` events |
-| Turn adapter | `transcript-to-turns.awk` | `codex-transcript-to-turns.awk` | `antigravity-transcript-to-turns.awk` | One JSON object per user turn |
-| Natural end | `SessionEnd` | No equivalent currently | No equivalent currently | Provider-specific lifecycle event |
-| Turn completion | `Stop` | `Stop` | `Stop` (via `antigravity-hook-bridge.cjs`) | Turn milestone; ignored for Claude to avoid duplication |
-| File edit tools | `Edit`, `Write` | `apply_patch` | `edit_file`, `write_file`, `replace_file_content` | `tool_file_edit` |
-| Web tools | `WebFetch`, `WebSearch` | built-in web/MCP tools | `search_web`, `read_url_content`, `fetch_url` | research events |
+| Boundary | Claude | Codex | Antigravity | Cursor | Shared output |
+|---|---|---|---|---|---|
+| Plugin manifest | `.claude-plugin/plugin.json` | `.codex-plugin/plugin.json` | `.antigravity-plugin/plugin.json` + root `hooks.json` + `mcp_config.json` | User hooks in `~/.cursor/hooks.json` (later) | Same skills, MCP, and hooks |
+| Transcript root | `~/.claude/projects` | `~/.codex/sessions` (+ `archived_sessions`) | `~/.gemini/antigravity/brain` (+ `-ide`/`-cli`) | `~/.cursor/projects/*/agent-transcripts` and `state.vscdb` bubbles | Normalized `transcript` events |
+| Turn adapter | `transcript-to-turns.awk` | `codex-transcript-to-turns.awk` | `antigravity-transcript-to-turns.awk` | `cursor-source.js` | One JSON object per user turn |
+| Natural end | `SessionEnd` | No equivalent currently | No equivalent currently | No equivalent currently | Provider-specific lifecycle event |
+| Turn completion | `Stop` | `Stop` | `Stop` (via `antigravity-hook-bridge.cjs`) | JSONL catch-up for now | Turn milestone; ignored for Claude to avoid duplication |
+| File edit tools | `Edit`, `Write` | `apply_patch` | `edit_file`, `write_file`, `replace_file_content` | Later, from live hooks | `tool_file_edit` |
+| Web tools | `WebFetch`, `WebSearch` | built-in web/MCP tools | `search_web`, `read_url_content`, `fetch_url` | Later, from live hooks | research events |
 
 Codex hook transcripts are a convenience interface, not a stable public wire
 format. Keep the Codex parser isolated and fixture-tested.
@@ -66,6 +67,7 @@ bash scripts/retro-index.sh --provider all
 bash scripts/retro-index.sh --provider claude
 bash scripts/retro-index.sh --provider codex
 bash scripts/retro-index.sh --provider antigravity
+bash scripts/retro-index.sh --provider cursor
 ```
 
 Provider-specific root overrides are:
@@ -74,6 +76,7 @@ Provider-specific root overrides are:
 CARTOGRAPHER_CLAUDE_TRANSCRIPTS_DIR
 CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR
 CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR
+CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR
 ```
 
 `CARTOGRAPHER_TRANSCRIPTS_DIR` remains a backwards-compatible alias for the

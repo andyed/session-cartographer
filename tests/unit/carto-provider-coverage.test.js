@@ -43,16 +43,19 @@ test('the session fold attributes an agent to every session that recorded one', 
     event({ session_id: 'claude-a', provider: 'claude', timestamp: at(8) }),
     event({ session_id: 'agy-a', provider: 'antigravity' }),
     event({ session_id: 'agy-a', provider: 'antigravity', timestamp: at(7) }),
+    event({ session_id: 'cursor-a', provider: 'cursor' }),
+    event({ session_id: 'cursor-a', provider: 'cursor', timestamp: at(6) }),
   ], { now: NOW });
 
   const byId = Object.fromEntries(sessions.map(s => [s.session_id, s]));
   assert.equal(byId['codex-a'].provider, 'codex');
   assert.equal(byId['claude-a'].provider, 'claude');
   assert.equal(byId['agy-a'].provider, 'antigravity');
+  assert.equal(byId['cursor-a'].provider, 'cursor');
 
   // The point of the fix: all agents are present and distinguishable. A fold
   // that dropped the field would pass an "is it non-empty" check on either row.
-  assert.deepEqual(new Set(sessions.map(s => s.provider)), new Set(['codex', 'claude', 'antigravity']));
+  assert.deepEqual(new Set(sessions.map(s => s.provider)), new Set(['codex', 'claude', 'antigravity', 'cursor']));
 });
 
 test('sentinel providers never become a third agent, and a mixed session stays mixed', () => {

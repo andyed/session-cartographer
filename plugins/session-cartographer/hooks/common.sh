@@ -16,7 +16,7 @@ detect_provider() {
   local input="$1"
 
   case "${CARTOGRAPHER_PROVIDER:-}" in
-    claude|codex|antigravity) printf '%s\n' "$CARTOGRAPHER_PROVIDER"; return 0 ;;
+    claude|codex|antigravity|cursor) printf '%s\n' "$CARTOGRAPHER_PROVIDER"; return 0 ;;
   esac
 
   command -v jq >/dev/null 2>&1 || { printf '%s\n' "unknown"; return 0; }
@@ -37,7 +37,7 @@ detect_provider_from() {
   local transcript="$1" turn_id="$2" model="$3"
 
   case "${CARTOGRAPHER_PROVIDER:-}" in
-    claude|codex|antigravity) printf '%s\n' "$CARTOGRAPHER_PROVIDER"; return 0 ;;
+    claude|codex|antigravity|cursor) printf '%s\n' "$CARTOGRAPHER_PROVIDER"; return 0 ;;
   esac
 
   # Windows payloads spell the path with `\` (C:\Users\me\.claude\projects\…),
@@ -46,10 +46,13 @@ detect_provider_from() {
     */.codex/sessions/*|*/.codex/archived_sessions/*) printf '%s\n' "codex"; return 0 ;;
     */.claude/projects/*) printf '%s\n' "claude"; return 0 ;;
     */.gemini/antigravity/brain/*|*/.gemini/antigravity-ide/brain/*|*/.gemini/antigravity-cli/brain/*|*/.gemini/antigravity*/transcript*.jsonl) printf '%s\n' "antigravity"; return 0 ;;
+    */.cursor/projects/*/agent-transcripts/*) printf '%s\n' "cursor"; return 0 ;;
   esac
 
   # turn_id and model are Codex hook extensions. Keep this below path checks
   # so fixtures with explicit Claude transcript paths remain deterministic.
+  # Cursor also sends model, and its transcript path is the check above: on
+  # 2026-12-19 that path was unmatched, so Cursor rows were stored as codex.
   if [ -n "$turn_id" ] || [ -n "$model" ]; then
     printf '%s\n' "codex"
   else
