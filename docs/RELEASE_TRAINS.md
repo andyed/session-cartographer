@@ -1,0 +1,161 @@
+---
+summary: "Release-train view: why it lives in Cartographer, the on-disk layout it reads, and the carto.release-train/1 contract /api/trains serves."
+read_when: ["Changing the /trains view or /api/trains", "Adding a release train to another repository", "Deciding whether train state belongs in Cartographer or Roadmaip"]
+---
+# Release trains
+
+A release train batches branches through one gate run and stages the result.
+Mavericks runs one (`scripts/train.sh`): sessions push a branch and run
+`train.sh ready`; one gate run (unit suite plus ~40 playtest scenarios on BIGFU,
+about 40–55 minutes) covers every queued branch; the candidate is staged and
+`build.json` names its commit. With several agent sessions at once, a person
+needs the train's state at a glance, from a link an agent hands them.
+
+## Where it lives
+
+**Cartographer renders train state. Roadmaip does not store it. The train
+script owns it.**
+
+- The train script (mavericks `scripts/train.sh`, `scripts/gate.sh`) is the
+  only writer. Its files under `.git/release-train/` and `.git/gate-receipts/`
+  are the record. Cartographer reads them and never writes there.
+- Cartographer is the session and event layer, and a train is live operational
+  state made of sessions' work: each queue entry names the session that readied
+  it, and the view links that session's Memory thread. So the view is a
+  Cartographer route, `/trains`, on the Explorer (127.0.0.1:2527).
+- Roadmaip is the plan: intent, phases, items. A train is delivery evidence,
+  which the roadmaip spec keeps out of authored state. The two meet through the
+  `Roadmap-Item:` trailers on a branch's commits: the view lists them per
+  branch, read with `git log` from what staging serves to the branch head. It
+  does not mark items done or write to any plan.
+- No second state store. `/api/trains` is computed from the files on each
+  request. Nothing is cached except discovery (60 s), the receipt index (by the
+  receipts directory's mtime) and trailers (by commit range).
+
+## Deep link
+
+```
+http://127.0.0.1:2527/trains?repo=mavericks
+```
+
+`/?trains=mavericks` is accepted as an alias. `/trains` with no repo lists every
+repository that has a train, and opens it directly when there is only one. The
+carto skill (`plugins/session-cartographer/skills/carto/SKILL.md`, "Release
+trains") holds the agent recipe.
+
+## Discovery
+
+A repository has a train when its main checkout holds `.git/release-train/` as a
+directory. Discovery scans the top level of the corpus root
+(`$CARTOGRAPHER_DEV_DIR`, default `~/Documents/dev`). A worktree's `.git` is a
+file, so worktrees are skipped; their train is the main checkout's.
+
+## Source layout (what a train writes)
+
+Any repository that writes this layout gets the view. Field names are
+mavericks' as of 2026-12-20. Every field is optional to the reader; a missing
+one renders as absent, not as an error.
+
+```
+.git/release-train/
+  current.json      the train now or last: branch (candidate), state
+                    (gating | staged | failed | "waiting for pre-boarding checks" | …),
+                    startedAt, endedAt, reason, commit, members (space-separated)
+  queue/*.json      readied branches, one file each
+  riding/*.json     branches on the train gating now
+  held/*.json       branches held after a failed train or a red check
+  done/*.json       branches that landed
+  history.jsonl     one row per finished train: candidate, commit, state, at, members
+  train.log         the conductor's log; `== <candidate>` opens each train's section,
+                    `staged <sha> -> <url>` names the staging URL
+  conductor         "<pid> <since>"
+.git/gate-receipts/
+  <tree>.json       a passing gate: tree, commit, gatedAt, unit{pass,fail,seconds},
+                    playtest{checks,seconds,retried[],scenarios{}}
+  failed-<sha8>/    a failed gate: unit.log, scenarios.tsv, play-*.log, report-*.json
+```
+
+Entry files (`queue/`, `riding/`, `held/`, `done/`) carry `branch`, `head`,
+`note`, `session`, `at`, plus `reason`/`heldAt` when held and
+`candidate`/`candidateCommit`/`stagedAt` when done. The pre-boarding check
+(branch `chore/train-fail-fast`) adds `check` (`running | pass | fail | error |
+skipped`), `checkReason`, `checkLog`, `checkedAt` and `checkPid`. The view shows
+them when present and works without them.
+
+`scenarios.tsv` rows are `name  attempts  exit  host`; exit `0` passed, `skip`
+was cancelled by the fail-fast gate after a unit failure, anything else failed.
+
+### Live gate progress
+
+While a train gates, `gate.sh` works in `$TMPDIR/mav-gate.<suffix>/` and names
+its BIGFU group `mav-<sha8>-<pid>-<suffix>` in the train's section of
+`train.log`. The reader finds the directory from that suffix and reads `plan`
+(play host, lanes, unit host, then one scenario per line), `sc-<name>.tsv` per
+finished scenario, `claimed-*` markers for running ones, `unit.log`
+(`ℹ pass N` / `ℹ fail N` once the suite ends) and `cancelled`. When the
+directory is not on this machine the view says so and waits for the receipt.
+
+## Contract: `carto.release-train/1`
+
+`GET /api/trains` → `{ contract, root, trains: [{ repo, state, queued, held, staging }] }`
+
+`GET /api/trains?repo=<name>` → one repository's state; 404 with `known` for an
+unknown repo. Both refuse a foreign Host, Origin or cross-site fetch, as every
+UI-host route does.
+
+```jsonc
+{
+  "contract": "carto.release-train/1",
+  "repo": "mavericks", "repoPath": "…", "generatedAt": "ISO",
+  "staging":   { "url", "commit", "candidate", "stagedAt", "loggedCommit" },   // last staged train
+  "conductor": { "pid", "since", "alive" } | null,                           // alive: signal-0 probe
+  "train": {                                                                  // current.json, or null
+    "candidate", "state", "active", "commit", "startedAt", "endedAt", "reason",
+    "members": ["branch"], "elapsedMs",
+    "gate": null | { "found": false } | {
+      "found": true, "playHost", "lanes", "unitHost", "cancelled",
+      "unit": { "state": "absent|running|passed|failed", "pass", "fail" },
+      "scenarios": [{ "name", "state": "pending|running|passed|passed-retry|failed|skipped", "attempts", "exit", "host" }],
+      "counts": { "total", "passed", "failed", "skipped", "running", "pending", "retried" }
+    },
+    "log": ["last 14 lines of this train's train.log section"]
+  },
+  "riding": [Entry], "queue": [Entry], "held": [Entry], "recentlyLanded": [Entry],
+  "history": [{ "candidate", "commit", "state", "at", "startedAt", "durationMs", "members",
+               "evidence": null | { "kind": "receipt", … } | { "kind": "failure", "unit", "failedScenarios", "skippedScenarios", … } }],
+  "typical": { "n", "medianMs", "p25Ms", "p75Ms", "minMs", "maxMs" } | null,  // staged trains only
+  "stats":   { "trains", "staged", "failed" }
+}
+// Entry: { bucket, branch, head, note, session, at,
+//          check, checkReason, checkLog, checkedAt, checkAlive,
+//          reason, heldAt, candidate, candidateCommit, stagedAt, roadmapItems: [] }
+```
+
+Derivations, so a reader knows what each number is:
+
+- `startedAt` of a past train is parsed from its candidate name
+  (`release/train-YYYYMMDD-HHMMSS`, UTC); `durationMs` is `at` minus that.
+- `typical` is the spread of staged trains in the last 40, not failed ones: a
+  failed train often ends early.
+- Queue order is readied order (`at`), which is boarding order.
+- `checkAlive: false` marks a `running` check whose process is gone; the train
+  itself treats that as an error at boarding time.
+- History is newest first, capped at 40 rows.
+
+A breaking change to these fields bumps the contract to `/2`.
+
+## Code
+
+- `explorer/server/release-trains.js`: the reader and the contract. It reads
+  on the main thread. That is not the corpus-named-file case the Explorer
+  guide forbids: the paths are fixed, under the corpus root the Explorer
+  already reads its logs from (so it holds that folder's grant), or in the
+  per-user temp directory, which macOS privacy controls do not guard.
+- `explorer/server/trains-route.js`: `/api/trains`, a Vite plugin on the UI
+  host like Internals, so it needs neither the API on 2526 nor Turbo.
+- `explorer/src/components/ReleaseTrains.jsx`, `release-trains-route.js`: the
+  view and its address grammar. It polls every 10 s while a train gates and
+  every minute otherwise.
+- `tests/unit/release-trains.test.js`: a fixture train mid-gate, with and
+  without the check fields; asserts the train's directory is unchanged after a
+  read.

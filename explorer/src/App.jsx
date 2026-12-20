@@ -4,6 +4,8 @@ import Search from './components/Search';
 import SearchInput from './components/SearchInput';
 import TranscriptViewer from './components/TranscriptViewer';
 import Internals from './components/Internals';
+import ReleaseTrains from './components/ReleaseTrains';
+import { isTrainsUrl, trainsHref, readTrainsRepo } from './components/release-trains-route.js';
 import WorkingMemory from './components/WorkingMemory';
 import ImageWall from './components/ImageWall';
 import SessionMap from './components/SessionMap';
@@ -29,6 +31,7 @@ function parseURL() {
   const isTimeline = /^\/timeline\/?$/.test(url.pathname.slice(base.length));
   const isImages = !isDemoMode && /^\/images\/?$/.test(url.pathname.slice(base.length));
   const isMap = !isDemoMode && MAP_PATH.test(url.pathname.slice(base.length));
+  const isTrains = !isDemoMode && isTrainsUrl(url.pathname, url.search, base);
   const isLegacyTimeline = /^\/?$/.test(url.pathname.slice(base.length))
     && ['concurrent', 'sessions', 'chronological'].includes(url.searchParams.get('view'));
   const deepLinkTranscript = sessionMatch
@@ -39,6 +42,7 @@ function parseURL() {
 
   const tab = deepLinkTranscript ? 'transcript'
     : isMemory ? 'memory'
+    : isTrains ? 'trains'
     : isInternals ? 'internals'
     : isImages ? 'images'
     : isMap ? 'flow'
@@ -89,6 +93,7 @@ export default function App() {
     setTab(t);
     let nextURL = BASE;
     if (t === 'internals') nextURL = `${BASE}internals`;
+    if (t === 'trains') nextURL = trainsHref(readTrainsRepo(window.location.search), BASE);
     if (t === 'images') nextURL = `${BASE}images`;
     // The map restores its own session, station and moment into the address when it is shown again.
     if (t === 'flow') nextURL = `${BASE}flow`;
@@ -167,12 +172,12 @@ export default function App() {
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 px-4 py-2">
           {/* Search input with autocomplete — flush left */}
           {/* Memory owns its local find control; other routes keep global search. */}
-          {['memory', 'timeline', 'transcript', 'images', 'flow'].includes(tab) ? <span className="flex-1 text-base font-medium text-gray-200">Session Cartographer</span> : <SearchInput value={searchQuery} onChange={handleSearchInput} autoFocus />}
+          {['memory', 'timeline', 'transcript', 'images', 'flow', 'trains'].includes(tab) ? <span className="flex-1 text-base font-medium text-gray-200">Session Cartographer</span> : <SearchInput value={searchQuery} onChange={handleSearchInput} autoFocus />}
 
           {/* Nav — flush right */}
           <div className="flex items-center justify-between sm:justify-start gap-3 flex-shrink-0">
             <nav aria-label="Explorer views" className="flex w-full flex-wrap gap-px sm:w-auto sm:gap-1">
-              {['memory', 'timeline', 'search', ...(isDemoMode ? [] : ['images', 'flow', 'internals'])].map(t => (
+              {['memory', 'timeline', 'search', ...(isDemoMode ? [] : ['images', 'flow', 'trains', 'internals'])].map(t => (
                 <button
                   key={t}
                   onClick={() => handleTabClick(t)}
@@ -248,6 +253,13 @@ export default function App() {
           <div className={`absolute inset-0 ${tab === 'flow' ? '' : 'hidden'}`}>
             <RouteErrorBoundary name="Map" resetKey={tab} onLeave={() => handleTabClick('timeline')}>
               <SessionMap onOpenTranscript={openTranscript} isActive={tab === 'flow'} />
+            </RouteErrorBoundary>
+          </div>
+        )}
+        {mountedTabs.current.has('trains') && (
+          <div className={`absolute inset-0 ${tab === 'trains' ? '' : 'hidden'}`}>
+            <RouteErrorBoundary name="Release trains" resetKey={tab} onLeave={() => handleTabClick('timeline')}>
+              <ReleaseTrains isActive={tab === 'trains'} />
             </RouteErrorBoundary>
           </div>
         )}

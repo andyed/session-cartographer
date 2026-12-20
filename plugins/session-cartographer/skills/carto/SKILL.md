@@ -150,6 +150,28 @@ start it with the `npm run memory` block above. Older session links reopen the
 session's last recorded 24-hour window after leaving the live field. File links
 show the current local file, not a historical snapshot.
 
+## Release trains (share with the operator)
+
+A repository whose main checkout has `.git/release-train/` (mavericks today)
+gets a live train view: what staging serves, the train gating now with its
+riders, elapsed time against the usual staged-train spread and per-scenario
+gate progress, the queue with each branch's pre-boarding check, held branches
+with their reasons, and recent trains with their gate evidence. Each branch
+links its session's Memory thread and lists its `Roadmap-Item:` trailers. When
+someone asks how the train is doing, or you have just run `train.sh ready`,
+hand them the link instead of pasting `train.sh status`.
+
+```bash
+echo "http://127.0.0.1:2527/trains?repo=mavericks"   # one repo; ?trains=mavericks also works
+echo "http://127.0.0.1:2527/trains"                  # every repo with a train
+curl -s "http://127.0.0.1:2527/api/trains?repo=mavericks"   # the same state as JSON
+```
+
+The page polls every 10 s while a train gates. The view only reads the train's
+files; it cannot ready, hold or cancel anything. Contract, source layout and
+ownership (why this is Cartographer's and not Roadmaip's):
+`docs/RELEASE_TRAINS.md`.
+
 ## Examples
 
 ```

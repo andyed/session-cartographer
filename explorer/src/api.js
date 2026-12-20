@@ -95,6 +95,13 @@ export async function fetchInternals({ window = '30d', purpose = 'remember', ref
 
 // Who started each recall call (you, the agent, or a hook), per agent and day.
 // The server answers {status: 'scanning'} until it has read every transcript.
+// Release-train state (docs/RELEASE_TRAINS.md). Without `repo`, the index of
+// repositories that have a train.
+export async function fetchTrains({ repo = '', signal } = {}) {
+  if (isDemoMode) throw new Error('Release trains are not included in the static demo');
+  return apiFetch(`/api/trains${repo ? `?${new URLSearchParams({ repo })}` : ''}`, { signal });
+}
+
 export async function fetchInternalsOrigins({ window = '30d', signal } = {}) {
   if (isDemoMode) {
     throw new Error('Internals telemetry is not included in the static demo');
