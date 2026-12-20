@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -122,22 +123,104 @@ test('history carries durations, members and its gate evidence', async (t) => {
   assert.equal(failed.evidence.skippedScenarios, 1);
   assert.equal(failed.evidence.unit.fail, 2);
   assert.deepEqual({ n: s.typical.n, min: s.typical.minMs, max: s.typical.maxMs }, { n: 2, min: 40 * 60000, max: 50 * 60000 });
-  assert.deepEqual({ ...s.stats }, { trains: 3, staged: 2, failed: 1 });
+  assert.deepEqual({ ...s.stats }, { trains: 3, staged: 2, failed: 1, stopped: 0 });
 });
 
 test('a gate dir that is not on this machine reports found: false', () => {
-  assert.deepEqual(liveGate(['group mav-ab12-1-Nope'], { roots: [os.tmpdir()] }), { found: false });
+  assert.deepEqual(liveGate(['group mav-ab12-1-Nope'], { roots: [os.tmpdir()] }), { found: false, localFallbacks: [] });
   assert.equal(liveGate(['no group line']), null);
 });
 
-test('small parsers', () => {
+test('small parsers, remote unit timeouts, and finished failed unit logs', () => {
   assert.equal(candidateStartMs('release/train-20261220-120859'), Date.parse('2026-12-20T12:08:59Z'));
   assert.equal(candidateStartMs('main'), null);
   assert.equal(parseScenarioRow('x\t0\tskip\tnone').state, 'skipped');
   assert.equal(parseScenarioRow('x\t1\t130\tbigfu').state, 'failed');
   assert.deepEqual(unitSummary('ℹ pass 5\nℹ fail 0\n'), { state: 'passed', pass: 5, fail: 0 });
   assert.deepEqual(unitSummary(null), { state: 'absent' });
+  assert.deepEqual(unitSummary('✔ one\n[bigfu] timed out after 2100s\n[bigfu] exit=124 wall=2103s\n'), { state: 'failed', pass: null, fail: null, reason: 'timed out (2100s)' });
+  assert.deepEqual(unitSummary('[bigfu] lost the connection to BIGFU\n'), { state: 'failed', pass: null, fail: null, reason: 'BIGFU unreachable' });
+  assert.deepEqual(unitSummary('partial output\n[bigfu] exit=255\n'), { state: 'failed', pass: null, fail: null, reason: 'exit 255' });
+  assert.deepEqual(unitSummary('partial output with no footer\n', { finished: true }), { state: 'failed', pass: null, fail: null, reason: 'did not finish' });
   assert.equal(typicalDuration([{ state: 'failed', durationMs: 1 }]), null);
+});
+
+test('stall diagnostics: riding checkAlive is suppressed, local fallbacks and aborted trains surface', async (t) => {
+  const { repo, T, tmp } = fixture(t);
+  // A branch that boarded while its pre-boarding check was marked running must not report checkAlive: false while riding.
+  write(path.join(T, 'riding', 'fix__a.json'), { branch: 'fix/a', head: 'a'.repeat(40), note: 'rides', session: 'sess-a', at: '2026-12-20T11:59:00Z', check: 'running', checkPid: 2147483646 });
+  // A prior train crashed on a removed starting worktree before writing history.jsonl, and the active gate fell back locally on dolphin.
+  write(path.join(T, 'train.log'), [
+    '== release/train-20261219-120000: base origin/main',
+    'staged 33333333 -> https://example.test/surf/',
+    '== release/train-20261220-113000: base origin/main, staging serves 33333333',
+    '  boarded fix/orphan (deadbeef)',
+    '  gating cafe1234: fix/orphan',
+    'shell-init: error retrieving current directory: getcwd: cannot access parent directories: No such file or directory',
+    '== release/train-20261220-120000: base origin/main ab, staging serves 33333333',
+    '  boarded fix/a (aaaaaaaa)',
+    'unit bigfu (limit 2100s), playtest 3 lanes (limit 1500s), group mav-cccccccc-4242-Zq9X',
+    '  dolphin: BIGFU did not run it ([bigfu] error: no free slot for mavericks after 900s); running it here',
+  ].join('\n') + '\n');
+  const s = await readTrainState(repo, { now: Date.parse('2026-12-20T12:30:00Z'), tempRoots: [tmp] });
+  assert.equal(s.riding[0].check, 'running');
+  assert.equal(s.riding[0].checkAlive, null);
+  assert.deepEqual(s.train.gate.localFallbacks, ['dolphin']);
+  assert.equal(s.train.gate.scenarios.find((x) => x.name === 'dolphin').fallback, true);
+  const aborted = s.history.find((r) => r.candidate === 'release/train-20261220-113000');
+  assert.ok(aborted);
+  assert.equal(aborted.state, 'stopped');
+  assert.equal(aborted.commit, 'cafe1234');
+  assert.deepEqual(aborted.members, ['fix/orphan']);
+  assert.deepEqual(aborted.evidence, { kind: 'aborted', reason: 'starting worktree removed' });
+  assert.equal(s.stats.stopped, 1);
+});
+
+test('roadmapLocales resolves Roadmap-Item trailers across roadmap.toml and roadmap.archive.toml', async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'carto-train-roadmap-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repo = path.join(root, 'surf');
+  fs.mkdirSync(repo, { recursive: true });
+  execFileSync('git', ['-C', repo, 'init', '-q']);
+  execFileSync('git', ['-C', repo, 'config', 'user.email', 'test@example.test']);
+  execFileSync('git', ['-C', repo, 'config', 'user.name', 'Tester']);
+  write(path.join(repo, 'roadmap.toml'), [
+    'schema = 1',
+    '[roadmap]',
+    'id = "surf"',
+    'title = "Surf"',
+    '',
+    '[item.reef-curl]',
+    'title = "Reef parametric curl"',
+    'kind = "feature"',
+    '',
+  ].join('\n'));
+  write(path.join(repo, 'roadmap.archive.toml'), [
+    'schema = 1',
+    '',
+    '[item.archived-fix]',
+    'title = "Archived fix"',
+    'kind = "fix"',
+    'closed = { resolution = "done", at = 2026-12-01, by = "agent", reason = "shipped" }',
+    '',
+  ].join('\n'));
+  execFileSync('git', ['-C', repo, 'add', '.']);
+  execFileSync('git', ['-C', repo, 'commit', '-q', '-m', 'base']);
+  const baseSha = execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  write(path.join(repo, 'wave.js'), 'export const curl = 1;\n');
+  execFileSync('git', ['-C', repo, 'add', 'wave.js']);
+  execFileSync('git', ['-C', repo, 'commit', '-q', '-m', 'feat: curl\n\nRoadmap-Item: surf/reef-curl\nRoadmap-Item: surf/archived-fix']);
+  const headSha = execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+
+  const T = path.join(repo, '.git', 'release-train');
+  write(path.join(T, 'history.jsonl'), `${JSON.stringify({ candidate: 'release/train-20261220-100000', commit: baseSha, state: 'staged', at: '2026-12-20T10:30:00Z', members: 'feat/base' })}\n`);
+  write(path.join(T, 'queue', 'feat__curl.json'), { branch: 'feat/curl', head: headSha, at: '2026-12-20T11:00:00Z' });
+
+  const s = await readTrainState(repo);
+  assert.deepEqual(s.queue[0].roadmapItems, ['surf/reef-curl', 'surf/archived-fix']);
+  assert.equal(s.queue[0].roadmapLocales['surf/reef-curl'].locale, 'roadmap.toml#L6-L8');
+  assert.match(s.queue[0].roadmapLocales['surf/reef-curl'].deeplink, /^file:\/\/.*\/roadmap\.toml#L6-L8$/);
+  assert.equal(s.queue[0].roadmapLocales['surf/archived-fix'].locale, 'roadmap.archive.toml#L3-L6');
 });
 
 test('discovery finds main checkouts with a train and skips worktrees', (t) => {

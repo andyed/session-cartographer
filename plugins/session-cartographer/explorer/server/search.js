@@ -374,6 +374,9 @@ function rrfFuseMany(ladders, limit, exemptIds = null, fullIds = null) {
         const entry = scores.get(id);
         entry.score += rrfScore;
         entry.sources.add(source);
+        if (!entry.event.deeplink && event.deeplink) {
+          entry.event = { ...event, ...entry.event, deeplink: event.deeplink };
+        }
       } else {
         scores.set(id, { id, score: rrfScore, sources: new Set([source]), event });
       }

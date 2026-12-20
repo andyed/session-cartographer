@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { loadProjectRoadmap } from '../../scripts/roadmap-source.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -90,14 +91,15 @@ export function normalizeEntry(raw, bucket) {
     checkLog: str(raw.checkLog) || null,
     checkedAt: str(raw.checkedAt) || null,
     // A `running` check whose process has gone is what the train itself calls
-    // an error at boarding time; say so before it gets there.
-    checkAlive: check === 'running' ? pidAlive(raw.checkPid) : null,
+    // an error at boarding time; say so while queued, never after boarding.
+    checkAlive: bucket === 'queue' && check === 'running' ? pidAlive(raw.checkPid) : null,
     reason: str(raw.reason) || null,
     heldAt: str(raw.heldAt) || null,
     candidate: str(raw.candidate) || null,
     candidateCommit: str(raw.candidateCommit) || null,
     stagedAt: str(raw.stagedAt) || null,
     roadmapItems: [],
+    roadmapLocales: {},
   };
 }
 
@@ -141,31 +143,41 @@ let cachedTempRoots = null;
  */
 export function liveGate(section, { roots } = {}) {
   let suffix = null;
+  const localFallbacks = [];
   for (const line of section) {
     const m = /group mav-[0-9a-f]+-\d+-([A-Za-z0-9]+)\b/.exec(line);
     if (m) suffix = m[1];
+    const fb = /^\s+([\w-]+): BIGFU did not run it\b/.exec(line);
+    if (fb && !localFallbacks.includes(fb[1])) localFallbacks.push(fb[1]);
   }
   if (!suffix) return null;
   const searchRoots = roots || (cachedTempRoots ||= tempRoots());
   const dir = searchRoots.map((r) => path.join(r, `mav-gate.${suffix}`)).find(isDir);
-  if (!dir) return { found: false };
+  if (!dir) return { found: false, localFallbacks };
   const plan = (readText(path.join(dir, 'plan')) || '').split('\n').map((s) => s.trim()).filter(Boolean);
+  const playHost = plan[0] || null;
   const scenarios = plan.slice(3);
   const results = [];
   for (const name of scenarios) {
     const row = readText(path.join(dir, `sc-${name}.tsv`));
-    results.push(row === null ? { name, state: 'pending' } : parseScenarioRow(row.trim(), name));
+    const parsed = row === null ? { name, state: 'pending' } : parseScenarioRow(row.trim(), name);
+    if (localFallbacks.includes(parsed.name) || (playHost === 'bigfu' && parsed.host && parsed.host !== 'bigfu' && parsed.host !== 'none')) {
+      parsed.fallback = true;
+      if (!localFallbacks.includes(parsed.name)) localFallbacks.push(parsed.name);
+    }
+    results.push(parsed);
   }
   let claimed = [];
   try { claimed = fs.readdirSync(dir).filter((f) => f.startsWith('claimed-')).map((f) => f.replace(/^claimed-\d+-\d+-/, '')); } catch {}
   for (const r of results) if (r.state === 'pending' && claimed.includes(r.name)) r.state = 'running';
   return {
     found: true,
-    playHost: plan[0] || null,
+    playHost,
     lanes: Number(plan[1]) || null,
     unitHost: plan[2] || null,
     unit: unitSummary(readText(path.join(dir, 'unit.log'))),
     cancelled: fs.existsSync(path.join(dir, 'cancelled')),
+    localFallbacks,
     scenarios: results,
     counts: countScenarios(results),
   };
@@ -191,14 +203,31 @@ function countScenarios(results) {
   return c;
 }
 
-/** node:test prints `ℹ pass N` / `ℹ fail N` when the suite ends. */
-export function unitSummary(text) {
+/**
+ * node:test prints `ℹ pass N` / `ℹ fail N` when the suite ends. A remote unit
+ * run killed by bigfu-run timeout (exit 124) or SSH loss (exit 255) never
+ * reaches that summary footer; report it as failed with reason instead of
+ * claiming it is still running.
+ */
+export function unitSummary(text, { finished = false } = {}) {
   if (text === null || text === undefined) return { state: 'absent' };
   const pass = /^ℹ pass (\d+)/m.exec(text);
   const fail = /^ℹ fail (\d+)/m.exec(text);
-  if (!pass && !fail) return { state: 'running' };
-  const failed = fail ? Number(fail[1]) : 0;
-  return { state: failed ? 'failed' : 'passed', pass: pass ? Number(pass[1]) : null, fail: failed };
+  if (pass || fail) {
+    const failed = fail ? Number(fail[1]) : 0;
+    return { state: failed ? 'failed' : 'passed', pass: pass ? Number(pass[1]) : null, fail: failed };
+  }
+  const timedOut = /^\[bigfu\] timed out after (\d+s)/m.exec(text);
+  if (timedOut) return { state: 'failed', pass: null, fail: null, reason: `timed out (${timedOut[1]})` };
+  const lost = /^\[bigfu\] (?:lost the connection|error:)/m.exec(text);
+  if (lost) return { state: 'failed', pass: null, fail: null, reason: 'BIGFU unreachable' };
+  const exited = /^\[bigfu\] exit=(\d+)\b/m.exec(text);
+  if (exited && Number(exited[1]) !== 0) return { state: 'failed', pass: null, fail: null, reason: `exit ${exited[1]}` };
+  if (finished) {
+    if (!text.trim()) return { state: 'absent' };
+    return { state: 'failed', pass: null, fail: null, reason: 'did not finish' };
+  }
+  return { state: 'running' };
 }
 
 /** Receipts are named by tree; index them by commit, rebuilt when the dir changes. */
@@ -228,7 +257,7 @@ function evidenceFor(receiptsDir, commit, state) {
     return {
       kind: 'failure',
       dir,
-      unit: unitSummary(readText(path.join(dir, 'unit.log'))),
+      unit: unitSummary(readText(path.join(dir, 'unit.log')), { finished: true }),
       failedScenarios: rows.filter((r) => r.state === 'failed').map((r) => r.name),
       skippedScenarios: rows.filter((r) => r.state === 'skipped').length,
       scenarioCount: rows.length,
@@ -250,14 +279,65 @@ function evidenceFor(receiptsDir, commit, state) {
   };
 }
 
-function history(trainDir, receiptsDir) {
+function abortedTrainsFromLog(logText, recorded, activeCandidate) {
+  if (!logText) return [];
+  const lines = logText.split('\n');
+  const sections = [];
+  let cur = null;
+  for (const line of lines) {
+    const m = /^== (release\/train-[\w-]+?):?(?:\s|$)/.exec(line);
+    if (m) {
+      if (cur) sections.push(cur);
+      cur = { candidate: m[1], lines: [line] };
+    } else if (cur) {
+      cur.lines.push(line);
+    }
+  }
+  if (cur) sections.push(cur);
+  const out = [];
+  for (const s of sections) {
+    if (recorded.has(s.candidate) || s.candidate === activeCandidate) continue;
+    const boarded = [];
+    let commit = null;
+    let reason = 'stopped before recording a result';
+    for (const l of s.lines) {
+      const b = /^\s+boarded (\S+)/.exec(l);
+      if (b && !boarded.includes(b[1])) boarded.push(b[1]);
+      const g = /^\s*gating ([0-9a-f]{7,40})\b/.exec(l);
+      if (g) commit = g[1];
+      if (/getcwd: cannot access parent directories/.test(l)) reason = 'starting worktree removed';
+      else if (/push to BIGFU failed/i.test(l)) reason = 'push to BIGFU failed';
+      else if (/^\[bigfu\] cancelled\b/.test(l) && reason === 'stopped before recording a result') reason = 'cancelled before finishing';
+    }
+    const startedMs = candidateStartMs(s.candidate);
+    out.push({
+      candidate: s.candidate,
+      commit,
+      state: 'stopped',
+      at: null,
+      startedAt: startedMs ? new Date(startedMs).toISOString() : null,
+      durationMs: null,
+      members: boarded,
+      evidence: { kind: 'aborted', reason },
+      _sortMs: startedMs ?? 0,
+    });
+  }
+  return out;
+}
+
+function history(trainDir, receiptsDir, logText = '', activeCandidate = '') {
   const text = readText(path.join(trainDir, 'history.jsonl')) || '';
   const rows = [];
+  const recorded = new Set();
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
-    try { rows.push(JSON.parse(line)); } catch {}
+    try {
+      const parsed = JSON.parse(line);
+      rows.push(parsed);
+      if (parsed?.candidate) recorded.add(str(parsed.candidate));
+    } catch {}
   }
-  return rows.slice(-HISTORY_LIMIT).reverse().map((r) => {
+  const mapped = rows.map((r) => {
     const startedMs = candidateStartMs(r.candidate);
     const endedMs = ms(r.at);
     const state = str(r.state);
@@ -270,8 +350,14 @@ function history(trainDir, receiptsDir) {
       durationMs: startedMs && endedMs && endedMs >= startedMs ? endedMs - startedMs : null,
       members: members(r.members),
       evidence: evidenceFor(receiptsDir, str(r.commit), state),
+      _sortMs: endedMs ?? startedMs ?? 0,
     };
   });
+  const merged = [...mapped, ...abortedTrainsFromLog(logText, recorded, activeCandidate)]
+    .sort((a, b) => b._sortMs - a._sortMs)
+    .slice(0, HISTORY_LIMIT);
+  for (const r of merged) delete r._sortMs;
+  return merged;
 }
 
 /** Median and spread of how long trains that staged took. */
@@ -299,6 +385,54 @@ async function roadmapItems(repoPath, base, head) {
   return items;
 }
 
+/** Mtime-cached roadmap item locale index (`roadmap.toml` + `roadmap.archive.toml`). */
+const roadmapLocaleCache = new Map();
+function statMtime(file) { try { return fs.statSync(file).mtimeMs; } catch { return 0; } }
+function roadmapLocaleIndex(repoPath) {
+  const activeMtime = statMtime(path.join(repoPath, 'roadmap.toml'));
+  if (!activeMtime) return null;
+  const archiveMtime = statMtime(path.join(repoPath, 'roadmap.archive.toml'));
+  const sig = `${activeMtime}:${archiveMtime}`;
+  const cached = roadmapLocaleCache.get(repoPath);
+  if (cached && cached.sig === sig) return cached.byKey;
+  let loaded = null;
+  try { loaded = loadProjectRoadmap(repoPath); } catch { return null; }
+  if (!loaded) return null;
+  const byKey = new Map();
+  const repoName = path.basename(repoPath);
+  for (const rec of loaded.records) {
+    const info = {
+      id: rec.id,
+      planId: loaded.planId,
+      title: rec.row.summary ? (rec.locale ? (rec.row.description?.match(/\| Title: ([^|]+)/)?.[1]?.trim() || '') : '') : '',
+      state: rec.row.roadmap_state || null,
+      file: rec.locale.rel_file,
+      startLine: rec.locale.start_line,
+      endLine: rec.locale.end_line,
+      locale: `${rec.locale.rel_file}#L${rec.locale.start_line}-L${rec.locale.end_line}`,
+      deeplink: rec.locale.deeplink,
+    };
+    byKey.set(rec.id, info);
+    byKey.set(`${loaded.planId}/${rec.id}`, info);
+    byKey.set(`${repoName}/${rec.id}`, info);
+  }
+  if (roadmapLocaleCache.size > 64) roadmapLocaleCache.clear();
+  roadmapLocaleCache.set(repoPath, { sig, byKey });
+  return byKey;
+}
+
+function resolveRoadmapLocales(repoPath, items) {
+  if (!items?.length) return {};
+  const idx = roadmapLocaleIndex(repoPath);
+  if (!idx) return {};
+  const out = {};
+  for (const raw of items) {
+    const hit = idx.get(raw);
+    if (hit) out[raw] = hit;
+  }
+  return out;
+}
+
 /** The whole state of one repository's train, as the contract defines it. */
 export async function readTrainState(repoPath, { now = Date.now(), tempRoots: roots } = {}) {
   const repo = path.basename(repoPath);
@@ -311,11 +445,15 @@ export async function readTrainState(repoPath, { now = Date.now(), tempRoots: ro
   const conductorLine = (readText(path.join(trainDir, 'conductor')) || '').trim().split(/\s+/);
   const conductor = conductorLine[0] ? { pid: Number(conductorLine[0]) || null, since: conductorLine[1] || null, alive: pidAlive(conductorLine[0]) } : null;
 
+  const currentEndedMs = current && typeof current === 'object' ? ms(current.endedAt) : null;
+  const currentState = current && typeof current === 'object' ? str(current.state) : '';
+  const currentActive = Boolean(current?.branch) && !currentEndedMs && !['staged', 'failed', 'idle'].includes(currentState);
+
   const queue = entries(trainDir, 'queue');
   const riding = entries(trainDir, 'riding');
   const held = entries(trainDir, 'held');
   const done = entries(trainDir, 'done').slice(0, 20);
-  const past = history(trainDir, receiptsDir);
+  const past = history(trainDir, receiptsDir, logText, currentActive ? str(current.branch) : '');
   const typical = typicalDuration(past);
 
   // What staging serves: the last staged train. train.log names the URL.
@@ -325,9 +463,9 @@ export async function readTrainState(repoPath, { now = Date.now(), tempRoots: ro
   let train = null;
   if (current && typeof current === 'object' && current.branch) {
     const startedMs = ms(current.startedAt) ?? candidateStartMs(current.branch);
-    const endedMs = ms(current.endedAt);
-    const state = str(current.state);
-    const active = !endedMs && !['staged', 'failed', 'idle'].includes(state);
+    const endedMs = currentEndedMs;
+    const state = currentState;
+    const active = currentActive;
     const section = logSection(logText, current.branch);
     train = {
       candidate: str(current.branch),
@@ -345,7 +483,10 @@ export async function readTrainState(repoPath, { now = Date.now(), tempRoots: ro
   }
 
   const base = staging.commit;
-  await Promise.all([...queue, ...riding, ...held].map(async (e) => { e.roadmapItems = await roadmapItems(repoPath, base, e.head); }));
+  await Promise.all([...queue, ...riding, ...held].map(async (e) => {
+    e.roadmapItems = await roadmapItems(repoPath, base, e.head);
+    e.roadmapLocales = resolveRoadmapLocales(repoPath, e.roadmapItems);
+  }));
 
   return {
     contract: TRAIN_CONTRACT,
@@ -365,6 +506,7 @@ export async function readTrainState(repoPath, { now = Date.now(), tempRoots: ro
       trains: past.length,
       staged: past.filter((r) => r.state === 'staged').length,
       failed: past.filter((r) => r.state === 'failed').length,
+      stopped: past.filter((r) => r.state === 'stopped').length,
     },
   };
 }

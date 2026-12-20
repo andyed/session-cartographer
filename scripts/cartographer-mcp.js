@@ -431,6 +431,7 @@ function normalizeHit(row) {
     source: row.source || '',
     summary: flatten(row.summary),
     transcript_path: extras.transcript || null,
+    deeplink: extras.deeplink || null,
   };
 }
 
@@ -484,6 +485,7 @@ function hitLines(hit) {
   const type = hit.event_type ? `${hit.event_type} · ` : '';
   const lines = [`${String(hit.rank).padStart(2)}. ${date} · ${hit.project || '-'} · ${hit.provider || '?'} · ${type}`
     + `${clip(hit.summary, SUMMARY_CLIP)} · ${hit.event_id}`];
+  if (hit.deeplink && hit.deeplink.startsWith('file://')) lines.push(`    locale: ${hit.deeplink}`);
   if (TRANSCRIPT_SLICE.test(hit.event_id) && hit.transcript_path) lines.push(`    transcript: ${hit.transcript_path}`);
   return lines;
 }
@@ -628,6 +630,11 @@ async function toolGet(args, { signal }) {
     // because older rows carry no provider field and only the path tells.
     lines.push(`${record.event_id} · ${provider || '?'}`);
     const shown = { ...record };
+    const fileLocale = record.roadmap_locale?.deeplink
+      || (typeof record.deeplink === 'string' && record.deeplink.startsWith('file://') ? record.deeplink : null);
+    if (fileLocale) {
+      lines.push(`  locale: ${fileLocale}`);
+    }
     if (record.transcript_path_resolved || record.transcript_path) {
       if (record.transcript_path_status === 'compressed') {
         // Codex compressed the rollout; the Read tool would return zstd bytes.

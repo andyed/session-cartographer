@@ -16,7 +16,7 @@ schema = 1
 [roadmap]
 id = "session-cartographer"
 title = "Session Cartographer"
-current_phase = "v0-11-0"
+current_phase = "v0-11-1"
 
 # The release after 0.10.2 (tagged 2026-12-01). Andy, 2026-12-02: "add this to
 # our next release" for internals-recall-origin, which landed on main after
@@ -35,6 +35,15 @@ ended = 2026-12-09
 id = "v0-11-0"
 title = "0.11.0"
 goal = "Release trains in the Explorer, Cursor as a provider, and every agent's plugin copy on one build."
+ended = 2026-12-20
+
+# Andy, 2026-12-20: "seems like session carto should really care about roadmap
+# values and deep link to the locale", "does this warrant a carto release?",
+# "maybe with train fixes?" -> "yes".
+[[phase]]
+id = "v0-11-1"
+title = "0.11.1"
+goal = "Index roadmaip item values with #Lstart-Lend locales and surface train stall failures on /trains."
 ended = 2026-12-20
 
 # ---- Ranking ----
@@ -1127,3 +1136,35 @@ done_when = [
   { id = "recipe", text = "The carto skill holds the agent link recipe" },
   { id = "contract", text = "docs/RELEASE_TRAINS.md defines the source layout and carto.release-train/1" },
 ]
+closed = { resolution = "done", at = 2026-12-20, by = "agent", reason = "Shipped /trains, /api/trains (carto.release-train/1), carto skill link recipe, and docs/RELEASE_TRAINS.md in 0.11.0" }
+
+[[item.release-train-view.receipt]]
+satisfies = ["link", "recipe", "contract"]
+kind = "test"
+ref = "tests/unit/release-trains.test.js"
+at = 2026-12-20
+by = "agent"
+note = "Shipped in v0.11.0 (e997d67, 30dcfc5, 59f896e)"
+
+[item.roadmap-locales-and-train-fixes]
+title = "Index roadmaip item values with file://#Lstart-Lend locales across active and archive TOMLs, and diagnose stalled trains on /trains"
+kind = "feature"
+phase = "v0-11-1"
+relates = ["release-train-view"]
+docs = ["scripts/roadmap-source.js", "docs/RELEASE_TRAINS.md", "docs/LOG_SCHEMAS.md"]
+asked = "Andy, 2026-12-20: \"seems like session carto should really care about roadmap values and deep link to the locale\", \"does this warrant a carto release?\", \"maybe with train fixes?\""
+notes = "scripts/roadmap-source.js projects [item.<id>] records across roadmap.toml and sibling roadmap.archive.toml into session-milestones.jsonl (milestone_roadmap_item, provider roadmaip) and Qdrant with 1-based file://...#Lstart-Lend line spans; index-event.sh, search.js (rrfFuseMany), cartographer-mcp.js (recall and get), and log-tool-use.sh (git_commit Roadmap-Item trailers + background refresh on roadmap*.toml edits) preserve and print locale lines. On /trains, release-trains.js and ReleaseTrains.jsx resolve Roadmap-Item chips to exact #Lstart-Lend locales, report BIGFU unit timeouts/SSH drops as failed instead of running, suppress stale checkAlive errors after boarding, and surface Mac-fallback scenarios plus crashed train.log attempts that wrote no history.jsonl row."
+done_when = [
+  { id = "locales", text = "roadmap-source.js indexes roadmap.toml and roadmap.archive.toml items with 1-based file://...#Lstart-Lend spans, and MCP recall/get print locale lines across BM25 and Qdrant fusion" },
+  { id = "hook", text = "log-tool-use.sh attaches roadmap_items and #Lstart-Lend deeplink on git_commit Roadmap-Item trailers and refreshes roadmap-source.js on roadmap*.toml edits" },
+  { id = "trains", text = "/trains links Roadmap-Item chips with #Lstart-Lend locales, flags timed-out or disconnected BIGFU unit runs, suppresses riding checkAlive false alarms, and lists local fallbacks and stopped train.log runs" },
+]
+closed = { resolution = "done", at = 2026-12-20, by = "agent", reason = "Verified in roadmap-source.test.js, mcp-server.test.js, and release-trains.test.js, plus live recall/get and /api/trains on mavericks" }
+
+[[item.roadmap-locales-and-train-fixes.receipt]]
+satisfies = ["locales", "hook", "trains"]
+kind = "test"
+ref = "tests/unit/roadmap-source.test.js"
+at = 2026-12-20
+by = "agent"
+note = "Verified alongside tests/unit/release-trains.test.js and tests/unit/mcp-server.test.js"

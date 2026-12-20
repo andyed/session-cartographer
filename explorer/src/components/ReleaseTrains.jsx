@@ -16,7 +16,7 @@ const TONE = {
   passed: HUE.green, staged: HUE.green, pass: HUE.green,
   failed: HUE.red, fail: HUE.red,
   running: HUE.blue, gating: HUE.blue,
-  error: HUE.orange, 'passed-retry': HUE.yellow, held: HUE.orange,
+  error: HUE.orange, 'passed-retry': HUE.yellow, held: HUE.orange, stopped: HUE.orange,
   skipped: NEUTRAL, pending: NEUTRAL, absent: NEUTRAL,
 };
 const tone = (state) => TONE[state] || NEUTRAL;
@@ -39,13 +39,30 @@ function SessionLink({ id }) {
   );
 }
 
-function RoadmapChips({ items }) {
+function RoadmapChips({ repo, items, locales }) {
   if (!items?.length) return null;
   return (
     <span className="flex flex-wrap gap-1">
-      {items.map((item) => (
-        <span key={item} className="rounded border border-gray-700 px-1.5 font-mono text-xs leading-5 text-muted" title="Roadmap-Item trailer on this branch's commits">{item}</span>
-      ))}
+      {items.map((item) => {
+        const loc = locales?.[item];
+        const query = loc?.id || item.split('/').pop();
+        const params = new URLSearchParams();
+        if (repo) params.set('project', repo);
+        if (query) params.set('q', query);
+        const tip = loc
+          ? `${loc.title ? `${loc.title} · ` : ''}${loc.locale}`
+          : 'Roadmap-Item trailer on this branch';
+        return (
+          <a
+            key={item}
+            href={`${BASE}?${params}`}
+            className="inline-flex min-h-11 items-center rounded border border-gray-700 px-1.5 font-mono text-xs text-link hover:underline"
+            title={tip}
+          >
+            {item}{loc ? `#L${loc.startLine}` : ''}
+          </a>
+        );
+      })}
     </span>
   );
 }
@@ -88,10 +105,17 @@ function ScenarioStrip({ gate }) {
   if (!gate.found) return <p className="text-xs text-muted">The gate's working directory is not on this machine; progress shows when the train ends.</p>;
   const c = gate.counts;
   const unit = gate.unit;
+  const unitLabel = unit.state === 'passed'
+    ? `${unit.pass} pass`
+    : unit.state === 'failed'
+      ? (unit.fail != null ? `${unit.fail} fail` : (unit.reason || 'failed'))
+      : unit.state === 'absent'
+        ? 'not started'
+        : 'running';
   return (
     <div className="space-y-2">
       <p className="text-sm text-gray-200">
-        Unit tests <Badge state={unit.state === 'absent' ? 'pending' : unit.state}>{unit.state === 'passed' ? `${unit.pass} pass` : unit.state === 'failed' ? `${unit.fail} fail` : unit.state === 'absent' ? 'not started' : 'running'}</Badge>
+        Unit tests <Badge state={unit.state === 'absent' ? 'pending' : unit.state}>{unitLabel}</Badge>
         <span className="ml-3">Playtests</span> <span className="font-medium text-gray-100">{c.passed + c.failed}/{c.total}</span>
         <span className="text-muted"> done{c.running ? ` · ${c.running} running` : ''}{c.retried ? ` · ${c.retried} passed on a retry` : ''}{c.skipped ? ` · ${c.skipped} skipped` : ''}</span>
         {c.failed > 0 && <span className="ml-2" style={{ color: HUE.red }}>{c.failed} failed</span>}
@@ -99,7 +123,7 @@ function ScenarioStrip({ gate }) {
       </p>
       <ul className="flex flex-wrap gap-1" aria-label="Playtest scenarios">
         {gate.scenarios.map((s) => (
-          <li key={s.name} title={`${s.name}: ${s.state}${s.attempts > 1 ? ` (${s.attempts} attempts)` : ''}`}
+          <li key={s.name} title={`${s.name}: ${s.state}${s.attempts > 1 ? ` (${s.attempts} attempts)` : ''}${s.fallback ? ' · local fallback' : ''}`}
             className="h-4 w-4 rounded-sm border"
             style={{
               borderColor: tone(s.state),
@@ -110,6 +134,9 @@ function ScenarioStrip({ gate }) {
           </li>
         ))}
       </ul>
+      {gate.localFallbacks?.length > 0 && (
+        <p className="text-xs" style={{ color: HUE.orange }}>Local fallback ({gate.localFallbacks.length}): {gate.localFallbacks.join(', ')}</p>
+      )}
       {c.failed > 0 && (
         <p className="text-xs" style={{ color: HUE.red }}>Failed: {gate.scenarios.filter((s) => s.state === 'failed').map((s) => s.name).join(', ')}</p>
       )}
@@ -119,7 +146,8 @@ function ScenarioStrip({ gate }) {
 
 function CheckState({ entry }) {
   if (!entry.check) return null;
-  const stale = entry.check === 'running' && entry.checkAlive === false;
+  if (entry.bucket !== 'queue' && entry.check === 'running') return null;
+  const stale = entry.bucket === 'queue' && entry.check === 'running' && entry.checkAlive === false;
   const state = stale ? 'error' : entry.check;
   return (
     <span className="inline-flex items-center gap-1 text-xs text-muted" title={entry.checkReason || entry.checkLog || ''}>
@@ -129,14 +157,14 @@ function CheckState({ entry }) {
   );
 }
 
-function EntryRow({ entry, now, children }) {
+function EntryRow({ repo, entry, now, children }) {
   return (
     <li className="rounded border border-gray-800 bg-gray-900/40 px-3 py-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="font-mono text-sm text-gray-100">{entry.branch}</span>
         {entry.head && <span className="font-mono text-xs text-muted">{short(entry.head)}</span>}
         <CheckState entry={entry} />
-        <RoadmapChips items={entry.roadmapItems} />
+        <RoadmapChips repo={repo} items={entry.roadmapItems} locales={entry.roadmapLocales} />
         <span className="ml-auto flex items-center gap-3 text-xs text-muted">
           {entry.at && <span title={entry.at}>readied {formatAgo(entry.at, now)}</span>}
           <SessionLink id={entry.session} />
@@ -155,11 +183,14 @@ function HistoryRow({ row }) {
     detail = `${ev.unit?.pass ?? '?'} unit pass · ${ev.playtest?.scenarios ?? '?'} scenarios, ${ev.playtest?.checks ?? '?'} checks${ev.playtest?.retried?.length ? ` · retried ${ev.playtest.retried.join(', ')}` : ''}`;
   } else if (ev?.kind === 'failure') {
     const parts = [];
-    if (ev.unit?.state === 'failed') parts.push(`${ev.unit.fail} unit fail`);
+    if (ev.unit?.state === 'failed') parts.push(ev.unit.fail != null ? `${ev.unit.fail} unit fail` : `unit ${ev.unit.reason || 'failed'}`);
     if (ev.failedScenarios.length) parts.push(`failed: ${ev.failedScenarios.join(', ')}`);
     if (ev.skippedScenarios) parts.push(`${ev.skippedScenarios} skipped`);
     detail = parts.join(' · ') || 'no failing scenario recorded';
+  } else if (ev?.kind === 'aborted') {
+    detail = ev.reason || 'stopped before recording a result';
   }
+  const detailColor = row.state === 'failed' ? HUE.red : row.state === 'stopped' ? HUE.orange : NEUTRAL;
   return (
     <tr className="border-t border-gray-800 align-top">
       <td className="py-1.5 pr-3"><Badge state={row.state} /></td>
@@ -168,8 +199,8 @@ function HistoryRow({ row }) {
       </td>
       <td className="py-1.5 pr-3 text-xs text-gray-200 whitespace-nowrap">{formatDuration(row.durationMs)}</td>
       <td className="py-1.5 pr-3 font-mono text-xs text-gray-100">{row.members.join(' ')}</td>
-      <td className="py-1.5 text-xs" style={{ color: row.state === 'failed' ? HUE.red : NEUTRAL }}>
-        <span className="font-mono">{short(row.commit)}</span>{detail ? ` · ${detail}` : ''}
+      <td className="py-1.5 text-xs" style={{ color: detailColor }}>
+        <span className="font-mono">{short(row.commit) || '—'}</span>{detail ? ` · ${detail}` : ''}
       </td>
     </tr>
   );
@@ -206,7 +237,7 @@ function TrainState({ s, now }) {
             {!t.active && <p className="text-xs text-muted">ended {formatAgo(t.endedAt, now)} after {formatDuration(t.elapsedMs)}{t.reason ? ` · ${t.reason}` : ''}</p>}
             <ScenarioStrip gate={t.gate} />
             {s.riding.length > 0 && (
-              <ul className="space-y-1">{s.riding.map((e) => <EntryRow key={e.branch} entry={e} now={now} />)}</ul>
+              <ul className="space-y-1">{s.riding.map((e, i) => <EntryRow key={`${e.branch}@${e.head || i}`} repo={s.repo} entry={e} now={now} />)}</ul>
             )}
             {t.log?.length > 0 && (
               <details>
@@ -220,15 +251,15 @@ function TrainState({ s, now }) {
 
       <Section title="Queue" count={s.queue.length}>
         {s.queue.length ? (
-          <ol className="space-y-1">{s.queue.map((e) => <EntryRow key={e.branch} entry={e} now={now} />)}</ol>
+          <ol className="space-y-1">{s.queue.map((e, i) => <EntryRow key={`${e.branch}@${e.head || i}`} repo={s.repo} entry={e} now={now} />)}</ol>
         ) : <p className="text-sm text-muted">Nothing waiting. The next branch readied boards the next train.</p>}
       </Section>
 
       {s.held.length > 0 && (
         <Section title="Held" count={s.held.length}>
           <ul className="space-y-1">
-            {s.held.map((e) => (
-              <EntryRow key={e.branch} entry={e} now={now}>
+            {s.held.map((e, i) => (
+              <EntryRow key={`${e.branch}@${e.head || i}`} repo={s.repo} entry={e} now={now}>
                 {e.reason && <p className="mt-1 text-xs" style={{ color: HUE.orange }}>{e.reason}</p>}
                 {e.heldAt && <p className="text-xs text-muted" title={e.heldAt}>held {formatAgo(e.heldAt, now)}</p>}
               </EntryRow>
@@ -238,7 +269,7 @@ function TrainState({ s, now }) {
       )}
 
       <Section title="Recent trains" count={s.history.length}>
-        <p className="text-xs text-muted">{s.stats.staged} staged, {s.stats.failed} failed in the last {s.stats.trains}.</p>
+        <p className="text-xs text-muted">{s.stats.staged} staged, {s.stats.failed} failed{s.stats.stopped ? `, ${s.stats.stopped} stopped` : ''} in the last {s.stats.trains}.</p>
         <div className="overflow-x-auto">
           <table className="w-full text-left">
             <thead>

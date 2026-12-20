@@ -856,6 +856,8 @@ emit_row() {
       --arg commit_type "${COMMIT_TYPE:-}" \
       --arg commit_url "${COMMIT_URL:-}" \
       --arg commit_action "${COMMIT_ACTION:-}" \
+      --arg deeplink "${DEEPLINK:-}" \
+      --arg roadmap_items "${ROADMAP_ITEMS:-}" \
       --argjson diff_shape "${DIFF_SHAPE:-null}" \
       --arg parent_id "$PARENT_ID" \
       --argjson salience "${SALIENCE:-0.5}" \
@@ -863,10 +865,14 @@ emit_row() {
         + if $commit_type != "" then {commit_type: $commit_type} else {} end
         + if $commit_url != "" then {commit_url: $commit_url} else {} end
         + if $commit_action != "" then {commit_action: $commit_action} else {} end
+        + if $deeplink != "" then {deeplink: $deeplink} else {} end
+        + if $roadmap_items != "" then {roadmap_items: ($roadmap_items | split(","))} else {} end
         + if $parent_id != "" then {parent_event_id: $parent_id} else {} end),
        ({event_id: $eid, timestamp: $ts, type: $type, provider: $provider, session_id: $session, project: $project, cwd: $cwd, summary: $summary, transcript_path: $transcript, diff_shape: $diff_shape, related_ids: [], salience: $salience}
         + if $commit_type != "" then {commit_type: $commit_type} else {} end
         + if $commit_action != "" then {commit_action: $commit_action} else {} end
+        + if $deeplink != "" then {deeplink: $deeplink} else {} end
+        + if $roadmap_items != "" then {roadmap_items: ($roadmap_items | split(","))} else {} end
         + if $parent_id != "" then {parent_event_id: $parent_id} else {} end)')
   case "$rows" in *"$nl"*) ;; *) return 0 ;; esac
   tool_row=${rows%%"$nl"*}
@@ -890,7 +896,80 @@ emit_row() {
 # Files, diff shape, type, salience, summary and URL for COMMIT_HASH, with
 # COMMIT_MSG its subject and GIT_REPO the repo holding it (empty when only
 # stdout named the commit). One definition for the reflog's rows and HEAD's.
+# Locate `[item.<id>]` (and contiguous `[[item.<id>.*]]`) line span in
+# roadmap.toml or roadmap.archive.toml using dependency-free POSIX awk.
+roadmap_item_locale() {
+  local repo="$1" item_id="$2" f span
+  [ -n "$repo" ] && [ -n "$item_id" ] || return 0
+  for f in "roadmap.toml" "roadmap.archive.toml"; do
+    [ -f "$repo/$f" ] || continue
+    span=$(LC_ALL=C awk -v want="$item_id" '
+      BEGIN { multi = ""; active = 0; s = 0; last = 0 }
+      {
+        line = $0
+        if (multi != "") {
+          if (line ~ /[^[:space:]]/) last = NR
+          p = index(line, multi)
+          if (p > 0) multi = ""
+          next
+        }
+        sub(/^[[:space:]]+/, "", line)
+        if (substr(line, 1, 1) == "[") {
+          hdr = line
+          sub(/[[:space:]]*(#.*)?$/, "", hdr)
+          if (hdr ~ /^\[item\./ || hdr ~ /^\[\[item\./) {
+            id = hdr
+            sub(/^\[\[?item\./, "", id)
+            sub(/\].*$/, "", id)
+            sub(/\..*$/, "", id)
+            gsub(/^["'\'']|["'\'']$/, "", id)
+            if (id == want) {
+              if (!active) { active = 1; s = NR }
+              last = NR
+            } else if (active) {
+              printf "%d-%d", s, last; found = 1; exit
+            }
+          } else if (active) {
+            printf "%d-%d", s, last; found = 1; exit
+          }
+        } else if (active && line != "" && substr(line, 1, 1) != "#") {
+          last = NR
+        }
+        if (index(line, "\"\"\"") > 0) {
+          c = gsub(/"""/, "\"\"\"", line)
+          if (c % 2 == 1) multi = "\"\"\""
+        } else if (index(line, "'\'''\'''\''") > 0) {
+          c = gsub(/'\'''\'''\''/, "'\'''\'''\''", line)
+          if (c % 2 == 1) multi = "'\'''\'''\''"
+        }
+      }
+      END { if (active && !found) printf "%d-%d", s, (last >= s ? last : s) }
+    ' "$repo/$f" 2>/dev/null)
+    if [ -n "$span" ]; then
+      local s_line=${span%-*} e_line=${span#*-}
+      printf '%s#L%s-L%s|file://%s/%s#L%s-L%s' "$f" "$s_line" "$e_line" "$repo" "$f" "$s_line" "$e_line"
+      return 0
+    fi
+  done
+}
+
+refresh_roadmap_index() {
+  local repo="$1" flist="$2"
+  [ -n "$repo" ] && [ -d "$repo" ] || return 0
+  case ",$flist," in
+    *roadmap.toml*|*roadmap.archive.toml*)
+      local rsrc
+      rsrc=$(cartographer_script roadmap-source.js)
+      if [ -n "$rsrc" ] && command -v node >/dev/null 2>&1; then
+        nohup node "$rsrc" --project-dir "$repo" --write >/dev/null 2>&1 </dev/null &
+      fi
+      ;;
+  esac
+}
+
 commit_fields() {
+  ROADMAP_ITEMS=""
+  DEEPLINK=""
   # Get changed files from the commit if we can
   # The first twenty paths, comma-joined; the same list `head -20 | tr | sed`
   # built, counted the same way below (a comma inside a path counts twice,
@@ -936,6 +1015,30 @@ EOF
 
   SUMMARY="[${COMMIT_TYPE}] Commit ${COMMIT_HASH}: ${COMMIT_MSG}"
   [ -n "$CHANGED_FILES" ] && SUMMARY="${SUMMARY} | files: ${CHANGED_FILES}"
+  if [ -n "$COMMIT_HASH" ] && [ -n "$GIT_REPO" ]; then
+    local trailers raw_item bare_id loc short_loc dlink r_disp=""
+    trailers=$(git -C "$GIT_REPO" log -1 --format='%(trailers:key=Roadmap-Item,valueonly,separator=,)' "$COMMIT_HASH" 2>/dev/null | tr '\n' ',')
+    IFS=','
+    for raw_item in $trailers; do
+      raw_item=$(printf '%s' "$raw_item" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+      [ -n "$raw_item" ] || continue
+      ROADMAP_ITEMS="${ROADMAP_ITEMS:+$ROADMAP_ITEMS,}$raw_item"
+      bare_id=${raw_item#*/}
+      bare_id=${bare_id%%#*}
+      loc=$(roadmap_item_locale "$GIT_REPO" "$bare_id")
+      if [ -n "$loc" ]; then
+        short_loc=${loc%%|*}
+        dlink=${loc#*|}
+        [ -z "$DEEPLINK" ] && DEEPLINK="$dlink"
+        r_disp="${r_disp:+$r_disp, }${raw_item} (${short_loc})"
+      else
+        r_disp="${r_disp:+$r_disp, }${raw_item}"
+      fi
+    done
+    unset IFS
+    [ -n "$r_disp" ] && SUMMARY="${SUMMARY} | roadmap: ${r_disp}"
+    refresh_roadmap_index "$GIT_REPO" "$CHANGED_FILES"
+  fi
   TYPE="git_commit"
 
   # Salience by commit type — feature/fix carry more strategic weight
@@ -992,6 +1095,7 @@ case "$TOOL_NAME" in
     SUMMARY="Modified: $FILE_PATH"
     TYPE="tool_file_edit"
     SALIENCE="0.4"
+    [ -n "$CARTO_TOPLEVEL" ] && refresh_roadmap_index "$CARTO_TOPLEVEL" "$FILE_PATH"
     ;;
   Bash)
     [ -z "$COMMAND_IN" ] && exit 0
@@ -1162,6 +1266,7 @@ EOF
       SUMMARY="Modified: $BASH_WRITES (via bash)"
       TYPE="tool_file_edit"
       SALIENCE="0.4"
+      [ -n "$CARTO_TOPLEVEL" ] && refresh_roadmap_index "$CARTO_TOPLEVEL" "$BASH_WRITES"
     else
       SUMMARY="Ran: $(cartographer_head_c "$COMMAND" 200)"
       TYPE="tool_bash"

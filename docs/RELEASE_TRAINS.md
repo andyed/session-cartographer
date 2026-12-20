@@ -112,23 +112,24 @@ UI-host route does.
   "train": {                                                                  // current.json, or null
     "candidate", "state", "active", "commit", "startedAt", "endedAt", "reason",
     "members": ["branch"], "elapsedMs",
-    "gate": null | { "found": false } | {
-      "found": true, "playHost", "lanes", "unitHost", "cancelled",
-      "unit": { "state": "absent|running|passed|failed", "pass", "fail" },
-      "scenarios": [{ "name", "state": "pending|running|passed|passed-retry|failed|skipped", "attempts", "exit", "host" }],
+    "gate": null | { "found": false, "localFallbacks": [] } | {
+      "found": true, "playHost", "lanes", "unitHost", "cancelled", "localFallbacks": ["scenario"],
+      "unit": { "state": "absent|running|passed|failed", "pass", "fail", "reason" },
+      "scenarios": [{ "name", "state": "pending|running|passed|passed-retry|failed|skipped", "attempts", "exit", "host", "fallback" }],
       "counts": { "total", "passed", "failed", "skipped", "running", "pending", "retried" }
     },
     "log": ["last 14 lines of this train's train.log section"]
   },
   "riding": [Entry], "queue": [Entry], "held": [Entry], "recentlyLanded": [Entry],
-  "history": [{ "candidate", "commit", "state", "at", "startedAt", "durationMs", "members",
-               "evidence": null | { "kind": "receipt", … } | { "kind": "failure", "unit", "failedScenarios", "skippedScenarios", … } }],
+  "history": [{ "candidate", "commit", "state": "staged|failed|stopped", "at", "startedAt", "durationMs", "members",
+               "evidence": null | { "kind": "receipt", … } | { "kind": "failure", "unit", "failedScenarios", "skippedScenarios", … } | { "kind": "aborted", "reason" } }],
   "typical": { "n", "medianMs", "p25Ms", "p75Ms", "minMs", "maxMs" } | null,  // staged trains only
-  "stats":   { "trains", "staged", "failed" }
+  "stats":   { "trains", "staged", "failed", "stopped" }
 }
 // Entry: { bucket, branch, head, note, session, at,
 //          check, checkReason, checkLog, checkedAt, checkAlive,
-//          reason, heldAt, candidate, candidateCommit, stagedAt, roadmapItems: [] }
+//          reason, heldAt, candidate, candidateCommit, stagedAt,
+//          roadmapItems: [], roadmapLocales: { [item]: { id, planId, title, state, file, startLine, endLine, locale, deeplink } } }
 ```
 
 Derivations, so a reader knows what each number is:
@@ -138,8 +139,14 @@ Derivations, so a reader knows what each number is:
 - `typical` is the spread of staged trains in the last 40, not failed ones: a
   failed train often ends early.
 - Queue order is readied order (`at`), which is boarding order.
-- `checkAlive: false` marks a `running` check whose process is gone; the train
-  itself treats that as an error at boarding time.
+- `checkAlive: false` marks a queued `running` check whose process is gone; once a
+  branch boards (`riding`) or is held, `checkAlive` is `null`.
+- A `train.log` section (`== release/train-…`) that is not active and wrote no
+  `history.jsonl` row appears in `history` as `state: "stopped"` with
+  `evidence: { kind: "aborted", reason }`.
+- `roadmapLocales` resolves each `Roadmap-Item` trailer against the repository's
+  `roadmap.toml` and `roadmap.archive.toml` (mtime-cached, read-only), carrying
+  1-based `startLine`/`endLine` and `file://…#Lstart-Lend` deeplinks.
 - History is newest first, capped at 40 rows.
 
 A breaking change to these fields bumps the contract to `/2`.

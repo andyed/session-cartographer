@@ -146,13 +146,14 @@ Session lifecycle events with deep links.
 |-------|------|-------------|
 | `event_id` | string | |
 | `timestamp` | ISO 8601 | |
-| `milestone` | string | `compaction_auto`, `compaction_manual`, `session_end_*`, `agent_Explore`, `agent_Plan` |
+| `milestone` | string | `compaction_auto`, `compaction_manual`, `session_end_*`, `agent_Explore`, `agent_Plan`, `roadmap_item` |
 | `description` | string | Human-readable description |
 | `session_id` | string | |
-| `transcript_path` | string | |
-| `deeplink` | string | `claude-history://session/{encoded_path}` |
+| `transcript_path` | string | Session transcript JSONL, or absolute `roadmap.toml` / `roadmap.archive.toml` path for `roadmap_item` rows |
+| `deeplink` | string | `claude-history://session/{encoded_path}` or `file:///.../roadmap(.archive).toml#Lstart-Lend` |
 | `project` | string | |
-| `event` | string | Hook trigger: `PreCompact`, `SessionEnd`, `SubagentStop` |
+| `event` | string | Hook trigger: `PreCompact`, `SessionEnd`, `SubagentStop` (absent on `roadmap_item` projections from `scripts/roadmap-source.js`) |
+| `roadmap_item` | string | `roadmap_item` only: item ID from `[item.<id>]` (`roadmap_id`, `roadmap_state`, `roadmap_stage`, `roadmap_kind`, and `roadmap_locale` travel beside it) |
 | `git_branch` | string | Current branch at event time |
 | `git_dirty_files` | number | Count of uncommitted changes |
 | `recent_commits` | string | Last 5 commits (pipe-delimited oneline) |
@@ -172,6 +173,7 @@ File edits and bash commands. Opt-in via `CARTOGRAPHER_LOG_TOOL_USE=true`.
 | `commit_type` | string | Git commits only: `feature`, `fix`, `refactor`, `enhancement`, `docs`, `test`, `chore`, `perf`, `ci`, `style`, `revert`, `other` |
 | `commit_url` | string | Git commits only: GitHub commit URL |
 | `commit_action` | string | Git commits read from the reflog only: `commit`, `amend`, `merge`, `cherry-pick`, `revert`, `am`. Also on the changelog.jsonl row. Absent when the hook read HEAD (Codex, or a payload without `duration_ms`) |
+| `roadmap_items` | string[] | Git commits with `Roadmap-Item:` trailers only: normalized trailer IDs; `deeplink` carries the first item's `file://...#Lstart-Lend` locale in `roadmap.toml` or `roadmap.archive.toml` |
 | `project` | string | |
 | `cwd` | string | |
 | `session` | string | |
