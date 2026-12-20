@@ -40,7 +40,7 @@ Cursor JSONL/SQLite ──> cursor-source ─┼─> normalized JSONL turns/even
 
 | Boundary | Claude | Codex | Antigravity | Cursor | Shared output |
 |---|---|---|---|---|---|
-| Plugin manifest | `.claude-plugin/plugin.json` | `.codex-plugin/plugin.json` | `.antigravity-plugin/plugin.json` + root `hooks.json` + `mcp_config.json` | `hooks/cursor-hooks.json` (user `~/.cursor/hooks.json` or project `.cursor/hooks.json`) | Same skills, MCP, and hooks |
+| Plugin manifest | `.claude-plugin/plugin.json` | `.codex-plugin/plugin.json` | `.antigravity-plugin/plugin.json` + root `hooks.json` + `mcp_config.json` | `.cursor-plugin/plugin.json` + root `mcp.json` + `hooks/cursor-hooks.json` | Same skills, MCP, and hooks |
 | Transcript root | `~/.claude/projects` | `~/.codex/sessions` (+ `archived_sessions`) | `~/.gemini/antigravity/brain` (+ `-ide`/`-cli`) | `~/.cursor/projects/*/agent-transcripts` and `state.vscdb` bubbles | Normalized `transcript` events |
 | Turn adapter | `transcript-to-turns.awk` | `codex-transcript-to-turns.awk` | `antigravity-transcript-to-turns.awk` | `cursor-source.js` | One JSON object per user turn |
 | Natural end | `SessionEnd` | No equivalent currently | No equivalent currently | No equivalent currently | Provider-specific lifecycle event |

@@ -15,8 +15,10 @@ for required in \
   "$PLUGIN/.codex-plugin/plugin.json" \
   "$PLUGIN/.claude-plugin/plugin.json" \
   "$PLUGIN/.antigravity-plugin/plugin.json" \
+  "$PLUGIN/.cursor-plugin/plugin.json" \
   "$PLUGIN/.mcp.json" \
   "$PLUGIN/mcp_config.json" \
+  "$PLUGIN/mcp.json" \
   "$PLUGIN/hooks.json" \
   "$PLUGIN/hooks/antigravity-hook-bridge.cjs" \
   "$PLUGIN/hooks/cursor-hook-bridge.cjs" \

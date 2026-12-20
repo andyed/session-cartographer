@@ -363,7 +363,7 @@ test('a child that exits while a process it started holds its pipes still answer
   assert.ok(elapsed < 3000, `answered after ${elapsed} ms, when the holder exited`);
 });
 
-test('the plugin registers the server for Claude Code, Codex, and Antigravity, and the mirror is byte-identical', () => {
+test('the plugin registers the server for Claude Code, Codex, Antigravity, and Cursor, and the mirror is byte-identical', () => {
   const claude = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.mcp.json'), 'utf8')).mcpServers.cartographer;
   assert.equal(claude.command, 'node');
   assert.deepEqual(claude.args, ['${CLAUDE_PLUGIN_ROOT}/scripts/cartographer-mcp.js']);
@@ -378,6 +378,12 @@ test('the plugin registers the server for Claude Code, Codex, and Antigravity, a
   // Antigravity reads plugin-root mcp_config.json and expands ${PLUGIN_ROOT}.
   const agy = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'mcp_config.json'), 'utf8')).mcpServers.cartographer;
   assert.deepEqual(agy, { command: 'node', args: ['${PLUGIN_ROOT}/scripts/cartographer-mcp.js'] });
+
+  // Cursor reads plugin-root mcp.json. ${PLUGIN_ROOT} is not expanded there.
+  const cursor = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'mcp.json'), 'utf8')).mcpServers.cartographer;
+  assert.deepEqual(cursor, { command: 'node', args: ['${CURSOR_PLUGIN_ROOT}/scripts/cartographer-mcp.js'] });
+  assert.equal(JSON.stringify(cursor).includes('${PLUGIN_ROOT}'), false);
+  assert.equal(JSON.stringify(cursor).includes('${CLAUDE_PLUGIN_ROOT}'), false);
 
   for (const name of ['cartographer-mcp.js', 'recall-presentation.js', 'facts-render.js', 'cartographer-facts.js', 'sentinels.js']) {
     // Buffer.equals, not deepEqual: on a drift, deepEqual diffs two ~50 KB

@@ -235,6 +235,36 @@ describe('Antigravity plugin manifest', () => {
   });
 });
 
+describe('Cursor plugin manifest', () => {
+  test('points hooks at cursor-hooks.json and mcp.json at ${CURSOR_PLUGIN_ROOT}', () => {
+    const manifestPath = join(ROOT, 'plugins', 'session-cartographer', '.cursor-plugin', 'plugin.json');
+    const mcpPath = join(ROOT, 'plugins', 'session-cartographer', 'mcp.json');
+    const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    const mcp = JSON.parse(readFileSync(mcpPath, 'utf8'));
+
+    const allowed = new Set([
+      'name', 'description', 'version', 'author', 'homepage', 'repository',
+      'license', 'keywords', 'logo', 'rules', 'agents', 'skills', 'commands',
+      'hooks', 'mcpServers', 'variables',
+    ]);
+    for (const key of Object.keys(manifest)) {
+      assert.ok(allowed.has(key), `Unexpected Cursor plugin.json field: ${key}`);
+    }
+    assert.equal(manifest.name, 'session-cartographer');
+    assert.equal(manifest.version, pkg.version);
+    // Default discovery would load Claude's hooks/hooks.json.
+    assert.equal(manifest.hooks, './hooks/cursor-hooks.json');
+    assert.equal(manifest.mcpServers, './mcp.json');
+    assert.deepEqual(mcp.mcpServers.cartographer, {
+      command: 'node',
+      args: ['${CURSOR_PLUGIN_ROOT}/scripts/cartographer-mcp.js'],
+    });
+    assert.equal(JSON.stringify(mcp).includes('${PLUGIN_ROOT}'), false);
+    assert.equal(JSON.stringify(mcp).includes('${CLAUDE_PLUGIN_ROOT}'), false);
+  });
+});
+
 describe('shared hook configuration', () => {
   test('contains no unsupported async handlers and registers lifecycle bridges', () => {
     const config = JSON.parse(readFileSync(HOOK_CONFIG, 'utf8'));

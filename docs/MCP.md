@@ -357,6 +357,27 @@ the runtime omits it from the stdio MCP child, rows record `attribution_status:
 Live capture hooks ship alongside MCP in plugin-root `hooks.json` via
 `hooks/antigravity-hook-bridge.cjs`.
 
+### Cursor
+
+The plugin ships `.cursor-plugin/plugin.json` and plugin-root `mcp.json`,
+which registers the same stdio server using `${CURSOR_PLUGIN_ROOT}`:
+
+```json
+{
+  "mcpServers": {
+    "cartographer": {
+      "command": "node",
+      "args": ["${CURSOR_PLUGIN_ROOT}/scripts/cartographer-mcp.js"]
+    }
+  }
+}
+```
+
+Grok Build does not expand `${PLUGIN_ROOT}` in plugin `mcp.json`. The
+manifest points `hooks` at `hooks/cursor-hooks.json` so default discovery
+does not load Claude's `hooks/hooks.json`. Live Cursor MCP still records
+`no_session`: the server process does not receive the conversation id.
+
 ### Hermes
 
 Not registered by this repository. A Hermes MCP entry for the same command

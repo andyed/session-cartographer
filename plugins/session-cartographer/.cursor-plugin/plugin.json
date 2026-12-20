@@ -1,0 +1,20 @@
+{
+  "name": "session-cartographer",
+  "version": "0.10.3",
+  "description": "Search and explore shared Claude Code, Codex, Antigravity, and Cursor session history",
+  "author": {
+    "name": "Andy Edmonds"
+  },
+  "homepage": "https://github.com/andyed/session-cartographer",
+  "repository": "https://github.com/andyed/session-cartographer",
+  "license": "MIT",
+  "keywords": [
+    "search",
+    "history",
+    "session",
+    "memory",
+    "hooks"
+  ],
+  "hooks": "./hooks/cursor-hooks.json",
+  "mcpServers": "./mcp.json"
+}

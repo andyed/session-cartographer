@@ -24,7 +24,7 @@ claude plugin install session-cartographer@session-cartographer
 # That's it. Hooks auto-register, /remember works with grep.
 ```
 
-Cursor Agents Window MCP and hooks are documented separately from the Claude
+Cursor Agents Window plugin install is documented separately from the Claude
 plugin install: see [RELEASE_INSTALL.md](RELEASE_INSTALL.md#cursor).
 
 

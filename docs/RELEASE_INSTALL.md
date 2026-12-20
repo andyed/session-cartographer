@@ -102,10 +102,19 @@ Grok Build Agents Window documents these install surfaces:
   use `${CURSOR_PLUGIN_ROOT}`; `${PLUGIN_ROOT}` is not expanded. Plugin hooks
   run from the plugin install directory.
 
-This bundle does not yet ship `.cursor-plugin/plugin.json` or a plugin-root
-`mcp.json`. The Claude MCP file is `.mcp.json` and points at
-`${CLAUDE_PLUGIN_ROOT}`. Native Cursor hooks live in
-`hooks/cursor-hooks.json`, whose commands are relative to the plugin root
+This bundle ships a Grok Build plugin: `.cursor-plugin/plugin.json`,
+plugin-root `mcp.json` using `${CURSOR_PLUGIN_ROOT}`, and `hooks` pointed at
+`hooks/cursor-hooks.json`. Default discovery would otherwise load Claude's
+`hooks/hooks.json`. From the extracted directory:
+
+```bash
+mkdir -p ~/.cursor/plugins/local
+cp -R "$PWD/plugins/session-cartographer" ~/.cursor/plugins/local/session-cartographer
+```
+
+Restart Cursor, or run Developer: Reload Window. The Claude MCP file is
+`.mcp.json` and points at `${CLAUDE_PLUGIN_ROOT}`. Native Cursor hooks live
+in `hooks/cursor-hooks.json`, whose commands are relative to the plugin root
 (`node ./hooks/cursor-hook-bridge.cjs …`). Copying that file unchanged into
 `.cursor/hooks.json` will not find the bridge, because project hooks run from
 the project root. Point the commands at the installed plugin directory. Do
