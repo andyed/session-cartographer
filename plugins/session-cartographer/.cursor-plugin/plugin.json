@@ -1,6 +1,6 @@
 {
   "name": "session-cartographer",
-  "version": "0.11.1",
+  "version": "0.11.2",
   "description": "Search and explore shared Claude Code, Codex, Antigravity, and Cursor session history",
   "author": {
     "name": "Andy Edmonds"

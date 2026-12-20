@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.2 (2026-12-20)
+
+- **`installs.js` sees a copy with a stale Explorer or an older version.** A copy's build hashed only its top-level scripts, so a copy with 0.11.1 scripts but a 0.11.0 label and an older train view read as "the same build", and `installs.js update` skipped it. The build now also counts `explorer/server`, `explorer/src` and `explorer/shared` (code files only) and the package version. Notes a memory tool drops into a copy (`CLAUDE.md`) and installed `node_modules` do not split it.
+
 ## 0.11.1 (2026-12-20)
 
 - **Roadmap item values and `#Lstart-Lend` locales.** `scripts/roadmap-source.js` indexes `[item.<id>]` records across `roadmap.toml` and sibling `roadmap.archive.toml` files into `session-milestones.jsonl` (`milestone_roadmap_item`, provider `roadmaip`) and Qdrant with 1-based `file://…#Lstart-Lend` line-range deeplinks, skipping linked Git worktrees.
