@@ -16,7 +16,7 @@ schema = 1
 [roadmap]
 id = "session-cartographer"
 title = "Session Cartographer"
-current_phase = "v0-11-1"
+current_phase = "v0-11-2"
 
 # The release after 0.10.2 (tagged 2026-12-01). Andy, 2026-12-02: "add this to
 # our next release" for internals-recall-origin, which landed on main after
@@ -45,6 +45,13 @@ id = "v0-11-1"
 title = "0.11.1"
 goal = "Index roadmaip item values with #Lstart-Lend locales and surface train stall failures on /trains."
 ended = 2026-12-20
+
+# Andy, 2026-12-20: "Fix the tool", then "Cut 0.11.2".
+[[phase]]
+id = "v0-11-2"
+title = "0.11.2"
+goal = "installs.js sees a copy whose Explorer code or version lags, so update brings every agent onto one build."
+target = "2026-12"
 
 # ---- Ranking ----
 
@@ -735,6 +742,28 @@ done_when = [
   { id = "documented", text = "The install doc tells users to update every agent together, with the symptom and the check" },
   { id = "seen-in-use", text = "On this machine, after a day of mixed use, installs.js status lists all three agents on one build" },
 ]
+
+[item.installs-build-covers-explorer]
+title = "A copy's build counts its Explorer code and version, so update never skips a stale copy"
+kind = "fix"
+phase = "v0-11-2"
+parent = "area-infrastructure"
+relates = ["plugin-copies-out-of-step-notice"]
+asked = "Andy, 2026-12-20: \"Fix the tool\", after installs.js update said every copy was already this build while Antigravity held a 0.11.0 label and a stale train view."
+notes = "buildOf hashed only scripts/*.js and cartographer-search.sh. It now also hashes explorer/server, src and shared (code files only; a memory tool's CLAUDE.md or an installed node_modules inside a copy does not split it) and the package version. Commit 616011f."
+done_when = [
+  { id = "stale-copy", text = "A copy whose scripts match but whose Explorer code or version lags is reported out of step and replaced by installs.js update (tests/unit/installs.test.js)" },
+  { id = "no-false-split", text = "Copies that ship the same code report one build even with stray notes or node_modules inside them" },
+]
+closed = { resolution = "done", at = 2026-12-20, by = "agent", reason = "616011f; installs.test.js and the full unit suite pass; live status lists Claude Code, Codex and Antigravity on one 0.11.1 build" }
+
+[[item.installs-build-covers-explorer.receipt]]
+satisfies = ["stale-copy", "no-false-split"]
+kind = "test"
+ref = "tests/unit/installs.test.js"
+at = 2026-12-20
+by = "agent"
+note = "CI passed on 616011f"
 
 [item.area-session-viewer-competitive-review]
 title = "Session viewer competitive review"
