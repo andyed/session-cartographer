@@ -80,6 +80,52 @@ test('a build is its runtime scripts, wherever they are copied', () => {
   } finally { ws.cleanup(); }
 });
 
+test('the Explorer code and the version are part of the build; notes dropped into a copy are not', () => {
+  const ws = workspace();
+  try {
+    const explorer = (root, body) => {
+      fs.mkdirSync(path.join(root, 'explorer', 'server'), { recursive: true });
+      fs.mkdirSync(path.join(root, 'explorer', 'src', 'components'), { recursive: true });
+      fs.writeFileSync(path.join(root, 'explorer', 'server', 'release-trains.js'), body);
+      fs.writeFileSync(path.join(root, 'explorer', 'src', 'components', 'ReleaseTrains.jsx'), 'export default 1;\n');
+      return root;
+    };
+    const a = explorer(ws.copy('a', '0.11.1'), 'export const trains = 1;\n');
+    const b = explorer(ws.copy('b', '0.11.1'), 'export const trains = 1;\n');
+    const staleUi = explorer(ws.copy('stale-ui', '0.11.1'), 'export const trains = 0;\n');
+    const oldLabel = explorer(ws.copy('old-label', '0.11.0'), 'export const trains = 1;\n');
+    assert.equal(buildOf(a), buildOf(b));
+    assert.notEqual(buildOf(a), buildOf(staleUi), 'a changed Explorer file is a different build');
+    assert.notEqual(buildOf(a), buildOf(oldLabel), 'the same files under another version are a different build');
+
+    // What the 2026-12-20 Antigravity copy had: a memory tool's CLAUDE.md beside the components,
+    // and a node_modules the Explorer installed. Neither ships, so neither splits the build.
+    fs.writeFileSync(path.join(b, 'explorer', 'src', 'components', 'CLAUDE.md'), '# notes\n');
+    fs.mkdirSync(path.join(b, 'explorer', 'server', 'node_modules', 'x'), { recursive: true });
+    fs.writeFileSync(path.join(b, 'explorer', 'server', 'node_modules', 'x', 'index.js'), 'module.exports = 2;\n');
+    assert.equal(buildOf(a), buildOf(b));
+  } finally { ws.cleanup(); }
+});
+
+test('update replaces an Antigravity copy whose scripts match but whose Explorer and version lag', () => {
+  const ws = workspace();
+  try {
+    const own = ws.copy('release', '0.11.1');
+    const gemini = ws.copy(GEMINI, '0.11.0');
+    fs.mkdirSync(path.join(own, 'explorer', 'server'), { recursive: true });
+    fs.writeFileSync(path.join(own, 'explorer', 'server', 'release-trains.js'), 'export const trains = 2;\n');
+    for (const root of [own, gemini]) recordInstall(ws.env, root);
+    const installs = readInstalls(ws.env, { ownRoot: own });
+    const skew = installSkew(installs);
+    assert.ok(skew, 'the lagging copy is out of step');
+    assert.deepEqual(skew.behind.map((install) => install.root), [gemini]);
+    const steps = planUpdate(installs, { ownRoot: own });
+    assert.equal(steps.length, 1);
+    assert.equal(steps[0].install.root, gemini);
+    assert.equal(steps[0].action, 'copy');
+  } finally { ws.cleanup(); }
+});
+
 test('where a copy sits says how it is updated', () => {
   assert.equal(kindOf('/Users/me/.gemini/config/plugins/session-cartographer'), 'antigravity');
   assert.equal(kindOf('/Users/me/.codex/plugins/cache/session-cartographer/session-cartographer/0.10.3'), 'codex');
@@ -359,7 +405,14 @@ function fakeCodex(dir) {
 const fs = require('node:fs'), path = require('node:path');
 const [command] = process.argv.slice(2);
 if (command === 'plugin') {
+  // A real reinstall replaces the whole plugin, its version included.
   fs.cpSync(path.join(process.env.FAKE_SOURCE, 'scripts'), path.join(process.env.FAKE_TARGET, 'scripts'), { recursive: true, force: true });
+  fs.copyFileSync(path.join(process.env.FAKE_SOURCE, 'package.json'), path.join(process.env.FAKE_TARGET, 'package.json'));
+  for (const dir of ['explorer/server', 'explorer/src', 'explorer/shared']) {
+    fs.cpSync(path.join(process.env.FAKE_SOURCE, dir), path.join(process.env.FAKE_TARGET, dir), {
+      recursive: true, force: true, filter: (from) => !from.includes('node_modules'),
+    });
+  }
   process.exit(0);
 }
 if (process.env.FAKE_APP_SERVER === 'exit') process.exit(3);

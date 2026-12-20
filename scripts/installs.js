@@ -50,28 +50,67 @@ export function installsPath(env = process.env) {
 }
 
 /**
- * Hash of the scripts a copy runs. Two copies with one version number can
- * still differ: a development checkout, or a cache refreshed before a fix
- * landed under the same version. Only file names and contents count, so the
- * same build hashes the same wherever it is copied. cartographer-search.sh is
- * the one shell script every recall goes through; the rest of the shell layer
- * differs between a checkout and its packaged plugin and is left out.
+ * Hash of what a copy runs, plus its version. Two copies with one version
+ * number can still differ: a development checkout, or a cache refreshed before
+ * a fix landed under the same version. Only file names, contents and the
+ * version count, so the same build hashes the same wherever it is copied.
+ *
+ * Counted: the top-level runtime scripts (cartographer-search.sh is the one
+ * shell script every recall goes through; the rest of the shell layer differs
+ * between a checkout and its packaged plugin and is left out), and the Explorer
+ * server, UI and shared code, which copy-plugin-runtime.sh mirrors whole. The
+ * Explorer was left out until 0.11.1, so a copy with a stale train view and an
+ * older version label read as "the same build" and update skipped it.
  */
 export function buildOf(root) {
-  const dir = path.join(root, 'scripts');
+  const scriptsDir = path.join(root, 'scripts');
   let names;
-  try { names = fs.readdirSync(dir); } catch { return null; }
+  try { names = fs.readdirSync(scriptsDir); } catch { return null; }
   const hash = crypto.createHash('sha256');
   let counted = 0;
+  const add = (relative, body) => {
+    hash.update(`${relative}\0${body.length}\0`);
+    hash.update(body);
+    counted += 1;
+  };
   for (const name of names.sort()) {
     if (!/\.(js|mjs|cjs|awk)$/.test(name) && name !== 'cartographer-search.sh') continue;
     let body;
-    try { body = fs.readFileSync(path.join(dir, name)); } catch { continue; }
-    hash.update(`${name}\0${body.length}\0`);
-    hash.update(body);
-    counted += 1;
+    try { body = fs.readFileSync(path.join(scriptsDir, name)); } catch { continue; }
+    add(`scripts/${name}`, body);
   }
-  return counted ? hash.digest('hex').slice(0, 12) : null;
+  // Scripts gate the hash: a directory with none is not a copy at all.
+  if (!counted) return null;
+  for (const relative of explorerFiles(root)) {
+    let body;
+    try { body = fs.readFileSync(path.join(root, relative)); } catch { continue; }
+    add(relative, body);
+  }
+  const version = readJson(path.join(root, 'package.json'), {})?.version;
+  hash.update(`version\0${typeof version === 'string' ? version : ''}`);
+  return hash.digest('hex').slice(0, 12);
+}
+
+const EXPLORER_DIRS = ['explorer/server', 'explorer/src', 'explorer/shared'];
+const EXPLORER_CODE = /\.(js|jsx|mjs|cjs|ts|tsx|css|json|html)$/;
+
+/** The mirrored Explorer source files, as sorted slash-separated relative paths. */
+function explorerFiles(root) {
+  const out = [];
+  const walk = (relative) => {
+    let entries;
+    try { entries = fs.readdirSync(path.join(root, relative), { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      // Dependencies, build output and dotfiles are not part of what ships.
+      if (entry.name.startsWith('.') || entry.name === 'node_modules' || entry.name === 'dist') continue;
+      const child = `${relative}/${entry.name}`;
+      if (entry.isDirectory()) walk(child);
+      // Code only: notes an agent's memory tool drops into a copy (CLAUDE.md) are not the build.
+      else if (entry.isFile() && EXPLORER_CODE.test(entry.name)) out.push(child);
+    }
+  };
+  for (const dir of EXPLORER_DIRS) walk(dir);
+  return out.sort();
 }
 
 const slashed = (value) => String(value).replace(/\\/g, '/');
