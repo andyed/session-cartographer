@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.1 (2026-12-20)
+
+- **Roadmap item values and `#Lstart-Lend` locales.** `scripts/roadmap-source.js` indexes `[item.<id>]` records across `roadmap.toml` and sibling `roadmap.archive.toml` files into `session-milestones.jsonl` (`milestone_roadmap_item`, provider `roadmaip`) and Qdrant with 1-based `file://…#Lstart-Lend` line-range deeplinks, skipping linked Git worktrees.
+- **Locale deep links in MCP `recall`, `get`, and commit capture.** `index-event.sh` and `rrfFuseMany` (`explorer/server/search.js`) preserve `deeplink` across Qdrant semantic and hybrid RRF fusion; `cartographer-mcp.js` prints `locale: file://…#Lstart-Lend` on `recall` and `get`; `hooks/log-tool-use.sh` attaches `roadmap_items` and `#Lstart-Lend` deeplinks on `git_commit` `Roadmap-Item:` trailers and refreshes `roadmap-source.js` in the background when `roadmap*.toml` files are edited.
+- **Release-train stall diagnostics and roadmap links (`/trains`).** `unitSummary` reports BIGFU unit timeouts (`exit 124`), SSH disconnects (`exit 255`), and incomplete `failed-<sha8>/unit.log` files as failed with their reason instead of leaving them `running`; `checkAlive` is checked only while a branch is in `queue` (preventing false `check stopped` badges on riding branches); `liveGate` and `ScenarioStrip` surface local Mac-fallback scenarios (`BIGFU did not run it`); crashed `train.log` runs without a `history.jsonl` row appear in Recent Trains as `stopped` with their cause; and `Roadmap-Item` chips resolve `#Lstart-Lend` locales across `roadmap.toml` and `roadmap.archive.toml` and link directly into project-scoped Explorer search.
+
 ## 0.11.0 (2026-12-20)
 
 - **Release trains in the Explorer.** `/trains?repo=<name>` shows what staging serves, the train gating now (riders, elapsed time against past trains, live gate progress), the queue with pre-boarding checks, held branches with reasons, and recent trains with their evidence. Each branch links its session and its `Roadmap-Item` trailers. `/api/trains` serves the same state as `carto.release-train/1` and reads the train script's files without writing them. It is a deep link an agent hands to a person, not a nav tab. Source layout and contract: `docs/RELEASE_TRAINS.md`.
