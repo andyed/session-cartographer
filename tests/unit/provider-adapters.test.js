@@ -14,12 +14,20 @@ const CODEX_PROJECT_INFERER = join(ROOT, 'scripts', 'infer-codex-project.js');
 const COMMON_HOOKS = join(ROOT, 'plugins', 'session-cartographer', 'hooks', 'common.sh');
 const HOOK_CONFIG = join(ROOT, 'plugins', 'session-cartographer', 'hooks', 'hooks.json');
 const CODEX_HOOK_CONFIG = join(ROOT, 'plugins', 'session-cartographer', 'hooks', 'codex-hooks.json');
+const CURSOR_HOOK_CONFIG = join(ROOT, 'plugins', 'session-cartographer', 'hooks', 'cursor-hooks.json');
 const CODEX_MANIFEST = join(ROOT, 'plugins', 'session-cartographer', '.codex-plugin', 'plugin.json');
 // Events Claude Code fires that Codex does not know. They live in hooks.json only.
 const CLAUDE_ONLY_EVENTS = ['PostToolUseFailure'];
 // Hook event names in the codex-cli 0.158.0-alpha.2.1 binary, read from its
 // strings on 2026-09-27. Widen this only against a newer binary, never by guess.
 const CODEX_EVENTS = new Set(['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PreCompact', 'PostCompact', 'Stop', 'SubagentStop']);
+// Cursor Agents Window camelCase events. Widen only against a live payload
+// or Cursor's own hook docs, never by guess. Tab events and thoughts stay out.
+const CURSOR_EVENTS = new Set([
+  'sessionStart', 'sessionEnd', 'beforeSubmitPrompt', 'stop', 'preCompact',
+  'afterFileEdit', 'postToolUse', 'afterShellExecution', 'subagentStop',
+]);
+const CURSOR_EXCLUDED_EVENTS = ['afterAgentThought', 'beforeReadFile', 'workspaceOpen', 'afterTabFileEdit', 'beforeTabFileRead'];
 const SEARCH_SCRIPT = join(ROOT, 'scripts', 'cartographer-search.sh');
 
 function tempJsonl(lines) {
@@ -259,6 +267,33 @@ describe('shared hook configuration', () => {
     assert.equal(codex.modules, undefined, 'codex-hooks.json must not name Claude Code hooks modules');
     assert.deepEqual(codex, expected, "codex-hooks.json drifted from hooks.json; regenerate: jq 'del(.hooks.PostToolUseFailure) | del(.modules)' hooks.json > codex-hooks.json");
     for (const event of Object.keys(codex.hooks)) assert.ok(CODEX_EVENTS.has(event), `${event} is not a Codex hook event`);
+  });
+
+  test('the Cursor hook file names only documented Cursor events and excludes thoughts, reads, and Tab', () => {
+    const cursor = JSON.parse(readFileSync(CURSOR_HOOK_CONFIG, 'utf8'));
+    assert.equal(cursor.version, 1);
+    assert.equal(cursor.failClosed, undefined, 'observation hooks must leave failClosed unset');
+    const events = Object.keys(cursor.hooks);
+    for (const event of events) {
+      assert.ok(CURSOR_EVENTS.has(event), `${event} is not a documented Cursor hook event`);
+      assert.equal(CURSOR_EXCLUDED_EVENTS.includes(event), false, `${event} must not be hooked`);
+    }
+    for (const required of ['sessionStart', 'stop', 'afterFileEdit', 'postToolUse', 'afterShellExecution']) {
+      assert.ok(events.includes(required), `cursor-hooks.json missing ${required}`);
+    }
+    const encoded = JSON.stringify(cursor);
+    assert.match(encoded, /cursor-hook-bridge\.cjs/);
+    assert.match(encoded, /"matcher":"Shell"/);
+    assert.doesNotMatch(encoded, /failClosed/);
+    const commandRe = /^node \.\/hooks\/cursor-hook-bridge\.cjs ([a-z-]+\.sh) (\d+)$/;
+    for (const [event, handlers] of Object.entries(cursor.hooks)) {
+      assert.ok(Array.isArray(handlers) && handlers.length > 0, `${event} must be a non-empty array`);
+      for (const handler of handlers) {
+        assert.equal(handler.failClosed, undefined, `${event} must leave failClosed unset`);
+        const m = handler.command.match(commandRe);
+        assert.ok(m, `${event} command format invalid: ${handler.command}`);
+      }
+    }
   });
 });
 

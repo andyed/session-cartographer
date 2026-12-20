@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- **Cursor transcripts.** Agent JSONL under `~/.cursor/projects/*/agent-transcripts` indexes as provider `cursor` with `turn-cursor-…` ids. Hook detection matches that path before the Codex `model` fallback. Explorer opens the same files. SQLite bubbles supply model, timestamps, and composers that have no JSONL file. Live Cursor hooks stay later.
+- **Cursor transcripts.** Agent JSONL under `~/.cursor/projects/*/agent-transcripts` indexes as provider `cursor` with `turn-cursor-…` ids. Hook detection matches that path before the Codex `model` fallback. Explorer opens the same files. SQLite bubbles supply model, timestamps, and composers that have no JSONL file.
+- **Cursor live hooks.** `hooks/cursor-hooks.json` and `hooks/cursor-hook-bridge.cjs` translate Cursor payloads (`conversation_id`, `Shell`, `afterFileEdit`) into the existing capture hooks. Stop writes a Cursor turn milestone. A Cursor MCP client that sends `conversation_id` on initialize joins `mark_used` through `CARTOGRAPHER_SESSION_ID`.
+- **Cursor wrapup identity.** `session-digest.js`, `session-prompts.js`, `/wrapup`, and `record-investigation.sh` read the shell's `CURSOR_CONVERSATION_ID`. Cursor JSONL prompts come from `<user_query>`. Live Cursor MCP still records `no_session`: the server process does not receive the conversation id.
+- **Cursor install docs.** Agents Window MCP is `.cursor/mcp.json`; hooks are `.cursor/hooks.json`. This bundle still lacks `.cursor-plugin/plugin.json` and plugin-root `mcp.json`.
 - **Turbo start.** Recalls that arrive while the service is loading wait for it instead of dropping to the portable CLI, concurrent callers start one server between them, and an agent on an older plugin no longer restarts a newer running service. `server.log` records each replacement.
 - **Copies out of step.** Each agent's copy of the plugin records itself at session start. When copies differ by release or build, new sessions are told in one line and `cartographer-turbo.js status` lists them. `node scripts/installs.js status` shows every copy; `installs.js update` brings the others up to the one it runs from.
 

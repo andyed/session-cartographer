@@ -9,7 +9,7 @@ Windows), and jq. After updating, restart the agent and review the changed
 hook commands; every registration invokes `node` and `run-hook.cjs`.
 
 This archive is a self-contained local marketplace and plugin bundle for Claude
-Code, Codex, and Antigravity. It is the same artifact for all three agents;
+Code, Codex, Antigravity, and Cursor. It is the same artifact for those agents;
 install only the sections you use, or install multiple to give them one shared
 history.
 Keep the extracted directory in a stable location; Claude Code and Codex copy
@@ -90,6 +90,44 @@ Antigravity discovers these components:
   with `node plugins/session-cartographer/scripts/antigravity-source.js --backfill`.
   Add `--write` to index those records. Coverage depends on what Antigravity retained.
 
+## Cursor
+
+Grok Build Agents Window documents these install surfaces:
+
+- MCP: project `.cursor/mcp.json` or user `~/.cursor/mcp.json`
+- Hooks: project `.cursor/hooks.json` (commands run from the project root) or
+  user `~/.cursor/hooks.json` (commands run from `~/.cursor/`)
+- Local plugin test path: `~/.cursor/plugins/local/<plugin-name>`, with either
+  a root `plugin.json` or `.cursor-plugin/plugin.json`. Plugin `mcp.json` must
+  use `${CURSOR_PLUGIN_ROOT}`; `${PLUGIN_ROOT}` is not expanded. Plugin hooks
+  run from the plugin install directory.
+
+This bundle does not yet ship `.cursor-plugin/plugin.json` or a plugin-root
+`mcp.json`. The Claude MCP file is `.mcp.json` and points at
+`${CLAUDE_PLUGIN_ROOT}`. Native Cursor hooks live in
+`hooks/cursor-hooks.json`, whose commands are relative to the plugin root
+(`node ./hooks/cursor-hook-bridge.cjs …`). Copying that file unchanged into
+`.cursor/hooks.json` will not find the bridge, because project hooks run from
+the project root. Point the commands at the installed plugin directory. Do
+not write hook-trust approvals.
+
+Measured 2026-12-20 on this Grok Build client: after a restart the
+Cartographer MCP server was still
+`~/.claude/plugins/cache/session-cartographer/session-cartographer/0.10.3/scripts/cartographer-mcp.js`.
+`~/.cursor/mcp.json` did not list Cartographer. Official Agents Window docs
+do not name `~/.claude/plugins` as a load path.
+
+Restart Cursor after an MCP or hooks change. Keyword recall works. On the
+measured client, MCP `mark_used` still records `no_session`: the MCP child
+does not receive `CURSOR_CONVERSATION_ID`, and official docs do not document
+passing `conversation_id` to MCP servers.
+
+Older Cursor JSONL and SQLite history can be indexed with
+`bash plugins/session-cartographer/scripts/retro-index.sh --provider cursor`.
+
+Terminal UI uses `.grok/hooks/` and `grok mcp add`. Those commands are a
+different surface from Agents Window `.cursor/hooks.json`.
+
 ## Keep every agent on the same build
 
 Each agent keeps its own copy of the plugin, and all of them share one recall
@@ -116,16 +154,8 @@ Antigravity's copy is replaced directly and the previous one is kept beside
 the plugins directory. Codex and Claude Code are refreshed with their own
 `plugin add` and `plugin update` commands, from the marketplace each has
 configured. A checkout or an extracted archive is left alone. Add `--dry-run`
-to see the steps first. Restart each agent afterwards.
-
-Codex runs the plugin's hooks only while your approval of them matches the
-installed plugin, and a reinstall changes what it compares even when the hook
-definitions are the same. Codex does not say when it skips them: it simply
-logs no events and receives no notes, and standup lists its sessions as
-SILENT. So after reinstalling Codex, `update` asks Codex whether it still
-runs the hooks, and exits 1 if they need approving. Approve them under
-`/hooks` in Codex, then quit the Codex app completely and reopen it: threads
-that were already open keep skipping the hooks until then.
+to see the steps first. Restart each agent afterwards; Codex asks you to
+approve hooks again only if their definitions changed.
 
 When Turbo is on and the copies differ, each new session is told so in one
 line, and `cartographer-turbo.js status` reports it under `installs`. The

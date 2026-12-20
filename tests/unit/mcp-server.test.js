@@ -184,10 +184,12 @@ class Client {
     this.raw(JSON.stringify({ jsonrpc: '2.0', method, params }));
   }
 
-  async initialize({ protocolVersion = '2025-06-18', client = 'mcp-test' } = {}) {
-    const response = await this.request('initialize', {
+  async initialize({ protocolVersion = '2025-06-18', client = 'mcp-test', conversation_id } = {}) {
+    const params = {
       protocolVersion, capabilities: {}, clientInfo: { name: client, version: '0' },
-    });
+    };
+    if (conversation_id) params.conversation_id = conversation_id;
+    const response = await this.request('initialize', params);
     this.notify('notifications/initialized');
     return response.result;
   }
@@ -382,6 +384,45 @@ test('the plugin registers the server for Claude Code, Codex, and Antigravity, a
     // byte arrays and runs the test process out of heap instead of failing.
     assert.ok(fs.readFileSync(path.join(ROOT, 'scripts', name)).equals(fs.readFileSync(path.join(PLUGIN, 'scripts', name))),
       `${name} drifted from its packaged plugin mirror`);
+  }
+});
+
+test('Cursor MCP clients join a session from initialize conversation_id onto CARTOGRAPHER_SESSION_ID', async () => {
+  const fx = makeFixture();
+  const sid = freshSid('cursor-mcp');
+  try {
+    await withServer(fx, {}, async (client) => {
+      const first = await client.call('recall', { query: QUERY, limit: 5 });
+      const text = modelSees(first);
+      const hits = hitsIn(text);
+      assert.equal(hits[0]?.event_id, HIT, text);
+      const callId = callIdIn(text);
+      const servedRows = readJsonl(fx.served).filter((row) => row.call_id === callId);
+      assert.ok(servedRows.some((row) => row.event_id === HIT));
+      for (const row of servedRows) {
+        assert.equal(row.provider, 'cursor');
+        assert.equal(row.session_id, sid);
+        assert.equal(row.attribution_status, 'session');
+        assert.equal(row.session_source, 'CARTOGRAPHER_SESSION_ID');
+      }
+      const marked = await client.call('mark_used', { event_ids: [HIT], call_id: callId });
+      assert.equal(marked.isError, undefined, modelSees(marked));
+      const access = readJsonl(fx.ledger).find((row) => row.event_id === HIT && row.call_id === callId && row.source === 'result_used');
+      assert.ok(access, 'mark_used wrote a result_used access row for Cursor');
+      assert.equal(access.provider, 'cursor');
+      assert.equal(access.session_id, sid);
+    }, { client: 'cursor-grok-build', conversation_id: sid });
+
+    await withServer(fx, {}, async (client) => {
+      const res = await client.call('recall', { query: QUERY, limit: 5 });
+      const callId = callIdIn(modelSees(res));
+      const callRow = readJsonl(fx.calls).find((row) => row.call_id === callId);
+      assert.ok(callRow, 'search-call row recorded');
+      assert.equal(callRow.provider, 'cursor');
+      assert.equal(callRow.attribution_status, 'no_session');
+    }, { client: 'cursor' });
+  } finally {
+    fx.cleanup();
   }
 });
 

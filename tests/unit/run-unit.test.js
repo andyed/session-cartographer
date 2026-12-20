@@ -21,7 +21,7 @@ test('npm test points at the runner CI uses', () => {
 test('the runner drops every inherited session id and keeps the rest', () => {
   const env = cleanEnv({
     CLAUDE_SESSION_ID: 'a', CLAUDE_CODE_SESSION_ID: 'b', CODEX_SESSION_ID: 'c',
-    ANTIGRAVITY_CONVERSATION_ID: 'd', ANTIGRAVITY_AGENT: 'e', CARTOGRAPHER_SESSION_ID: 'f',
+    ANTIGRAVITY_CONVERSATION_ID: 'd', ANTIGRAVITY_AGENT: 'e', CURSOR_CONVERSATION_ID: 'g', CARTOGRAPHER_SESSION_ID: 'f',
     PATH: '/bin', CARTOGRAPHER_DEV_DIR: '/x',
   });
   assert.deepEqual(env, { PATH: '/bin', CARTOGRAPHER_DEV_DIR: '/x' });

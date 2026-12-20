@@ -44,22 +44,19 @@ flat() { printf '%s' "$1" | tr '\n\t' '  '; }
 
 # ── Who and where ──────────────────────────────────────────────────────────
 CLAUDE_SID="${CLAUDE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}"
-SESSION_ID="${CARTOGRAPHER_SESSION_ID:-${CLAUDE_SID:-${CODEX_SESSION_ID:-${ANTIGRAVITY_CONVERSATION_ID:-unknown}}}}"
+SESSION_ID="${CARTOGRAPHER_SESSION_ID:-${CLAUDE_SID:-${CODEX_SESSION_ID:-${ANTIGRAVITY_CONVERSATION_ID:-${CURSOR_CONVERSATION_ID:-unknown}}}}}"
 PROVIDER="${CARTOGRAPHER_PROVIDER:-unknown}"
 [ "$PROVIDER" = "unknown" ] && [ -n "$CLAUDE_SID" ] && PROVIDER="claude"
 [ "$PROVIDER" = "unknown" ] && [ -n "${CODEX_SESSION_ID:-}" ] && PROVIDER="codex"
 [ "$PROVIDER" = "unknown" ] && [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}${ANTIGRAVITY_AGENT:-}" ] && PROVIDER="antigravity"
+[ "$PROVIDER" = "unknown" ] && [ -n "${CURSOR_CONVERSATION_ID:-}" ] && PROVIDER="cursor"
 # A worktree resolves to its parent repo; cartographer-project.sh is the one
 # definition shared with the hooks.
 PROJECT=$(bash "$SCRIPT_DIR/cartographer-project.sh" 2>/dev/null) || PROJECT=""
 [ -n "$PROJECT" ] || PROJECT=$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")
 TRANSCRIPT=""
 if [ "$SESSION_ID" != "unknown" ]; then
-  TRANSCRIPT=$(find "$HOME/.claude/projects" -name "${SESSION_ID}.jsonl" 2>/dev/null | head -1)
-  if [ -z "$TRANSCRIPT" ]; then
-    TRANSCRIPT=$(find "$HOME/.codex/sessions" "$HOME/.codex/archived_sessions" -name "*${SESSION_ID}*.jsonl" 2>/dev/null | head -1)
-    [ -n "$TRANSCRIPT" ] && PROVIDER="codex"
-  fi
+  TRANSCRIPT=$(bash "$SCRIPT_DIR/resolve-transcript.sh" "$SESSION_ID" 2>/dev/null | head -1)
 fi
 
 EVENT_ID="evt-$(LC_ALL=C tr -dc 'a-z0-9' < /dev/urandom | head -c 12)"

@@ -40,13 +40,13 @@ Cursor JSONL/SQLite ──> cursor-source ─┼─> normalized JSONL turns/even
 
 | Boundary | Claude | Codex | Antigravity | Cursor | Shared output |
 |---|---|---|---|---|---|
-| Plugin manifest | `.claude-plugin/plugin.json` | `.codex-plugin/plugin.json` | `.antigravity-plugin/plugin.json` + root `hooks.json` + `mcp_config.json` | User hooks in `~/.cursor/hooks.json` (later) | Same skills, MCP, and hooks |
+| Plugin manifest | `.claude-plugin/plugin.json` | `.codex-plugin/plugin.json` | `.antigravity-plugin/plugin.json` + root `hooks.json` + `mcp_config.json` | `hooks/cursor-hooks.json` (user `~/.cursor/hooks.json` or project `.cursor/hooks.json`) | Same skills, MCP, and hooks |
 | Transcript root | `~/.claude/projects` | `~/.codex/sessions` (+ `archived_sessions`) | `~/.gemini/antigravity/brain` (+ `-ide`/`-cli`) | `~/.cursor/projects/*/agent-transcripts` and `state.vscdb` bubbles | Normalized `transcript` events |
 | Turn adapter | `transcript-to-turns.awk` | `codex-transcript-to-turns.awk` | `antigravity-transcript-to-turns.awk` | `cursor-source.js` | One JSON object per user turn |
 | Natural end | `SessionEnd` | No equivalent currently | No equivalent currently | No equivalent currently | Provider-specific lifecycle event |
-| Turn completion | `Stop` | `Stop` | `Stop` (via `antigravity-hook-bridge.cjs`) | JSONL catch-up for now | Turn milestone; ignored for Claude to avoid duplication |
-| File edit tools | `Edit`, `Write` | `apply_patch` | `edit_file`, `write_file`, `replace_file_content` | Later, from live hooks | `tool_file_edit` |
-| Web tools | `WebFetch`, `WebSearch` | built-in web/MCP tools | `search_web`, `read_url_content`, `fetch_url` | Later, from live hooks | research events |
+| Turn completion | `Stop` | `Stop` | `Stop` (via `antigravity-hook-bridge.cjs`) | `stop` (via `cursor-hook-bridge.cjs`) | Turn milestone; ignored for Claude to avoid duplication |
+| File edit tools | `Edit`, `Write` | `apply_patch` | `edit_file`, `write_file`, `replace_file_content` | `afterFileEdit` / `Write` / `StrReplace` | `tool_file_edit` |
+| Web tools | `WebFetch`, `WebSearch` | built-in web/MCP tools | `search_web`, `read_url_content`, `fetch_url` | MCP fetch/search via the Cursor bridge | research events |
 
 Codex hook transcripts are a convenience interface, not a stable public wire
 format. Keep the Codex parser isolated and fixture-tested.

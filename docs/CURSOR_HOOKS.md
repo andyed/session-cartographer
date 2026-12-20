@@ -14,20 +14,20 @@ Measured 2026-12-19 on this Grok Build / Cursor session
 `transcript_path` under `~/.cursor/projects/.../agent-transcripts/`. Every row
 was stored as `provider: "codex"`. There were no `Bash`/`Shell` rows and no
 session milestones. `~/.cursor/hooks.json` was absent. Cursor can load Claude
-Code plugin hooks; that is the likely path for those Write rows. The first
-native Cursor payload is still the fixture. Do not invent field names the
-live payload does not carry.
+Code plugin hooks; that is the likely path for those Write rows. The first native Cursor payload is still the fixture until a live event
+proves a field. Do not invent field names the live payload does not carry.
 
 ## What already works, and what does not
 
 | Surface | 2026-12-19 state |
 |---|---|
 | JSONL + SQLite index | `scripts/cursor-source.js`. `retro-index.sh --provider cursor` wrote 18 turns for 3 composers on 2026-12-19. |
-| Provider detection | `detect_provider_from` matches `/.cursor/projects/*/agent-transcripts/` before the Codex `model` fallback. Installed 0.10.3 still labels Cursor Write rows `codex` until that plugin is reloaded. |
+| Provider detection | `detect_provider_from` matches `/.cursor/projects/*/agent-transcripts/` before the Codex `model` fallback. Installed 0.10.3 still labels Cursor Write rows `codex` until that plugin is reloaded. The working-tree detector labels them `cursor`. |
+| Live hook bridge | `hooks/cursor-hook-bridge.cjs` plus `hooks/cursor-hooks.json`. |
 | Session id on Write rows | Present. Equals the composer id. |
-| Shell rows | Missing. Claude/Codex matchers listen for `Bash`. Cursor names the tool `Shell`. |
-| Stop / session milestones | None for this session. |
-| MCP `mark_used` | Records `no_session`. The Cursor MCP client sent no session id. |
+| Shell rows | `cursor-hook-bridge.cjs` maps `Shell` → `Bash`. Claude/Codex matchers still listen for `Bash`. |
+| Stop / session milestones | Cursor `stop` writes `turn_stop`; `sessionStart` writes `session_start`. |
+| MCP `mark_used` | Live 2026-12-20 after client restart: MCP pid 22755, installed 0.10.3, env allowlist without `CURSOR_CONVERSATION_ID`. Served rows for that process recorded `no_session`. Working-tree MCP copies `conversation_id` only if the client sends it. |
 | `index-event.sh` | Stores timestamp, provider, session, transcript path. Drops `model` and token fields. |
 
 Historical Cursor rows stored as `codex` stay as written. Repair is a later,
@@ -102,10 +102,10 @@ keep the Claude/Codex field names they already parse: `hook_event_name`,
 | `beforeSubmitPrompt` | `surface-recall-on-prompt.sh` only under the existing opt-in | User prompt is not a fifth log. Prompt history stays derived. |
 | `stop` | `log-session-milestones.sh` | Turn-complete milestone. `session` equals the composer id. |
 | `preCompact` | `log-session-milestones.sh` | Compaction milestone |
-| `afterFileEdit` | `log-tool-use.sh` | `tool_file_edit`. Payload has `file_path` and `edits`, not `tool_name`. |
-| `postToolUse` matcher `Write\|StrReplace\|EditNotebook\|Delete` | `log-tool-use.sh` | Edit rows if `afterFileEdit` is not the one that fired. Deduplicate by `tool_use_id` or path+mtime; do not write the same edit twice. |
-| `postToolUse` matcher `Shell` | `log-tool-use.sh` | `tool_bash`. Cursor's tool name is `Shell`, not `Bash`. |
-| `afterShellExecution` | same bash logger if `postToolUse` `Shell` did not fire | Same row. Pick one event after the live fixture, not both. |
+| `afterFileEdit` | `log-tool-use.sh` | `tool_file_edit`. Payload has `file_path` and `edits`, not `tool_name`. Live 2026-12-20: this and `postToolUse` Write both fired; this is the one we keep. |
+| `postToolUse` Write / StrReplace / EditNotebook / Delete | not registered | Both fired with `afterFileEdit`. Dropped so one native edit row is written. Claude plugin Write may still log until that copy is reloaded. |
+| `postToolUse` matcher `Shell` | `log-tool-use.sh` | `tool_bash`. Cursor's tool name is `Shell`, not `Bash`. Live 2026-12-20: one bash row per command. |
+| `afterShellExecution` | same bash logger if `postToolUse` `Shell` did not fire | Same row. Live 2026-12-20 did not double Shell. |
 | `postToolUse` MCP fetch/search | `log-research.sh` | Existing research rows |
 | `subagentStop` | count, do not list as its own session | Parent is `parent_conversation_id` when present. Missing parent is counted. |
 

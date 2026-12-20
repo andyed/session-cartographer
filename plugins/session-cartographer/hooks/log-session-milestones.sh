@@ -54,16 +54,29 @@ case "$EVENT" in
         MILESTONE="compaction_${TRIGGER}"
         DESCRIPTION="Context compaction (${TRIGGER}) — session at peak density"
         ;;
+    SessionStart)
+        # Claude and Codex start hooks do not call this script. Cursor's
+        # sessionStart does, and the composer id is the session.
+        case "$PROVIDER" in
+            cursor)
+                MILESTONE="session_start"
+                DESCRIPTION="Cursor session started"
+                ;;
+            *)
+                exit 0
+                ;;
+        esac
+        ;;
     SessionEnd)
         MILESTONE="session_end_${REASON}"
         DESCRIPTION="Session ended (${REASON})"
         ;;
     Stop)
         # Claude Code has a dedicated SessionEnd event. Its Stop event is a
-        # turn boundary and would duplicate every response. Codex and
-        # Antigravity currently expose Stop without SessionEnd, so preserve it
-        # as a provider-labeled turn milestone rather than pretending the whole
-        # session ended.
+        # turn boundary and would duplicate every response. Codex,
+        # Antigravity, and Cursor currently expose Stop without SessionEnd, so
+        # preserve it as a provider-labeled turn milestone rather than
+        # pretending the whole session ended.
         case "$PROVIDER" in
             codex)
                 MILESTONE="turn_stop"
@@ -72,6 +85,10 @@ case "$EVENT" in
             antigravity)
                 MILESTONE="turn_stop"
                 DESCRIPTION="Antigravity turn completed"
+                ;;
+            cursor)
+                MILESTONE="turn_stop"
+                DESCRIPTION="Cursor turn completed"
                 ;;
             *)
                 exit 0

@@ -231,6 +231,7 @@ a probe server.
 | Claude Code (CLI) | 2.1.277 | same; plugin servers also get `CLAUDE_PLUGIN_ROOT` and `CLAUDE_PLUGIN_DATA` (documented) | yes | `session`, provider `claude` |
 | Codex | 0.160.0 | an allowlist: `HOME LOGNAME PATH SHELL USER TMPDIR __CF_USER_TEXT_ENCODING`, plus `LANG` and `TERM` when set, plus any `env` the server entry configures. The app-server parent itself exports no Codex session or thread id, so forwarding cannot help either. | none | `no_session`, provider `codex` from `clientInfo` `codex-mcp-client` |
 | Hermes | (live gateway) | an allowlist: `HOME LOGNAME PATH SHELL USER TMPDIR __CF_USER_TEXT_ENCODING LC_CTYPE`, plus `~/.hermes/.env` | none | `no_session`; provider `hermes` only if its `clientInfo.name` says so (not measured) |
+| Cursor / Grok Build | measured 2026-12-20 after client restart, MCP pid 22755, installed plugin 0.10.3 | an allowlist: `HOME LOGNAME NODE_DISABLE_COMPILE_CACHE PATH SHELL TMPDIR USER`. The same session's shell exports `CURSOR_CONVERSATION_ID`; the MCP child does not. | none on this client | `no_session`; provider `unknown` on installed 0.10.3. Working-tree MCP copies `conversation_id` onto `CARTOGRAPHER_SESSION_ID` only if the client sends that field. |
 
 Handshakes observed with `CARTOGRAPHER_MCP_TRACE`:
 

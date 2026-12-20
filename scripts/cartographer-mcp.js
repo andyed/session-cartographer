@@ -53,7 +53,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { isResolved } from './sentinels.js';
 import { renderText as renderFactsText } from './facts-render.js';
-import { sendNote, checkNoteText, pickRecipient, senderFromEnv, sentReport, topProject, withSilentCodex, codexHomeOf, TARGET_PATTERN } from './mailbox.js';
+import { sendNote, checkNoteText, pickRecipient, senderFromEnv, sentReport, topProject, TARGET_PATTERN } from './mailbox.js';
 import { renderExpandedRecall, EXPANDED_MAX_HITS } from './recall-presentation.js';
 
 // Resolve physically, as cartographer-search.sh does: a skills symlink into the
@@ -112,6 +112,8 @@ const SUMMARY_CLIP = 180;
 const devDir = () => process.env.CARTOGRAPHER_DEV_DIR || path.join(os.homedir(), 'Documents', 'dev');
 
 let clientInfo = null;
+let handshakeSessionId = '';
+let requestSessionId = '';
 let callSeq = 0;
 
 // ─── Small utilities ───
@@ -156,11 +158,31 @@ function providerFromClient(name) {
   if (value.includes('codex')) return 'codex';
   if (value.includes('hermes')) return 'hermes';
   if (value.includes('antigravity') || value === 'agy' || value.startsWith('agy-') || value.startsWith('agy ')) return 'antigravity';
+  if (value.includes('cursor')) return 'cursor';
   return '';
+}
+
+function firstResolvedSession(...values) {
+  for (const value of values) {
+    if (isResolved(value)) return String(value).trim();
+  }
+  return '';
+}
+
+function sessionFromClientObject(obj) {
+  if (!obj || typeof obj !== 'object') return '';
+  return firstResolvedSession(obj.session_id, obj.conversation_id, sessionFromClientObject(obj._meta));
 }
 
 function childEnv() {
   const env = { ...process.env, CARTOGRAPHER_PURPOSE: PURPOSE };
+  // Cursor may put conversation_id on initialize or a tools/call _meta. Copy
+  // it onto CARTOGRAPHER_SESSION_ID — the existing wrapper slot — rather than
+  // adding CURSOR_CONVERSATION_ID to the process-wide chain.
+  if (!isResolved(env.CARTOGRAPHER_SESSION_ID)) {
+    const fromClient = firstResolvedSession(requestSessionId, handshakeSessionId);
+    if (fromClient) env.CARTOGRAPHER_SESSION_ID = fromClient;
+  }
   const { session_source: source } = sessionAttribution(env);
   if (!isResolved(env.CARTOGRAPHER_PROVIDER) && (source === '' || source === 'CARTOGRAPHER_SESSION_ID')) {
     const provider = providerFromClient(clientInfo?.name);
@@ -879,7 +901,7 @@ async function toolTell(args, { signal }) {
   if (result.code !== 0) return errorResult(failure('standup', result));
   let roster;
   try { roster = JSON.parse(result.stdout); } catch { return errorResult('tell: standup returned output that is not JSON.'); }
-  const sessions = withSilentCodex(Array.isArray(roster?.sessions) ? roster.sessions : [], { codexHome: codexHomeOf(env) });
+  const sessions = Array.isArray(roster?.sessions) ? roster.sessions : [];
 
   const sender = senderFromEnv(env, { fallbackProvider: providerFromClient(clientInfo?.name) });
   const self = sessions.find((s) => sender.id && String(s.id).toLowerCase() === sender.id.toLowerCase());
@@ -1206,6 +1228,7 @@ async function callTool(id, params) {
   const controller = new AbortController();
   inflight.set(id, controller);
   try {
+    requestSessionId = sessionFromClientObject(params);
     const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
     // Refuse what the schema does not declare rather than ignore it. Clients do
     // not all validate, and the one argument this must never act on is a
@@ -1222,6 +1245,7 @@ async function callTool(id, params) {
     const text = error instanceof ToolInputError ? error.message : `${tool.name} failed: ${error.message}`;
     return { jsonrpc: '2.0', id, result: errorResult(text) };
   } finally {
+    requestSessionId = '';
     inflight.delete(id);
   }
 }
@@ -1254,6 +1278,7 @@ async function handle(message) {
     case 'initialize': {
       const requested = params?.protocolVersion;
       clientInfo = params?.clientInfo && typeof params.clientInfo === 'object' ? params.clientInfo : null;
+      handshakeSessionId = sessionFromClientObject(params);
       return {
         jsonrpc: '2.0',
         id,

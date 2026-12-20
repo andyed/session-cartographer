@@ -25,6 +25,9 @@ const rows = [
   { type: 'user', timestamp: '2026-12-17T12:08:00Z', message: { content: [{ type: 'text', text: 'that icon is wrong, use the wave' }] } },
   { type: 'event_msg', timestamp: '2026-12-17T12:09:00Z', payload: { type: 'user_message', message: 'codex: ship it' } },
   { type: 'event_msg', timestamp: '2026-12-17T12:10:00Z', payload: { type: 'user_message', message: '<environment_context>cwd</environment_context>' } },
+  { role: 'user', message: { content: [{ type: 'text', text: '<timestamp>Sunday</timestamp>\n<user_query>\ncursor: ship wrapup\n</user_query>' }] } },
+  { role: 'assistant', message: { content: [{ type: 'text', text: 'working on it' }] } },
+  { role: 'user', message: { content: [{ type: 'text', text: '<available_subagent_types>\nnot a user prompt\n</available_subagent_types>' }] } },
 ];
 
 test('keeps what the user typed, in order, and nothing the harness wrote', () => {
@@ -35,7 +38,8 @@ test('keeps what the user typed, in order, and nothing the harness wrote', () =>
     'backlog 3',
     'that icon is wrong, use the wave',
     'codex: ship it',
+    'cursor: ship wrapup',
   ]);
-  assert.deepEqual(got.map((p) => p.midTurn), [false, false, true, false, false]);
+  assert.deepEqual(got.map((p) => p.midTurn), [false, false, true, false, false, false]);
   assert.equal(got[2].at, '2026-12-17T12:04:00Z');
 });

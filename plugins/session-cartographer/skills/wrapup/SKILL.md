@@ -31,7 +31,7 @@ ROOT="${CARTOGRAPHER_ROOT:-${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-$HOME/Documents/
 node "$ROOT/scripts/session-digest.js"
 ```
 
-The script resolves the session from `CARTOGRAPHER_SESSION_ID` / `CLAUDE_CODE_SESSION_ID`; pass `--session <id>` to override. It prints a panel covering span and tempo, commits with type and diff-shape mix, hottest files, research hosts, `/remember` served-vs-used, and the live dirty/unpushed state of every repo the session touched.
+The script resolves the session from `CARTOGRAPHER_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CODEX_SESSION_ID`, `ANTIGRAVITY_CONVERSATION_ID`, or `CURSOR_CONVERSATION_ID`; pass `--session <id>` to override. It prints a panel covering span and tempo, commits with type and diff-shape mix, hottest files, research hosts, `/remember` served-vs-used, and the live dirty/unpushed state of every repo the session touched.
 
 **Show the panel to the user verbatim.** Do not paraphrase it into prose or re-type its numbers into a bulleted list — the alignment is what makes it scannable, and re-typing is where the numbers drift.
 
@@ -229,9 +229,12 @@ Then log it:
 ```bash
 DEV="${CARTOGRAPHER_DEV_DIR:-$HOME/Documents/dev}"
 CLAUDE_SID="${CLAUDE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}"
-SESSION_ID="${CARTOGRAPHER_SESSION_ID:-${CLAUDE_SID:-${CODEX_SESSION_ID:-unknown}}}"
+SESSION_ID="${CARTOGRAPHER_SESSION_ID:-${CLAUDE_SID:-${CODEX_SESSION_ID:-${ANTIGRAVITY_CONVERSATION_ID:-${CURSOR_CONVERSATION_ID:-unknown}}}}}"
 PROVIDER="${CARTOGRAPHER_PROVIDER:-unknown}"
 [ "$PROVIDER" = "unknown" ] && [ -n "$CLAUDE_SID" ] && PROVIDER="claude"
+[ "$PROVIDER" = "unknown" ] && [ -n "${CODEX_SESSION_ID:-}" ] && PROVIDER="codex"
+[ "$PROVIDER" = "unknown" ] && [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ] && PROVIDER="antigravity"
+[ "$PROVIDER" = "unknown" ] && [ -n "${CURSOR_CONVERSATION_ID:-}" ] && PROVIDER="cursor"
 # Fail loudly. A silent "unknown" is how 437 wrapups lost their transcripts.
 [ "$SESSION_ID" = "unknown" ] && echo "warning: session id unresolved — this milestone will not link to a transcript" >&2
 TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
@@ -251,11 +254,11 @@ if [ -z "$PROJECT" ]; then
 fi
 GIT_BRANCH=$(git branch --show-current 2>/dev/null || echo "none")
 
-# Find transcript path
-TRANSCRIPT=$(find ~/.claude/projects -name "${SESSION_ID}.jsonl" 2>/dev/null | head -1)
-if [ -z "$TRANSCRIPT" ] && [ "$SESSION_ID" != "unknown" ]; then
-  TRANSCRIPT=$(find ~/.codex/archived_sessions ~/.codex/sessions -name "*${SESSION_ID}*.jsonl" 2>/dev/null | head -1)
-  [ -n "$TRANSCRIPT" ] && PROVIDER="codex"
+# Find transcript path. resolve-transcript.sh knows Claude, Codex archives and
+# compression, Antigravity, and Cursor JSONL / sqlite locators.
+TRANSCRIPT=""
+if [ "$SESSION_ID" != "unknown" ]; then
+  TRANSCRIPT=$(bash "$ROOT/scripts/resolve-transcript.sh" "$SESSION_ID" 2>/dev/null | head -1)
 fi
 ENCODED_PATH=$(echo "$TRANSCRIPT" | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read().strip(), safe=''))" 2>/dev/null || echo "$TRANSCRIPT")
 DEEPLINK=""

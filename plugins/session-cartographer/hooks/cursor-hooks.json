@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": "node ./hooks/cursor-hook-bridge.cjs log-session-milestones.sh 2000",
+        "timeout": 7
+      },
+      {
+        "command": "node ./hooks/cursor-hook-bridge.cjs warn-missing-jq-on-start.sh 2000",
+        "timeout": 7
+      },
+      {
+        "command": "node ./hooks/cursor-hook-bridge.cjs start-transcript-catch-up.sh 5000",
+        "timeout": 10
+      },
+      {
+        "command": "node ./hooks/cursor-hook-bridge.cjs surface-turbo-on-start.sh 2000",
+        "timeout": 7
+      },
+      {
+        "command": "node ./hooks/cursor-hook-bridge.cjs surface-focus-on-start.sh 10000",
+        "timeout": 15
+      }
+    ],
+    "sessionEnd": [
+      {
+        "command": "node ./hooks/cursor-hook-bridge.cjs log-session-milestones.sh 2000",
+        "timeout": 7
+      }
+    ],
+    "beforeSubmitPrompt": [
+      {
+        "command": "node ./hooks/cursor-hook-bridge.cjs surface-recall-on-prompt.sh 5000",
+        "timeout": 10
+      }
+    ],
+    "stop": [
+      {
+        "command": "node ./hooks/cursor-hook-bridge.cjs log-session-milestones.sh 10000",
+        "timeout": 15
+      }
+    ],
+    "preCompact": [
+      {
+        "command": "node ./hooks/cursor-hook-bridge.cjs log-session-milestones.sh 10000",
+        "timeout": 15
+      }
+    ],
+    "afterFileEdit": [
+      {
+        "command": "node ./hooks/cursor-hook-bridge.cjs log-tool-use.sh 10000",
+        "timeout": 15
+      }
+    ],
+    "postToolUse": [
+      {
+        "matcher": "Shell",
+        "command": "node ./hooks/cursor-hook-bridge.cjs log-tool-use.sh 10000",
+        "timeout": 15
+      },
+      {
+        "matcher": "WebFetch|WebSearch|MCP:.*search|MCP:.*fetch|MCP:.*open|mcp__.*search.*|mcp__.*fetch.*|mcp__.*open.*",
+        "command": "node ./hooks/cursor-hook-bridge.cjs log-research.sh 10000",
+        "timeout": 15
+      }
+    ],
+    "afterShellExecution": [
+      {
+        "command": "node ./hooks/cursor-hook-bridge.cjs log-tool-use.sh 10000",
+        "timeout": 15
+      }
+    ],
+    "subagentStop": [
+      {
+        "command": "node ./hooks/cursor-hook-bridge.cjs log-session-milestones.sh 10000",
+        "timeout": 15
+      }
+    ]
+  }
+}

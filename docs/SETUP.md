@@ -1,7 +1,7 @@
 # Setup Guide
 
-Session Cartographer works with Claude Code, Codex, or both. Search itself has
-two service levels:
+Session Cartographer works with Claude Code, Codex, Antigravity, or Cursor.
+Search itself has two service levels:
 
 Plugin hooks require Node.js 22 or newer on PATH, Bash (Git for Windows on
 Windows), and jq. Hook commands invoke `node hooks/run-hook.cjs`; never register
@@ -23,6 +23,10 @@ claude plugin install session-cartographer@session-cartographer
 
 # That's it. Hooks auto-register, /remember works with grep.
 ```
+
+Cursor Agents Window MCP and hooks are documented separately from the Claude
+plugin install: see [RELEASE_INSTALL.md](RELEASE_INSTALL.md#cursor).
+
 
 If you are installing this on a machine other than the maintainer's, read
 [ADOPTING.md](ADOPTING.md) once before going further. It covers the config that

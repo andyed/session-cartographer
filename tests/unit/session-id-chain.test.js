@@ -36,6 +36,7 @@ const SESSION_VARS = [
   'CODEX_SESSION_ID',
   'ANTIGRAVITY_CONVERSATION_ID',
   'ANTIGRAVITY_AGENT',
+  'CURSOR_CONVERSATION_ID',
 ];
 
 // Delta serving keeps a per-session served list under /tmp that outlives the
@@ -183,6 +184,12 @@ test('digest honours ANTIGRAVITY_CONVERSATION_ID', () => {
   const { stderr, status } = digestSession({ ANTIGRAVITY_CONVERSATION_ID: 'sid-agy-abc' });
   assert.equal(status, 1, `expected resolved-but-empty, got: ${stderr}`);
   assert.match(stderr, /sid-agy-abc/);
+});
+
+test('digest honours CURSOR_CONVERSATION_ID', () => {
+  const { stderr, status } = digestSession({ CURSOR_CONVERSATION_ID: 'sid-cursor-abc' });
+  assert.equal(status, 1, `expected resolved-but-empty, got: ${stderr}`);
+  assert.match(stderr, /sid-cursor-abc/);
 });
 
 test('digest exits 2 with a clear message when nothing resolves', () => {

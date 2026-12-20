@@ -28,6 +28,8 @@ for required in \
   "$PLUGIN/mcp_config.json" \
   "$PLUGIN/hooks.json" \
   "$PLUGIN/hooks/antigravity-hook-bridge.cjs" \
+  "$PLUGIN/hooks/cursor-hook-bridge.cjs" \
+  "$PLUGIN/hooks/cursor-hooks.json" \
   "$PLUGIN/scripts/antigravity-transcript-to-turns.awk" \
   "$PLUGIN/scripts/antigravity-source.js" \
   "$PLUGIN/scripts/cartographer-mcp.js" \

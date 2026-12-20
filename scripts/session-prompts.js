@@ -16,13 +16,15 @@
  * Read from a Claude transcript: plain user entries (a slash command becomes
  * "/name args"), and messages sent mid-turn, which Claude Code stores as
  * queued_command attachments marked human. From a Codex rollout: user_message
- * events. Tool results, meta entries, harness notices and Codex's injected
+ * events. From a Cursor JSONL: `role: "user"` rows that carry `<user_query>`.
+ * Tool results, meta entries, harness notices and Codex's injected
  * context are left out.
  */
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readTranscriptText } from './transcript-file.js';
+import { stripCursorUserEnvelope } from './cursor-source.js';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -50,6 +52,17 @@ function claudeText(content) {
   return text;
 }
 
+/** Cursor stores the typed prompt inside `<user_query>`; other user rows are harness. */
+function cursorText(content) {
+  let text;
+  if (typeof content === 'string') text = content;
+  else if (Array.isArray(content)) {
+    text = content.filter((b) => b?.type === 'text').map((b) => b.text).join('\n');
+  } else return null;
+  if (!text.includes('<user_query>')) return null;
+  return stripCursorUserEnvelope(text);
+}
+
 export function extractPrompts(raw) {
   const prompts = [];
   for (const line of raw.split('\n')) {
@@ -65,6 +78,8 @@ export function extractPrompts(raw) {
       text = row.attachment.prompt; midTurn = true;
     } else if (row.type === 'event_msg' && row.payload?.type === 'user_message' && typeof row.payload.message === 'string') {
       text = row.payload.message;
+    } else if (row.role === 'user' && row.message) {
+      text = cursorText(row.message.content);
     }
     if (!text || !text.trim() || HARNESS.test(text)) continue;
     prompts.push({ at, midTurn, text: text.trim() });
@@ -82,7 +97,7 @@ function clip(text, max) {
 }
 
 function main(argv) {
-  let session = process.env.CARTOGRAPHER_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || process.env.CODEX_SESSION_ID || '';
+  let session = process.env.CARTOGRAPHER_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || process.env.CODEX_SESSION_ID || process.env.ANTIGRAVITY_CONVERSATION_ID || process.env.CURSOR_CONVERSATION_ID || '';
   let transcript = ''; let json = false; let width = 240;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
