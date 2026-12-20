@@ -1,13 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 (2026-12-20)
 
+- **Release trains in the Explorer.** `/trains?repo=<name>` shows what staging serves, the train gating now (riders, elapsed time against past trains, live gate progress), the queue with pre-boarding checks, held branches with reasons, and recent trains with their evidence. Each branch links its session and its `Roadmap-Item` trailers. `/api/trains` serves the same state as `carto.release-train/1` and reads the train script's files without writing them. It is a deep link an agent hands to a person, not a nav tab. Source layout and contract: `docs/RELEASE_TRAINS.md`.
 - **Cursor transcripts.** Agent JSONL under `~/.cursor/projects/*/agent-transcripts` indexes as provider `cursor` with `turn-cursor-…` ids. Hook detection matches that path before the Codex `model` fallback. Explorer opens the same files. SQLite bubbles supply model, timestamps, and composers that have no JSONL file.
 - **Cursor live hooks.** `hooks/cursor-hooks.json` and `hooks/cursor-hook-bridge.cjs` translate Cursor payloads (`conversation_id`, `Shell`, `afterFileEdit`) into the existing capture hooks. Stop writes a Cursor turn milestone. A Cursor MCP client that sends `conversation_id` on initialize joins `mark_used` through `CARTOGRAPHER_SESSION_ID`.
 - **Cursor wrapup identity.** `session-digest.js`, `session-prompts.js`, `/wrapup`, and `record-investigation.sh` read the shell's `CURSOR_CONVERSATION_ID`. Cursor JSONL prompts come from `<user_query>`. Live Cursor MCP still records `no_session`: the server process does not receive the conversation id.
 - **Cursor plugin bundle.** The plugin ships `.cursor-plugin/plugin.json`, plugin-root `mcp.json` using `${CURSOR_PLUGIN_ROOT}`, and hooks pointed at `hooks/cursor-hooks.json`. Copy it to `~/.cursor/plugins/local/session-cartographer`. Live Cursor MCP still records `no_session`.
 - **Turbo start.** Recalls that arrive while the service is loading wait for it instead of dropping to the portable CLI, concurrent callers start one server between them, and an agent on an older plugin no longer restarts a newer running service. `server.log` records each replacement.
 - **Copies out of step.** Each agent's copy of the plugin records itself at session start. When copies differ by release or build, new sessions are told in one line and `cartographer-turbo.js status` lists them. `node scripts/installs.js status` shows every copy; `installs.js update` brings the others up to the one it runs from.
+- **Notes reach SILENT Codex sessions.** `tell` and `send` accept any session id `/standup` prints, including Codex sessions it lists as SILENT, and the note is shown on that session's next prompt.
+- **Codex hook trust after a reinstall.** Codex's hook approval covers more than the hooks file, so a reinstall can silently turn every Cartographer hook off. `installs.js update` now asks Codex which hooks still need approving under `/hooks`, says open threads need a full app restart, and exits 1 until they are approved.
+- **Wrapup accounts for your feedback.** `scripts/session-prompts.js` lists the messages you typed in a session, mid-turn messages included, for Claude and Codex. `/wrapup` names where each piece of feedback landed and records the ones that landed nowhere.
+- **Contributor on-ramp.** `npm run setup && npm test` runs the public unit suite from a fresh clone. `CONTRIBUTING.md` covers setup, checks, layout and invariants.
+- **Recall-miss bake-off.** `scripts/bakeoff-recall-misses.js` replays real recall misses through BM25, vectors and fusion, and scores a tuning arm beside a rerun baseline. The semantic ladder's fusion weight stays at its default of 1.
+- **Faster Memory Desk and Turbo.** The desk reuses its polled snapshot and indexes the corpus by time; Turbo counts corpus rows without splitting the file.
 
 ## 0.10.3 (2026-12-09)
 
