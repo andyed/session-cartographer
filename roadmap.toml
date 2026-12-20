@@ -1083,3 +1083,15 @@ done_when = [
   { id = "stale", text = "The card says when the checkout is behind its remote or the worktree predates the latest release record" },
   { id = "replay", text = "Replayed on the 2026-12-18 mavericks session, the start note states that 1.5 is shipped except Apple TV and 1.6 is next" },
 ]
+
+[item.release-train-view]
+title = "A deep link on :2527 shows a repository's release train: staging, the train gating now, queue with checks, held, recent trains"
+kind = "feature"
+spec = "docs/RELEASE_TRAINS.md"
+asked = "Andy, 2026-12-20: \"can we standardize a visualization in :2527 of the train queue, allow the agent to show a human the visual and built release trains directly into carto? or roadmaip?\""
+notes = "Decision: Cartographer renders train state read-only from the train script's own files; Roadmaip stays the plan and meets the train only through Roadmap-Item trailers. Contract carto.release-train/1 at /api/trains; view /trains?repo=<name> (alias ?trains=<name>). Mavericks is the only train today. Shows the pre-boarding check fields from mavericks chore/train-fail-fast when present."
+done_when = [
+  { id = "link", text = "http://127.0.0.1:2527/trains?repo=mavericks shows mavericks' live queue, the gating train's progress and its history" },
+  { id = "recipe", text = "The carto skill holds the agent link recipe" },
+  { id = "contract", text = "docs/RELEASE_TRAINS.md defines the source layout and carto.release-train/1" },
+]
