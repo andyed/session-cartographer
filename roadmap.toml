@@ -51,7 +51,7 @@ ended = 2026-12-20
 id = "v0-11-2"
 title = "0.11.2"
 goal = "installs.js sees a copy whose Explorer code or version lags, so update brings every agent onto one build."
-target = "2026-12"
+ended = 2026-12-20
 
 # ---- Ranking ----
 
