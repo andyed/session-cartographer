@@ -106,7 +106,7 @@ const LOOKUP_RE = /^\s*\/remember\b|cartographer-search\.sh|\/recall\.json|call_
 function sessionOf(item) {
   const s = item.session || item.session_id || '';
   if (s) return String(s);
-  const m = String(item.event_id || '').match(/^turn-(?:codex-|antigravity-|hermes-)?(.+)-\d+$/);
+  const m = String(item.event_id || '').match(/^turn-(?:codex-|antigravity-|hermes-|cursor-)?(.+)-\d+$/);
   return m ? m[1] : '';
 }
 
