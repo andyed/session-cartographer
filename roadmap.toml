@@ -35,7 +35,7 @@ ended = 2026-12-09
 id = "v0-11-0"
 title = "0.11.0"
 goal = "Release trains in the Explorer, Cursor as a provider, and every agent's plugin copy on one build."
-target = "2026-12"
+ended = 2026-12-20
 
 # ---- Ranking ----
 
