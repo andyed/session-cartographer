@@ -29,6 +29,7 @@ proves a field. Do not invent field names the live payload does not carry.
 | Stop / session milestones | Cursor `stop` writes `turn_stop`; `sessionStart` writes `session_start`. |
 | MCP `mark_used` | Live 2026-12-20 after client restart: MCP pid 22755, installed 0.10.3, env allowlist without `CURSOR_CONVERSATION_ID`. Served rows for that process recorded `no_session`. Working-tree MCP copies `conversation_id` only if the client sends it. |
 | `index-event.sh` | Stores timestamp, provider, session, transcript path. Drops `model` and token fields. |
+| Notes (`tell`) | Not delivered. No prompt-time hook fires in Cursor, so `deliver-notes-on-prompt.sh` never runs and notes to the four Grok composers seen 2026-12-19 wait unread. Because their rows say `codex`, `tell` also gives the sender Codex `/hooks` advice that does not apply. |
 
 Historical Cursor rows stored as `codex` stay as written. Repair is a later,
 named pass.
@@ -99,7 +100,7 @@ keep the Claude/Codex field names they already parse: `hook_event_name`,
 |---|---|---|
 | `sessionStart` | `log-session-milestones.sh`, then the existing start hooks | Session start milestone. Optional `env` as above. |
 | `sessionEnd` | `log-session-milestones.sh` | Session end milestone |
-| `beforeSubmitPrompt` | `surface-recall-on-prompt.sh` only under the existing opt-in | User prompt is not a fifth log. Prompt history stays derived. |
+| `beforeSubmitPrompt` | `deliver-notes-on-prompt.sh`, then `surface-recall-on-prompt.sh` only under the existing opt-in | Marks waiting notes delivered. User prompt is not a fifth log. Prompt history stays derived. See Notes below. |
 | `stop` | `log-session-milestones.sh` | Turn-complete milestone. `session` equals the composer id. |
 | `preCompact` | `log-session-milestones.sh` | Compaction milestone |
 | `afterFileEdit` | `log-tool-use.sh` | `tool_file_edit`. Payload has `file_path` and `edits`, not `tool_name`. Live 2026-12-20: this and `postToolUse` Write both fired; this is the one we keep. |
@@ -123,6 +124,25 @@ call `index-event.sh`. They do not open `state.vscdb`. One jq parse. No
 Python. Catch-up on another agent's `sessionStart` still runs
 `retro-index.sh --provider cursor` for composers the hooks missed.
 
+## Notes
+
+Notes from `tell` reach Claude and Codex through the prompt hook, which
+prints them for the model and moves them to `delivered/`. Cursor needs the
+same, and a delivered note must be one the Grok model actually saw.
+
+Unverified: whether any Cursor hook's output adds text to the model's
+context. The first live `beforeSubmitPrompt` and `sessionStart` fixtures
+decide it; do not assume a field name for it. Until then:
+
+- The bridge must not mark a note delivered on an event whose output Cursor
+  does not show the model. A note moved to `delivered/` and never seen is
+  worse than one left waiting.
+- If no Cursor hook can show text, `tell` to a `cursor` session says so
+  and leaves the note waiting, instead of queuing it silently.
+- `sentReport` gets a `cursor` branch. The Codex `/hooks` advice applies
+  only to `provider: "codex"`, and Cursor rows stop reaching it once
+  provider detection says `cursor`.
+
 ## Model and usage
 
 `model` on the hook payload is the composer model for that event. Persist it
@@ -145,7 +165,9 @@ numbers.
 3. A live `stop` writes a milestone whose `session` equals the composer id.
 4. A following Cursor MCP `recall` / `mark_used` joins that session. Until
    that join works, live capture is not done.
-5. Existing Claude and Codex hook fixtures still pass. Golden capture rows
+5. A note told to a live Cursor composer is shown to its model on its next
+   prompt, or `tell` says it cannot be and leaves it waiting.
+6. Existing Claude and Codex hook fixtures still pass. Golden capture rows
    stay byte-identical unless the Cursor path is what changed them.
 
 ## Out of scope

@@ -903,6 +903,7 @@ done_when = [
   { id = "index", text = "retro-index.sh --provider cursor indexes this machine's composers, get returns the turn, and Explorer opens it through --show." },
   { id = "session-join", text = "A live stop hook writes the composer id as session, and a following mark_used from the Cursor MCP client joins the serve." },
   { id = "usage", text = "Empty usageData still indexes. Tokens, when present, show on the session card and not in the search summary." },
+  { id = "notes", text = "A note told to a live Cursor composer is shown to its model on its next prompt, or tell says it cannot be and leaves it waiting; the sender never gets Codex /hooks advice for a Cursor session." },
 ]
 
 # ---- XERJ effectiveness evaluation (backlogged 2026-10-29) ----
