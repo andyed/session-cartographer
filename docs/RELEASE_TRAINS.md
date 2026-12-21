@@ -11,6 +11,9 @@ about 40–55 minutes) covers every queued branch; the candidate is staged and
 `build.json` names its commit. With several agent sessions at once, a person
 needs the train's state at a glance, from a link an agent hands them.
 
+How the train itself behaves, how to use it and how to add one to another
+repository: [RELEASE_TRAIN_GUIDE.md](RELEASE_TRAIN_GUIDE.md).
+
 ## Where it lives
 
 **Cartographer renders train state. Roadmaip does not store it. The train
@@ -81,6 +84,13 @@ Entry files (`queue/`, `riding/`, `held/`, `done/`) carry `branch`, `head`,
 (branch `chore/train-fail-fast`) adds `check` (`running | pass | fail | error |
 skipped`), `checkReason`, `checkLog`, `checkedAt` and `checkPid`. The view shows
 them when present and works without them.
+
+Mavericks branches queued on 2026-12-21 (`fix/train-quarantine`,
+`chore/train-drop-check`) remove the pre-boarding check and its fields, and add
+three entry fields the view does not show yet: `batch` and `batchReason` (the
+entry rides a smaller train after a red gate was split), `waiting` (why it
+stayed queued while the main branch and staging conflict) and `gateTries` (how
+often a gate could not run for it).
 
 `scenarios.tsv` rows are `name  attempts  exit  host`; exit `0` passed, `skip`
 was cancelled by the fail-fast gate after a unit failure, anything else failed.
