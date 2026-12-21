@@ -21,7 +21,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   DELIVER_MAX_NOTES, NOTE_MAX_CHARS, mailboxRoot, pendingCounts, pendingNotes, renderDelivery,
-  safeSessionId, sendNote, takeNotes,
+  safeSessionId,   sendNote, takeNotes, sentReport,
 } from '../../scripts/mailbox.js';
 
 import { NO_INDEXER_ROOT, OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
@@ -30,12 +30,14 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const PLUGIN = path.join(ROOT, 'plugins', 'session-cartographer');
 const HOOK = path.join(PLUGIN, 'hooks', 'deliver-notes-on-prompt.sh');
 const BRIDGE = path.join(PLUGIN, 'hooks', 'antigravity-hook-bridge.cjs');
+const CURSOR_BRIDGE = path.join(PLUGIN, 'hooks', 'cursor-hook-bridge.cjs');
+const CURSOR = 'dddddddd-4444-4444-8444-444444444444';
 const MAILBOX_CLI = path.join(ROOT, 'scripts', 'mailbox.js');
 
 const IDENTITY_VARS = [
   'CARTOGRAPHER_SESSION_ID', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID',
   'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_AGENT', 'CARTOGRAPHER_PROVIDER', 'CODEX_THREAD_ID',
-  'HERMES_SESSION_ID', 'CARTOGRAPHER_HOOK_ACTIVE',
+  'HERMES_SESSION_ID', 'CARTOGRAPHER_HOOK_ACTIVE', 'CURSOR_CONVERSATION_ID',
 ];
 
 const CLAUDE = 'aaaaaaaa-1111-4111-8111-111111111111';
@@ -250,6 +252,51 @@ test('with nothing pending the hook prints nothing and never starts node', { ski
   }
 });
 
+test('Cursor tell names post-tool delivery, and a Cursor postToolUse shows the note', { skip: NO_BASH }, () => {
+  const report = sentReport(
+    { note: { note_id: 'note-cursor', to: { project: 'session-cartographer' } } },
+    { id: CURSOR, provider: 'cursor', idle_ms: 1000 },
+    { id: CLAUDE, provider: 'claude' },
+  );
+  assert.match(report, /after its next tool call/);
+  assert.doesNotMatch(report, /Codex \/hooks|when it next receives a user prompt/);
+
+  const fx = fixture();
+  try {
+    send(fx, { id: CURSOR, provider: 'cursor' }, { id: CLAUDE, provider: 'claude' }, 'hold the grok polish');
+    const before = spawnSync(process.execPath, [CURSOR_BRIDGE, 'deliver-notes-on-prompt.sh', '5000'], {
+      input: JSON.stringify({
+        hook_event_name: 'beforeSubmitPrompt',
+        conversation_id: CURSOR,
+        prompt: 'continue',
+      }),
+      env: env(fx),
+      encoding: 'utf8',
+    });
+    assert.equal(before.status, 0);
+    assert.deepEqual(JSON.parse(before.stdout), {});
+    assert.deepEqual(pendingCounts({ dev: fx.dev }), { [CURSOR]: 1 }, 'prompt hook must not claim a Cursor note');
+
+    const after = spawnSync(process.execPath, [CURSOR_BRIDGE, 'deliver-notes-on-prompt.sh', '5000'], {
+      input: JSON.stringify({
+        hook_event_name: 'postToolUse',
+        conversation_id: CURSOR,
+        tool_name: 'Shell',
+        tool_input: { command: 'true' },
+      }),
+      env: env(fx),
+      encoding: 'utf8',
+    });
+    assert.equal(after.status, 0, after.stderr);
+    const shown = JSON.parse(after.stdout);
+    assert.match(shown.additional_context, /hold the grok polish/);
+    assert.match(shown.additional_context, new RegExp(`From claude session ${CLAUDE}`));
+    assert.deepEqual(pendingCounts({ dev: fx.dev }), {});
+  } finally {
+    fx.cleanup();
+  }
+});
+
 test('the hook is registered for all three providers without moving an existing Codex hook', () => {
   const read = (rel) => JSON.parse(fs.readFileSync(path.join(PLUGIN, rel), 'utf8'));
   const current = { claude: read('hooks/hooks.json'), codex: read('hooks/codex-hooks.json') };
@@ -272,10 +319,14 @@ test('the hook is registered for all three providers without moving an existing 
   }
   const agy = read('hooks.json')['session-cartographer'].PreInvocation.map((h) => h.command);
   assert.ok(agy.some((c) => /antigravity-hook-bridge\.cjs deliver-notes-on-prompt\.sh \d+$/.test(c)), 'antigravity PreInvocation');
-  for (const launcher of ['run-hook.cjs', 'antigravity-hook-bridge.cjs']) {
-    assert.match(fs.readFileSync(path.join(PLUGIN, 'hooks', launcher), 'utf8'), /'deliver-notes-on-prompt\.sh'/,
+  for (const launcher of ['run-hook.cjs', 'antigravity-hook-bridge.cjs', 'cursor-hook-bridge.cjs']) {
+    assert.match(fs.readFileSync(path.join(PLUGIN, 'hooks', launcher), 'utf8'), /deliver-notes-on-prompt\.sh/,
       `${launcher} must allow the hook by name`);
   }
+  const cursor = read('hooks/cursor-hooks.json');
+  assert.ok(cursor.hooks.postToolUse.some((h) => /deliver-notes-on-prompt\.sh/.test(h.command)),
+    'Cursor delivers notes on postToolUse, where additional_context is shown');
+  assert.equal(JSON.stringify(cursor.hooks.beforeSubmitPrompt).includes('deliver-notes-on-prompt'), false);
 });
 
 // ─── The send CLI: a shell sender for Antigravity, whose MCP server sees no session ───

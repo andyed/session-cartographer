@@ -55,6 +55,10 @@
     ],
     "postToolUse": [
       {
+        "command": "node ./hooks/cursor-hook-bridge.cjs deliver-notes-on-prompt.sh 5000",
+        "timeout": 10
+      },
+      {
         "matcher": "Shell",
         "command": "node ./hooks/cursor-hook-bridge.cjs log-tool-use.sh 10000",
         "timeout": 15

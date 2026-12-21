@@ -1,6 +1,6 @@
 import { join, resolve, sep } from 'path';
 import { homedir } from 'os';
-import { existsSync, readdirSync } from 'fs';
+import { existsSync, readdirSync, statSync } from 'fs';
 import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
@@ -35,6 +35,9 @@ export function transcriptRoots(env = process.env, home = homedir()) {
     resolve(env.CARTOGRAPHER_CODEX_ARCHIVED_DIR || `${home}/.codex/archived_sessions`),
     ...antigravityBrainRoots(env, home),
     resolve(env.CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR || `${home}/.cursor/projects`),
+    ...(env.CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR
+      ? []
+      : [resolve(env.CARTOGRAPHER_GROK_TRANSCRIPTS_DIR || `${home}/.grok/agent-host-daemon/projects`)]),
   ];
 }
 
@@ -300,22 +303,33 @@ let cursorIndexCache = null;
 export function cursorSessionIndex({ env = process.env, home = homedir(), now = Date.now, force = false } = {}) {
   if (!force && cursorIndexCache && cursorIndexCache.until > now()) return cursorIndexCache.map;
 
-  const root = resolve(env.CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR || `${home}/.cursor/projects`);
+  const roots = env.CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR
+    ? [resolve(env.CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR)]
+    : [
+      resolve(`${home}/.cursor/projects`),
+      resolve(env.CARTOGRAPHER_GROK_TRANSCRIPTS_DIR || `${home}/.grok/agent-host-daemon/projects`),
+    ];
   const map = new Map();
-  let projects;
-  try { projects = readdirSync(root, { withFileTypes: true }); } catch {
-    cursorIndexCache = { map, until: now() + INDEX_TTL_MS };
-    return map;
-  }
-  for (const project of projects) {
-    if (!project.isDirectory()) continue;
-    const transcripts = join(root, project.name, 'agent-transcripts');
-    let sessions;
-    try { sessions = readdirSync(transcripts, { withFileTypes: true }); } catch { continue; }
-    for (const session of sessions) {
-      if (!session.isDirectory() || map.has(session.name)) continue;
-      const candidate = join(transcripts, session.name, `${session.name}.jsonl`);
-      if (existsSync(candidate)) map.set(session.name, candidate);
+  for (const root of roots) {
+    let projects;
+    try { projects = readdirSync(root, { withFileTypes: true }); } catch { continue; }
+    for (const project of projects) {
+      if (!project.isDirectory()) continue;
+      const transcripts = join(root, project.name, 'agent-transcripts');
+      let sessions;
+      try { sessions = readdirSync(transcripts, { withFileTypes: true }); } catch { continue; }
+      for (const session of sessions) {
+        if (!session.isDirectory()) continue;
+        const candidate = join(transcripts, session.name, `${session.name}.jsonl`);
+        if (!existsSync(candidate)) continue;
+        const prev = map.get(session.name);
+        if (prev) {
+          try {
+            if (statSync(candidate).mtimeMs < statSync(prev).mtimeMs) continue;
+          } catch { continue; }
+        }
+        map.set(session.name, candidate);
+      }
     }
   }
 

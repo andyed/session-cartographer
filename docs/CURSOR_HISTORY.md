@@ -33,6 +33,11 @@ usage. Record tokens only when Cursor writes them. Do not estimate.
 
 Later on 2026-12-19 Cursor was writing JSONL at
 `~/.cursor/projects/<slug>/agent-transcripts/<composerId>/<composerId>.jsonl`.
+Grok Build writes the same layout at
+`~/.grok/agent-host-daemon/projects/<slug>/agent-transcripts/<composerId>/<composerId>.jsonl`.
+Measured 2026-12-21: session `1e8f0086` lived only under the Grok root, and
+`cursor-source.js --list` then saw 10 Cursor files and missed 20 Grok files.
+Provider stays `cursor`.
 That afternoon the same machine held 5 `composerHeaders` rows, 3 JSONL
 composers, and 903 `bubbleId:` keys. A bubble is Cursor's name for one chat
 record. Plain keys `bubbleId:<composerId>:<bubbleId>` held the user prompts

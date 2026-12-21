@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Grok Build transcripts.** Cursor/Grok JSONL under `~/.grok/agent-host-daemon/projects/*/agent-transcripts` resolves, indexes, and opens as provider `cursor`. A Cursor-dir override stays exclusive so fixtures cannot see the live Grok store.
+- **Cursor notes.** `tell` to a Cursor session is shown after the next tool call through `postToolUse` `additional_context`. `beforeSubmitPrompt` does not claim notes: that event cannot show model context.
+
 ## 0.11.2 (2026-12-20)
 
 - **`installs.js` sees a copy with a stale Explorer or an older version.** A copy's build hashed only its top-level scripts, so a copy with 0.11.1 scripts but a 0.11.0 label and an older train view read as "the same build", and `installs.js update` skipped it. The build now also counts `explorer/server`, `explorer/src` and `explorer/shared` (code files only) and the package version. Notes a memory tool drops into a copy (`CLAUDE.md`) and installed `node_modules` do not split it.

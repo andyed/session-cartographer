@@ -135,10 +135,16 @@ describe('Cursor cursor-hooks.json schema', () => {
       }
     }
     const post = manifest.hooks.postToolUse;
-    const shellMatcher = new RegExp(`^(?:${post[0].matcher})$`);
+    assert.match(post[0].command, /deliver-notes-on-prompt\.sh/);
+    assert.equal(post[0].matcher, undefined, 'notes must run after every tool, not only Shell');
+    const shell = post.find((handler) => /log-tool-use\.sh/.test(handler.command));
+    assert.ok(shell, 'postToolUse still logs Shell');
+    const shellMatcher = new RegExp(`^(?:${shell.matcher})$`);
     assert.ok(shellMatcher.test('Shell'));
     assert.equal(shellMatcher.test('Bash'), false);
     assert.equal(shellMatcher.test('Write'), false);
+    assert.equal(JSON.stringify(manifest.hooks.beforeSubmitPrompt).includes('deliver-notes-on-prompt'), false,
+      'beforeSubmitPrompt cannot show model context, so it must not claim notes');
   });
 });
 
@@ -197,6 +203,13 @@ describe('cursor-hook-bridge translation', () => {
       CARTOGRAPHER_PROVIDER: 'cursor',
     });
     assert.deepEqual(translateOutput('stop', '', COMPOSER), {});
+    assert.deepEqual(
+      translateOutput('postToolUse', JSON.stringify({ hookSpecificOutput: { additionalContext: 'note for grok' } }), COMPOSER),
+      { additional_context: 'note for grok' },
+    );
+    assert.deepEqual(translateOutput('beforeSubmitPrompt', JSON.stringify({ hookSpecificOutput: { additionalContext: 'hidden' } }), COMPOSER), {
+      additional_context: 'hidden',
+    });
   });
 });
 

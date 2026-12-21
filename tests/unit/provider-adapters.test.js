@@ -174,6 +174,10 @@ describe('hook provider detection', () => {
       transcript_path: '/Users/me/.cursor/projects/Users-andyed-Documents-dev/agent-transcripts/491f2835-c656-4b2d-8af3-88e8bce48d83/491f2835-c656-4b2d-8af3-88e8bce48d83.jsonl',
       model: 'grok-4.7',
     }), 'cursor');
+    assert.equal(detectProvider({
+      transcript_path: '/Users/me/.grok/agent-host-daemon/projects/Users-andyed-Documents-dev-worktrees-carto-cursor-bundle/agent-transcripts/1e8f0086-52d9-4c6c-9ffe-7bd53586e5eb/1e8f0086-52d9-4c6c-9ffe-7bd53586e5eb.jsonl',
+      model: 'grok-4.7',
+    }), 'cursor');
   });
 
   test('detects providers from a Windows transcript path', () => {
