@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { fetchTrains } from '../api';
 import { HUE, NEUTRAL } from '../lib/palette.js';
-import { elapsedVerdict, formatAgo, formatDuration, readTrainsRepo, short, trainsHref } from './release-trains-route.js';
+import {
+  HEALTH_WORD, elapsedVerdict, formatAgo, formatDuration, healthDetail, healthHeadline, heldGroupLabel,
+  readTrainsRepo, short, trainsHref,
+} from './release-trains-route.js';
 
 const BASE = import.meta.env.BASE_URL || '/';
 // The gate runs ~40–55 min; a 10 s poll moves the elapsed bar visibly and
@@ -17,8 +20,12 @@ const TONE = {
   failed: HUE.red, fail: HUE.red,
   running: HUE.blue, gating: HUE.blue,
   error: HUE.orange, 'passed-retry': HUE.yellow, held: HUE.orange, stopped: HUE.orange,
+  blocked: HUE.red, empty: HUE.orange,
   skipped: NEUTRAL, pending: NEUTRAL, absent: NEUTRAL,
 };
+// The verdict's colour. The same three hues the badges use, so red here and a
+// red "failed" badge are one colour.
+export const HEALTH_HUE = { red: HUE.red, amber: HUE.yellow, green: HUE.green };
 const tone = (state) => TONE[state] || NEUTRAL;
 
 function Badge({ state, children }) {
@@ -206,70 +213,175 @@ function HistoryRow({ row }) {
   );
 }
 
+/** Is the train doing its job? The first thing on the page, in its level's colour. */
+function HealthBanner({ health }) {
+  if (!health) return null;
+  const color = HEALTH_HUE[health.level] || NEUTRAL;
+  const detail = healthDetail(health);
+  return (
+    <section role="status" aria-label={`Train health: ${HEALTH_WORD[health.level]}`} data-health={health.level}
+      className="flex items-stretch gap-3 rounded border-2 bg-gray-900/40" style={{ borderColor: color }}>
+      <span aria-hidden="true" className="w-3 flex-none rounded-l-sm" style={{ background: color }} />
+      <div className="space-y-1 py-3 pr-3">
+        <p className="text-xl font-semibold leading-snug" style={{ color }}>{healthHeadline(health)}</p>
+        {detail && <p className="text-sm text-gray-200">{detail}</p>}
+      </div>
+    </section>
+  );
+}
+
+function Tile({ label, value, sub, color }) {
+  return (
+    <div className="rounded border border-gray-800 bg-gray-900/40 px-3 py-2">
+      <p className="text-xs text-muted">{label}</p>
+      <p className="text-2xl font-semibold leading-tight text-gray-100" style={color ? { color } : undefined}>{value}</p>
+      {sub && <p className="truncate text-xs text-muted" title={typeof sub === 'string' ? sub : undefined}>{sub}</p>}
+    </div>
+  );
+}
+
+/** Four numbers. A tile with nothing to say is left out. */
+function Numbers({ s, now }) {
+  const gate = s.train?.active && s.train.gate?.found ? s.train.gate : null;
+  const left = s.train?.active && s.typical && Number.isFinite(s.train.elapsedMs) ? s.typical.medianMs - s.train.elapsedMs : null;
+  const prodAge = s.production?.at ? now - Date.parse(s.production.at) : null;
+  const oldestAge = s.oldestWaiting?.at ? now - Date.parse(s.oldestWaiting.at) : null;
+  const missedMost = s.recent?.ended > 0 && s.recent.staged * 2 < s.recent.ended;
+  return (
+    <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+      {s.recent?.ended > 0 && (
+        <Tile label="Staged, last 24 h" value={`${s.recent.staged} of ${s.recent.ended}`} sub="trains that ended" color={missedMost ? HUE.red : undefined} />
+      )}
+      {s.oldestWaiting && Number.isFinite(oldestAge) && (
+        <Tile label="Oldest branch waiting" value={formatDuration(oldestAge)} sub={`${s.oldestWaiting.branch} · ${s.oldestWaiting.bucket}`} />
+      )}
+      {s.production && (
+        <Tile label="Staging deploys since production" value={String(s.production.stagingDeploysSince)}
+          sub={`production ${short(s.production.commit)}${Number.isFinite(prodAge) ? ` · ${formatDuration(prodAge)} old` : ''}`} />
+      )}
+      {gate && (
+        <Tile label="This gate" value={`${gate.counts.passed + gate.counts.failed}/${gate.counts.total}`}
+          color={gate.counts.failed || gate.unit.state === 'failed' ? HUE.red : undefined}
+          sub={Number.isFinite(left) ? (left > 0 ? `a median train ends in ${formatDuration(left)}` : `${formatDuration(-left)} past the median train`) : 'scenarios done'} />
+      )}
+    </div>
+  );
+}
+
+function Stop({ title, children }) {
+  return (
+    <div className="min-w-0 space-y-1">
+      <h3 className="text-xs text-muted">{title}</h3>
+      {children}
+    </div>
+  );
+}
+
+function Car({ entry }) {
+  const mark = entry.alsoRiding ? 'already riding' : entry.batch ? 'split train' : entry.waiting ? 'waits for a merge' : null;
+  return (
+    <li className="flex items-center gap-2 rounded border border-gray-700 px-2 py-1" title={entry.note || entry.branch}>
+      <span className="min-w-0 truncate font-mono text-xs text-gray-100">{entry.branch}</span>
+      {mark && <span className="ml-auto flex-none text-xs" style={{ color: HUE.orange }}>{mark}</span>}
+    </li>
+  );
+}
+
+/** The whole line at a glance: what waits, what is being gated, what staging and production serve. */
+function Track({ s, now }) {
+  const t = s.train;
+  const stale = s.health?.code === 'stale';
+  const stagedAge = s.staging.stagedAt ? now - Date.parse(s.staging.stagedAt) : null;
+  const prodAge = s.production?.at ? now - Date.parse(s.production.at) : null;
+  return (
+    <section aria-label="From queue to production" className="grid gap-3 rounded border border-gray-800 bg-gray-900/40 p-3 md:grid-cols-[1.1fr_1.6fr_0.8fr_0.8fr]">
+      <Stop title={`Queue${s.queue.length ? `, ${s.queue.length} for the next train` : ''}`}>
+        {s.queue.length
+          ? <ol className="space-y-1">{s.queue.map((e, i) => <Car key={`${e.branch}@${e.head || i}`} entry={e} />)}</ol>
+          : <p className="text-sm text-muted">Nothing waiting.</p>}
+      </Stop>
+      <Stop title={t?.active ? `${t.state === 'gating' ? 'Gating' : t.state} now, ${formatDuration(t.elapsedMs)} in` : 'No train out'}>
+        {t?.active ? (
+          <div className="space-y-2 rounded border px-2 py-2" style={{ borderColor: HUE.blue }}>
+            <ul className="space-y-1">{s.riding.map((e, i) => <Car key={`${e.branch}@${e.head || i}`} entry={e} />)}</ul>
+            <ScenarioStrip gate={t.gate} />
+          </div>
+        ) : t ? (
+          <p className="text-sm text-gray-200">
+            Last train <Badge state={t.state} /> <span className="text-muted">{formatAgo(t.endedAt, now)}</span>
+          </p>
+        ) : <p className="text-sm text-muted">No train has run.</p>}
+      </Stop>
+      <Stop title="Staging">
+        <p className="font-mono text-sm text-gray-100">{short(s.staging.commit) || '—'}</p>
+        {Number.isFinite(stagedAge) && <p className="text-xs" style={{ color: stale ? HUE.red : NEUTRAL }} title={s.staging.stagedAt}>{formatDuration(stagedAge)} old</p>}
+        {s.staging.url && <a className="inline-flex min-h-11 items-center text-xs text-link hover:underline" href={s.staging.url} target="_blank" rel="noreferrer">open staging</a>}
+      </Stop>
+      {s.production && (
+        <Stop title="Production">
+          <p className="font-mono text-sm text-gray-100">{short(s.production.commit)}</p>
+          {Number.isFinite(prodAge) && <p className="text-xs text-muted" title={s.production.at}>{formatDuration(prodAge)} old</p>}
+        </Stop>
+      )}
+    </section>
+  );
+}
+
+function HeldGroup({ repo, group, now }) {
+  const n = group.entries.length;
+  return (
+    <li className="rounded border border-gray-800 bg-gray-900/40">
+      <details>
+        <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1">
+          <span className="text-sm text-gray-100">{heldGroupLabel(group)}</span>
+          <span className="ml-auto flex-none text-xs text-muted">
+            {n} {n === 1 ? 'branch' : 'branches'}{group.newestHeldAt ? ` · held ${formatAgo(group.newestHeldAt, now)}` : ''}
+          </span>
+        </summary>
+        <ul className="space-y-1 px-2 pb-2">
+          {group.entries.map((e, i) => (
+            <EntryRow key={`${e.branch}@${e.head || i}`} repo={repo} entry={e} now={now}>
+              {e.conflictFiles?.length > 0 && <p className="mt-1 font-mono text-xs" style={{ color: HUE.orange }}>{e.conflictFiles.join(' ')}</p>}
+            </EntryRow>
+          ))}
+        </ul>
+      </details>
+    </li>
+  );
+}
+
 function TrainState({ s, now }) {
   const t = s.train;
-  const trainFailed = t?.state === 'failed';
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-200">
-        <span>Staging serves <span className="font-mono text-gray-100">{short(s.staging.commit) || '—'}</span></span>
-        {s.staging.stagedAt && <span className="text-muted" title={s.staging.stagedAt}>staged {formatAgo(s.staging.stagedAt, now)}</span>}
-        {s.staging.url && <a className="inline-flex min-h-11 items-center text-link hover:underline" href={s.staging.url} target="_blank" rel="noreferrer">{s.staging.url.replace(/^https?:\/\//, '')}</a>}
-        {s.staging.url && <a className="inline-flex min-h-11 items-center text-link hover:underline" href={new URL('build.json', s.staging.url).href} target="_blank" rel="noreferrer">build.json</a>}
-        {s.conductor && (
-          <span className="ml-auto text-xs text-muted">
-            conductor {s.conductor.pid} <Badge state={s.conductor.alive ? 'passed' : 'pending'}>{s.conductor.alive ? 'running' : 'not running'}</Badge>
-          </span>
-        )}
-      </div>
+      <HealthBanner health={s.health} />
+      <Numbers s={s} now={now} />
+      <Track s={s} now={now} />
 
-      <Section title={t?.active ? `Now ${t.state}` : 'Last train'}>
-        {t ? (
-          <div className="space-y-3 rounded border border-gray-800 bg-gray-900/40 p-3">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <Badge state={t.state} />
-              <span className="font-mono text-sm text-gray-100">{t.candidate}</span>
-              {t.commit && <span className="font-mono text-xs text-muted">{short(t.commit)}</span>}
-              <span className="text-xs text-muted">riders:</span>
-              {t.members.map((m) => <span key={m} className="font-mono text-sm text-gray-100">{m}</span>)}
-            </div>
-            {t.active && <ElapsedBar elapsedMs={t.elapsedMs} typical={s.typical} failed={trainFailed} />}
-            {!t.active && <p className="text-xs text-muted">ended {formatAgo(t.endedAt, now)} after {formatDuration(t.elapsedMs)}{t.reason ? ` · ${t.reason}` : ''}</p>}
-            <ScenarioStrip gate={t.gate} />
-            {s.riding.length > 0 && (
-              <ul className="space-y-1">{s.riding.map((e, i) => <EntryRow key={`${e.branch}@${e.head || i}`} repo={s.repo} entry={e} now={now} />)}</ul>
-            )}
-            {t.log?.length > 0 && (
-              <details>
-                <summary className="inline-flex min-h-11 cursor-pointer items-center text-xs text-muted">train.log</summary>
-                <pre className="mt-1 overflow-x-auto whitespace-pre-wrap rounded bg-gray-950 p-2 font-mono text-xs text-gray-200">{t.log.join('\n')}</pre>
-              </details>
-            )}
-          </div>
-        ) : <p className="text-sm text-muted">No train has run.</p>}
-      </Section>
+      {s.heldGroups?.length > 0 && (
+        <Section title="Needs someone" count={s.held.length}>
+          <ul className="space-y-1">{s.heldGroups.map((g, i) => <HeldGroup key={`${g.kind}:${g.candidate || i}`} repo={s.repo} group={g} now={now} />)}</ul>
+        </Section>
+      )}
 
-      <Section title="Queue" count={s.queue.length}>
-        {s.queue.length ? (
-          <ol className="space-y-1">{s.queue.map((e, i) => <EntryRow key={`${e.branch}@${e.head || i}`} repo={s.repo} entry={e} now={now} />)}</ol>
-        ) : <p className="text-sm text-muted">Nothing waiting. The next branch readied boards the next train.</p>}
-      </Section>
-
-      {s.held.length > 0 && (
-        <Section title="Held" count={s.held.length}>
-          <ul className="space-y-1">
-            {s.held.map((e, i) => (
-              <EntryRow key={`${e.branch}@${e.head || i}`} repo={s.repo} entry={e} now={now}>
-                {e.reason && <p className="mt-1 text-xs" style={{ color: HUE.orange }}>{e.reason}</p>}
-                {e.heldAt && <p className="text-xs text-muted" title={e.heldAt}>held {formatAgo(e.heldAt, now)}</p>}
+      {(s.riding.length > 0 || s.queue.length > 0) && (
+        <Section title="On the train and queued" count={s.riding.length + s.queue.length}>
+          <ol className="space-y-1">
+            {[...s.riding, ...s.queue].map((e, i) => (
+              <EntryRow key={`${e.bucket}:${e.branch}@${e.head || i}`} repo={s.repo} entry={e} now={now}>
+                {e.batchReason && <p className="mt-1 text-xs" style={{ color: HUE.orange }}>{e.batchReason}</p>}
+                {e.waiting && <p className="mt-1 text-xs" style={{ color: HUE.orange }}>{e.waiting}</p>}
               </EntryRow>
             ))}
-          </ul>
+          </ol>
         </Section>
       )}
 
       <Section title="Recent trains" count={s.history.length}>
-        <p className="text-xs text-muted">{s.stats.staged} staged, {s.stats.failed} failed{s.stats.stopped ? `, ${s.stats.stopped} stopped` : ''} in the last {s.stats.trains}.</p>
+        <p className="text-xs text-muted">
+          {s.stats.staged} staged, {s.stats.failed} failed{s.stats.blocked ? `, ${s.stats.blocked} blocked` : ''}{s.stats.stopped ? `, ${s.stats.stopped} stopped` : ''} in the last {s.stats.trains}.
+          {s.typical && <> Staged trains take {formatDuration(s.typical.p25Ms)}–{formatDuration(s.typical.p75Ms)}.</>}
+        </p>
         <div className="overflow-x-auto">
           <table className="w-full text-left">
             <thead>
@@ -282,8 +394,34 @@ function TrainState({ s, now }) {
           </table>
         </div>
       </Section>
+
+      <div className="flex flex-wrap items-center gap-x-4 text-xs text-muted">
+        {s.conductor && <span>conductor {s.conductor.pid} <Badge state={s.conductor.alive ? 'passed' : 'pending'}>{s.conductor.alive ? 'running' : 'not running'}</Badge></span>}
+        {t?.candidate && <span className="font-mono">{t.candidate}</span>}
+        {s.staging.url && <a className="inline-flex min-h-11 items-center text-link hover:underline" href={new URL('build.json', s.staging.url).href} target="_blank" rel="noreferrer">build.json</a>}
+        {t?.log?.length > 0 && (
+          <details className="w-full">
+            <summary className="inline-flex min-h-11 cursor-pointer items-center">train.log</summary>
+            <pre className="mt-1 overflow-x-auto whitespace-pre-wrap rounded bg-gray-950 p-2 font-mono text-xs text-gray-200">{t.log.join('\n')}</pre>
+          </details>
+        )}
+      </div>
     </div>
   );
+}
+
+/** While the view is open, the tab says the verdict: its title and a dot for an icon. */
+function useTabVerdict(isActive, repo, health) {
+  useEffect(() => {
+    if (!isActive || !repo || !health) return undefined;
+    const previousTitle = document.title;
+    const icon = document.querySelector('link[rel="icon"]');
+    const previousIcon = icon?.getAttribute('href');
+    document.title = `${HEALTH_WORD[health.level]} · ${repo} trains`;
+    const color = HEALTH_HUE[health.level] || NEUTRAL;
+    if (icon) icon.setAttribute('href', `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="${color}"/></svg>`)}`);
+    return () => { document.title = previousTitle; if (icon && previousIcon) icon.setAttribute('href', previousIcon); };
+  }, [isActive, repo, health?.level]);
 }
 
 export default function ReleaseTrains({ isActive }) {
@@ -342,6 +480,8 @@ export default function ReleaseTrains({ isActive }) {
     navigator.clipboard?.writeText(href).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); });
   }, [repo]);
 
+  useTabVerdict(isActive, repo, state?.repo === repo ? state.health : null);
+
   // Keep the elapsed figure live between polls.
   const live = state?.train?.active && Number.isFinite(state.train.elapsedMs)
     ? { ...state, train: { ...state.train, elapsedMs: state.train.elapsedMs + (now - Date.parse(state.generatedAt)) } }
@@ -374,7 +514,8 @@ export default function ReleaseTrains({ isActive }) {
             {index.trains.map((t) => (
               <li key={t.repo}>
                 <button type="button" onClick={() => choose(t.repo)} className="min-h-11 text-left text-sm text-gray-200 hover:text-gray-100">
-                  <span className="font-mono text-gray-100">{t.repo}</span> · {t.state} · {t.queued} queued{t.held ? ` · ${t.held} held` : ''}
+                  <span aria-hidden="true" className="mr-2 inline-block h-2.5 w-2.5 rounded-full" style={{ background: HEALTH_HUE[t.health?.level] || NEUTRAL }} />
+                  <span className="font-mono text-gray-100">{t.repo}</span> · {healthHeadline(t.health) || t.state}
                 </button>
               </li>
             ))}

@@ -16,6 +16,10 @@ const execFileAsync = promisify(execFile);
 
 export const TRAIN_CONTRACT = 'carto.release-train/1';
 const HISTORY_LIMIT = 40;
+// Health: how long staging may sit unchanged while work waits before the view
+// calls the train unhealthy. Two gates and a margin; a gate runs 40 to 55 min.
+export const STALE_STAGING_MS = 2 * 60 * 60 * 1000;
+const RECENT_WINDOW_MS = 24 * 60 * 60 * 1000;
 const LOG_TAIL_LINES = 14;
 const REPO_NAME = /^[\w.-]{1,128}$/;
 // The gate script's own word for a fail-fast cancel (chore/train-fail-fast).
@@ -95,6 +99,14 @@ export function normalizeEntry(raw, bucket) {
     checkAlive: bucket === 'queue' && check === 'running' ? pidAlive(raw.checkPid) : null,
     reason: str(raw.reason) || null,
     heldAt: str(raw.heldAt) || null,
+    // After a red gate the train splits its riders into smaller trains
+    // (`batch`), leaves a rider queued while main and staging conflict
+    // (`waiting`), and counts gates that could not run (`gateTries`).
+    batch: str(raw.batch) || null,
+    batchReason: str(raw.batchReason) || null,
+    waiting: str(raw.waiting) || null,
+    gateTries: Number.isInteger(Number(raw.gateTries)) && Number(raw.gateTries) > 0 ? Number(raw.gateTries) : null,
+    alsoRiding: false,
     candidate: str(raw.candidate) || null,
     candidateCommit: str(raw.candidateCommit) || null,
     stagedAt: str(raw.stagedAt) || null,
@@ -141,8 +153,11 @@ let cachedTempRoots = null;
  * `mav-gate.<suffix>`; the dir holds `plan` (play host, lanes, unit host, then
  * one scenario per line), `sc-<name>.tsv` per finished scenario and unit.log.
  */
-export function liveGate(section, { roots } = {}) {
-  let suffix = null;
+export function liveGate(section, { roots, group } = {}) {
+  // `group` is the run group gate.sh recorded in its own lock. It is the
+  // fallback when the conductor's output is not in train.log (a conductor
+  // started in a terminal logs there instead).
+  let suffix = /^mav-[0-9a-f]+-\d+-([A-Za-z0-9]+)$/.exec(str(group))?.[1] || null;
   const localFallbacks = [];
   for (const line of section) {
     const m = /group mav-[0-9a-f]+-\d+-([A-Za-z0-9]+)\b/.exec(line);
@@ -433,6 +448,99 @@ function resolveRoadmapLocales(repoPath, items) {
   return out;
 }
 
+/** gate.sh's lock: `<pid> <short sha> <started> <run group>`, while a gate runs. */
+function activeGateGroup(receiptsDir, commit) {
+  const [pid, sha, , group] = (readText(path.join(receiptsDir, '.active-gate')) || '').trim().split(/\s+/);
+  if (!group || !pidAlive(pid)) return null;
+  if (commit && sha && !commit.startsWith(sha) && !sha.startsWith(commit.slice(0, 7))) return null;
+  return group;
+}
+
+/** What production serves, from the repo's release log (`.git/release-log.jsonl`). */
+export function productionFromLog(text) {
+  let prod = null;
+  let stagingSince = 0;
+  for (const line of str(text).split('\n')) {
+    if (!line.trim()) continue;
+    let row = null;
+    try { row = JSON.parse(line); } catch { continue; }
+    if (row?.target === 'prod' && row.commit) { prod = { commit: str(row.commit), at: str(row.at) || null }; stagingSince = 0; }
+    else if (row?.target === 'staging' && prod) stagingSince += 1;
+  }
+  return prod ? { ...prod, stagingDeploysSince: stagingSince } : null;
+}
+
+/**
+ * Held branches grouped by why they are held, so nine cards with the same
+ * sentence read as one line. The reason text is the train script's own.
+ */
+export function groupHeld(held) {
+  const groups = new Map();
+  for (const e of held) {
+    const reason = str(e.reason);
+    let g = null;
+    let m;
+    if ((m = /^train (\S+) \(([0-9a-f]+)\) failed its gate(?: in: (.*?))?( with this branch alone)?\. /.exec(reason))) {
+      const startedMs = candidateStartMs(m[1]);
+      g = { key: `gate:${m[1]}`, kind: m[4] ? 'gate-alone' : 'gate-failed', candidate: m[1], commit: m[2], startedAt: startedMs ? new Date(startedMs).toISOString() : null, failed: str(m[3]).trim().split(/\s+/).filter(Boolean) };
+    } else if ((m = /^train (\S+) \(([0-9a-f]+)\): the gate could not finish twice/.exec(reason))) {
+      g = { key: `infra:${m[1]}`, kind: 'gate-could-not-run', candidate: m[1], commit: m[2] };
+    } else if ((m = /^conflicts with the train in: (.+?)\. Merge /.exec(reason))) {
+      g = { key: 'conflict', kind: 'conflict' };
+      e.conflictFiles = m[1].trim().split(/\s+/).filter(Boolean);
+    } else if (/^its unit tests failed before boarding/.test(reason)) {
+      g = { key: 'check', kind: 'check-failed' };
+    } else {
+      g = { key: `other:${reason}`, kind: 'other', reason: reason || null };
+    }
+    const have = groups.get(g.key) || { ...g, entries: [], oldestHeldAt: null, newestHeldAt: null };
+    have.entries.push(e);
+    const t = ms(e.heldAt);
+    if (t !== null) {
+      if (have.oldestHeldAt === null || t < ms(have.oldestHeldAt)) have.oldestHeldAt = e.heldAt;
+      if (have.newestHeldAt === null || t > ms(have.newestHeldAt)) have.newestHeldAt = e.heldAt;
+    }
+    groups.set(g.key, have);
+  }
+  // Newest trouble first.
+  return [...groups.values()].map(({ key, ...g }) => g).sort((a, b) => (ms(b.newestHeldAt) ?? 0) - (ms(a.newestHeldAt) ?? 0));
+}
+
+/**
+ * Is the train doing its job? One level and the facts behind it; the view
+ * writes the sentence. Red means nothing is getting through: queued work with
+ * no train running, two or more trains in a row that did not stage, or staging
+ * unchanged for STALE_STAGING_MS while work waits. Amber means it is moving
+ * but something needs a person: the last train did not stage, branches are
+ * held, or a branch is queued twice.
+ */
+export function computeHealth({ now, staging, train, conductor, queue, riding, held, history: past }) {
+  const active = Boolean(train?.active);
+  let misses = 0;
+  for (const r of past) { if (r.state === 'staged') break; misses += 1; }
+  const stagedMs = ms(staging?.stagedAt);
+  const sinceStagedMs = stagedMs === null ? null : Math.max(0, now - stagedMs);
+  const waiting = queue.length + riding.length + held.length;
+  const duplicates = queue.filter((e) => e.alsoRiding).length;
+  const stuck = queue.length > 0 && !active && !conductor?.alive;
+  const stale = waiting > 0 && sinceStagedMs !== null && sinceStagedMs > STALE_STAGING_MS;
+  let level = 'green';
+  let code = waiting || active ? 'moving' : 'idle';
+  if (stuck) { level = 'red'; code = 'stuck'; }
+  else if (stale) { level = 'red'; code = 'stale'; }
+  else if (misses >= 2) { level = 'red'; code = 'failing'; }
+  else if (misses === 1) { level = 'amber'; code = 'last-missed'; }
+  else if (held.length) { level = 'amber'; code = 'held'; }
+  else if (duplicates) { level = 'amber'; code = 'duplicates'; }
+  return {
+    level, code, sinceStagedMs, misses,
+    recentStates: past.slice(0, 5).map((r) => r.state),
+    lastFailed: past[0]?.state === 'failed' ? (past[0].evidence?.failedScenarios || []) : [],
+    queued: queue.length, riding: riding.length, held: held.length, duplicates, active,
+    staleAfterMs: STALE_STAGING_MS,
+  };
+}
+
 /** The whole state of one repository's train, as the contract defines it. */
 export async function readTrainState(repoPath, { now = Date.now(), tempRoots: roots } = {}) {
   const repo = path.basename(repoPath);
@@ -477,10 +585,16 @@ export async function readTrainState(repoPath, { now = Date.now(), tempRoots: ro
       reason: str(current.reason) || null,
       members: members(current.members),
       elapsedMs: startedMs ? (endedMs || now) - startedMs : null,
-      gate: active ? liveGate(section, { roots }) : null,
+      gate: active ? liveGate(section, { roots, group: activeGateGroup(receiptsDir, str(current.commit)) }) : null,
       log: section.slice(-LOG_TAIL_LINES),
     };
   }
+
+  // A branch queued again while it rides the train that is out.
+  for (const e of queue) e.alsoRiding = riding.some((r) => r.branch === e.branch);
+  const production = productionFromLog(readText(path.join(repoPath, '.git', 'release-log.jsonl')));
+  const ended = past.filter((r) => { const t = ms(r.at) ?? ms(r.startedAt); return t !== null && now - t <= RECENT_WINDOW_MS; });
+  const waitingEntries = [...queue, ...riding, ...held].filter((e) => ms(e.at) !== null).sort((a, b) => ms(a.at) - ms(b.at));
 
   const base = staging.commit;
   await Promise.all([...queue, ...riding, ...held].map(async (e) => {
@@ -493,12 +607,17 @@ export async function readTrainState(repoPath, { now = Date.now(), tempRoots: ro
     repo,
     repoPath,
     generatedAt: new Date(now).toISOString(),
+    health: computeHealth({ now, staging, train, conductor, queue, riding, held, history: past }),
     staging,
+    production,
     conductor,
     train,
     riding,
     queue,
     held,
+    heldGroups: groupHeld(held),
+    oldestWaiting: waitingEntries[0] ? { branch: waitingEntries[0].branch, at: waitingEntries[0].at, bucket: waitingEntries[0].bucket } : null,
+    recent: { windowMs: RECENT_WINDOW_MS, ended: ended.length, staged: ended.filter((r) => r.state === 'staged').length },
     recentlyLanded: done,
     history: past,
     typical,
@@ -507,6 +626,7 @@ export async function readTrainState(repoPath, { now = Date.now(), tempRoots: ro
       staged: past.filter((r) => r.state === 'staged').length,
       failed: past.filter((r) => r.state === 'failed').length,
       stopped: past.filter((r) => r.state === 'stopped').length,
+      blocked: past.filter((r) => r.state === 'blocked').length,
     },
   };
 }

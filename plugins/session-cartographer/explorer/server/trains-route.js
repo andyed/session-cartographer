@@ -48,6 +48,7 @@ export function createTrainsHandler({ root, env = process.env, readState = readT
             queued: s?.queue.length ?? 0,
             held: s?.held.length ?? 0,
             staging: s?.staging?.commit ?? null,
+            health: s?.health ?? null,
           };
         }));
         return reply(200, { contract: TRAIN_CONTRACT, root: corpusRoot, trains });

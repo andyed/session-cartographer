@@ -61,3 +61,61 @@ export function elapsedVerdict(elapsedMs, typical) {
 
 /** Short sha, or '' when absent. */
 export const short = (sha) => (typeof sha === 'string' ? sha.slice(0, 8) : '');
+
+const plural = (n, one, many = `${one}es`) => `${n} ${n === 1 ? one : many}`;
+
+/** The level's word, for the header link, the tab title and screen readers. */
+export const HEALTH_WORD = { red: 'not shipping', amber: 'needs attention', green: 'shipping' };
+
+/** One sentence answering "is the train doing its job?", from `health` in the contract. */
+export function healthHeadline(h) {
+  if (!h) return '';
+  switch (h.code) {
+    case 'stuck': return `${plural(h.queued, 'branch')} queued and no train is running`;
+    case 'stale': return `Nothing has reached staging for ${formatDuration(h.sinceStagedMs)}`;
+    case 'failing': return `The last ${h.misses} trains did not stage`;
+    case 'last-missed': return h.active ? 'The last train did not stage; another is out' : 'The last train did not stage';
+    case 'held': return `${plural(h.held, 'branch')} held`;
+    case 'duplicates': return `${plural(h.duplicates, 'branch')} queued twice`;
+    case 'moving': return h.active ? 'A train is out; the last one staged' : 'Branches are queued; the last train staged';
+    default: return 'Nothing waiting; the last train staged';
+  }
+}
+
+/** The facts behind the headline: the run of trains that missed, then what waits. Empty counts are left out. */
+export function healthDetail(h) {
+  if (!h) return '';
+  const parts = [];
+  const missed = (h.recentStates || []).slice(0, h.misses);
+  if (missed.length) {
+    const on = h.lastFailed?.length ? ` (${h.lastFailed.slice(0, 3).join(', ')}${h.lastFailed.length > 3 ? `, ${h.lastFailed.length - 3} more` : ''})` : '';
+    parts.push(`Last ${missed.length === 1 ? 'train' : `${missed.length} trains`}: ${missed[0]}${on}${missed.length > 1 ? `, ${missed.slice(1).join(', ')}` : ''}`);
+  }
+  if (h.held) parts.push(`${h.held} held`);
+  if (h.queued) parts.push(`${h.queued} queued`);
+  if (h.riding) parts.push(`${h.riding} riding`);
+  if (h.duplicates && h.code !== 'duplicates') parts.push(`${h.duplicates} queued twice`);
+  return parts.join(' · ');
+}
+
+/** The worst level among several trains: red over amber over green. */
+export function worstHealth(list) {
+  const rank = { red: 3, amber: 2, green: 1 };
+  let worst = null;
+  for (const t of list || []) if (t?.health && (!worst || rank[t.health.level] > rank[worst.health.level])) worst = t;
+  return worst;
+}
+
+/** What a group of held branches has in common, in words. */
+export function heldGroupLabel(g) {
+  const on = g.failed?.length ? ` on ${g.failed.slice(0, 3).join(', ')}${g.failed.length > 3 ? ` and ${g.failed.length - 3} more` : ''}` : '';
+  const when = g.startedAt ? new Date(g.startedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  switch (g.kind) {
+    case 'gate-failed': return `Rode the ${when} train, which failed its gate${on}`;
+    case 'gate-alone': return `Failed the gate riding alone${on}`;
+    case 'gate-could-not-run': return 'The gate could not run twice';
+    case 'conflict': return 'Conflicts with the train; needs a merge';
+    case 'check-failed': return 'Unit tests failed before boarding';
+    default: return g.reason || 'Held';
+  }
+}

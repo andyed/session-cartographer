@@ -35,13 +35,33 @@ script owns it.**
   request. Nothing is cached except discovery (60 s), the receipt index (by the
   receipts directory's mtime) and trailers (by commit range).
 
+## What the view answers first
+
+The page opens on a verdict: is the train doing its job? Everything else is
+detail under it. The same verdict is a dot beside the Explorer's title on every
+page (shown only when a repository has a train), and the tab's title and icon
+while the view is open.
+
+| Level | Meaning | Causes, worst first |
+|---|---|---|
+| red, "not shipping" | Nothing is getting through | Branches queued and no train running; staging unchanged for two hours while branches wait; the last two or more trains did not stage |
+| amber, "needs attention" | Moving, but something needs a person | The last train did not stage; branches are held; a branch is queued while it already rides |
+| green, "shipping" | The last train staged and nothing is held | |
+
+Under the verdict: four numbers (trains staged of those that ended in 24 hours,
+the oldest branch waiting, staging deploys since production, the running gate's
+progress), then one line from queue to gate to staging to production, then held
+branches grouped by cause. `computeHealth` and `groupHeld` in
+`explorer/server/release-trains.js` own the rules; the sentences are written in
+`explorer/src/components/release-trains-route.js`.
+
 ## Deep link
 
 ```
 http://127.0.0.1:2527/trains?repo=mavericks
 ```
 
-`/?trains=mavericks` is accepted as an alias. `/trains` with no repo lists every
+The header's status dot opens the same address. `/?trains=mavericks` is accepted as an alias. `/trains` with no repo lists every
 repository that has a train, and opens it directly when there is only one. The
 carto skill (`plugins/session-cartographer/skills/carto/SKILL.md`, "Release
 trains") holds the agent recipe.
@@ -72,7 +92,10 @@ one renders as absent, not as an error.
   train.log         the conductor's log; `== <candidate>` opens each train's section,
                     `staged <sha> -> <url>` names the staging URL
   conductor         "<pid> <since>"
+.git/release-log.jsonl   one row per deploy: target (staging | prod | …), commit, at.
+                    Production's commit and age come from the last prod row.
 .git/gate-receipts/
+  .active-gate      "<pid> <short sha> <started> <run group>" while a gate runs
   <tree>.json       a passing gate: tree, commit, gatedAt, unit{pass,fail,seconds},
                     playtest{checks,seconds,retried[],scenarios{}}
   failed-<sha8>/    a failed gate: unit.log, scenarios.tsv, play-*.log, report-*.json
@@ -87,10 +110,11 @@ them when present and works without them.
 
 Mavericks branches queued on 2026-12-21 (`fix/train-quarantine`,
 `chore/train-drop-check`) remove the pre-boarding check and its fields, and add
-three entry fields the view does not show yet: `batch` and `batchReason` (the
-entry rides a smaller train after a red gate was split), `waiting` (why it
-stayed queued while the main branch and staging conflict) and `gateTries` (how
-often a gate could not run for it).
+entry fields the view shows when present: `batch` and `batchReason` (the entry
+rides a smaller train after a red gate was split), `waiting` (why it stayed
+queued while the main branch and staging conflict) and `gateTries` (how often a
+gate could not run for it). `alsoRiding` is the reader's own: a queued branch
+that already rides the train that is out.
 
 `scenarios.tsv` rows are `name  attempts  exit  host`; exit `0` passed, `skip`
 was cancelled by the fail-fast gate after a unit failure, anything else failed.
@@ -99,7 +123,9 @@ was cancelled by the fail-fast gate after a unit failure, anything else failed.
 
 While a train gates, `gate.sh` works in `$TMPDIR/mav-gate.<suffix>/` and names
 its BIGFU group `mav-<sha8>-<pid>-<suffix>` in the train's section of
-`train.log`. The reader finds the directory from that suffix and reads `plan`
+`train.log`, and in its own lock, `.git/gate-receipts/.active-gate`. The reader
+takes the suffix from the log section, or from the lock when the conductor was
+started in a terminal and wrote no section, and reads `plan`
 (play host, lanes, unit host, then one scenario per line), `sc-<name>.tsv` per
 finished scenario, `claimed-*` markers for running ones, `unit.log`
 (`ℹ pass N` / `ℹ fail N` once the suite ends) and `cancelled`. When the
@@ -107,7 +133,7 @@ directory is not on this machine the view says so and waits for the receipt.
 
 ## Contract: `carto.release-train/1`
 
-`GET /api/trains` → `{ contract, root, trains: [{ repo, state, queued, held, staging }] }`
+`GET /api/trains` → `{ contract, root, trains: [{ repo, state, queued, held, staging, health }] }`
 
 `GET /api/trains?repo=<name>` → one repository's state; 404 with `known` for an
 unknown repo. Both refuse a foreign Host, Origin or cross-site fetch, as every
@@ -117,7 +143,11 @@ UI-host route does.
 {
   "contract": "carto.release-train/1",
   "repo": "mavericks", "repoPath": "…", "generatedAt": "ISO",
+  "health":    { "level": "red|amber|green", "code": "stuck|stale|failing|last-missed|held|duplicates|moving|idle",
+                 "sinceStagedMs", "misses", "recentStates": [], "lastFailed": ["scenario"],
+                 "queued", "riding", "held", "duplicates", "active", "staleAfterMs" },
   "staging":   { "url", "commit", "candidate", "stagedAt", "loggedCommit" },   // last staged train
+  "production": { "commit", "at", "stagingDeploysSince" } | null,              // from release-log.jsonl
   "conductor": { "pid", "since", "alive" } | null,                           // alive: signal-0 probe
   "train": {                                                                  // current.json, or null
     "candidate", "state", "active", "commit", "startedAt", "endedAt", "reason",
@@ -131,14 +161,19 @@ UI-host route does.
     "log": ["last 14 lines of this train's train.log section"]
   },
   "riding": [Entry], "queue": [Entry], "held": [Entry], "recentlyLanded": [Entry],
+  "heldGroups": [{ "kind": "gate-failed|gate-alone|gate-could-not-run|conflict|check-failed|other",
+                   "candidate", "commit", "startedAt", "failed": [], "reason", "entries": [Entry], "oldestHeldAt", "newestHeldAt" }],
+  "oldestWaiting": { "branch", "at", "bucket" } | null,
+  "recent": { "windowMs", "ended", "staged" },
   "history": [{ "candidate", "commit", "state": "staged|failed|stopped", "at", "startedAt", "durationMs", "members",
                "evidence": null | { "kind": "receipt", … } | { "kind": "failure", "unit", "failedScenarios", "skippedScenarios", … } | { "kind": "aborted", "reason" } }],
   "typical": { "n", "medianMs", "p25Ms", "p75Ms", "minMs", "maxMs" } | null,  // staged trains only
-  "stats":   { "trains", "staged", "failed", "stopped" }
+  "stats":   { "trains", "staged", "failed", "stopped", "blocked" }
 }
 // Entry: { bucket, branch, head, note, session, at,
 //          check, checkReason, checkLog, checkedAt, checkAlive,
 //          reason, heldAt, candidate, candidateCommit, stagedAt,
+//          batch, batchReason, waiting, gateTries, alsoRiding, conflictFiles (held, conflict only),
 //          roadmapItems: [], roadmapLocales: { [item]: { id, planId, title, state, file, startLine, endLine, locale, deeplink } } }
 ```
 
@@ -170,8 +205,11 @@ A breaking change to these fields bumps the contract to `/2`.
   per-user temp directory, which macOS privacy controls do not guard.
 - `explorer/server/trains-route.js`: `/api/trains`, a Vite plugin on the UI
   host like Internals, so it needs neither the API on 2526 nor Turbo.
+- `explorer/src/components/TrainsStatusLink.jsx`: the header's status dot. It
+  sits beside the title, not in the nav, because a seventh nav item wraps the
+  tabs at 360 px.
 - `explorer/src/components/ReleaseTrains.jsx`, `release-trains-route.js`: the
-  view and its address grammar. It polls every 10 s while a train gates and
+  view, its address grammar and the verdict's wording. It polls every 10 s while a train gates and
   every minute otherwise.
 - `tests/unit/release-trains.test.js`: a fixture train mid-gate, with and
   without the check fields; asserts the train's directory is unchanged after a

@@ -6,11 +6,12 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import {
-  candidateStartMs, discoverTrainRepos, liveGate, parseScenarioRow, readTrainState, typicalDuration, unitSummary,
+  STALE_STAGING_MS, candidateStartMs, computeHealth, discoverTrainRepos, groupHeld, liveGate, parseScenarioRow,
+  productionFromLog, readTrainState, typicalDuration, unitSummary,
 } from '../../explorer/server/release-trains.js';
 import { createTrainsHandler } from '../../explorer/server/trains-route.js';
 import {
-  elapsedVerdict, formatDuration, isTrainsUrl, readTrainsRepo, trainsHref,
+  elapsedVerdict, formatDuration, healthDetail, healthHeadline, heldGroupLabel, isTrainsUrl, readTrainsRepo, trainsHref, worstHealth,
 } from '../../explorer/src/components/release-trains-route.js';
 
 const write = (file, body) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof body === 'string' ? body : JSON.stringify(body)); };
@@ -123,7 +124,7 @@ test('history carries durations, members and its gate evidence', async (t) => {
   assert.equal(failed.evidence.skippedScenarios, 1);
   assert.equal(failed.evidence.unit.fail, 2);
   assert.deepEqual({ n: s.typical.n, min: s.typical.minMs, max: s.typical.maxMs }, { n: 2, min: 40 * 60000, max: 50 * 60000 });
-  assert.deepEqual({ ...s.stats }, { trains: 3, staged: 2, failed: 1, stopped: 0 });
+  assert.deepEqual({ ...s.stats }, { trains: 3, staged: 2, failed: 1, stopped: 0, blocked: 0 });
 });
 
 test('a gate dir that is not on this machine reports found: false', () => {
@@ -267,4 +268,141 @@ test('address grammar: canonical /trains?repo= and the ?trains= alias', () => {
   assert.equal(elapsedVerdict(15, typical), 'in the usual window');
   assert.equal(elapsedVerdict(25, typical), 'running long');
   assert.equal(elapsedVerdict(31, typical), 'slower than any staged train');
+});
+
+// ---- health: is the train doing its job? ------------------------------------
+
+const NOW = Date.parse('2026-12-21T13:00:00Z');
+const row = (state, extra = {}) => ({ state, candidate: `release/train-${state}`, evidence: null, ...extra });
+const entry = (branch, extra = {}) => ({ branch, at: '2026-12-21T12:00:00Z', ...extra });
+const health = (over = {}) => computeHealth({
+  now: NOW, staging: { stagedAt: '2026-12-21T12:30:00Z' }, train: null, conductor: null,
+  queue: [], riding: [], held: [], history: [row('staged')], ...over,
+});
+
+test('health: each level has its own cause, and the worst cause wins', () => {
+  assert.deepEqual([health().level, health().code], ['green', 'idle']);
+  const moving = health({ train: { active: true }, conductor: { alive: true }, riding: [entry('a')] });
+  assert.deepEqual([moving.level, moving.code], ['green', 'moving']);
+
+  // Amber: it moves, but something needs a person.
+  assert.equal(health({ history: [row('failed'), row('staged')] }).code, 'last-missed');
+  assert.equal(health({ held: [entry('h')] }).code, 'held');
+  assert.equal(health({ train: { active: true }, conductor: { alive: true }, riding: [entry('a')], queue: [entry('a', { alsoRiding: true })] }).code, 'duplicates');
+  for (const h of [health({ history: [row('failed'), row('staged')] }), health({ held: [entry('h')] })]) assert.equal(h.level, 'amber');
+
+  // Red: nothing is getting through.
+  const failing = health({ history: [row('blocked'), row('failed'), row('staged')] });
+  assert.deepEqual([failing.level, failing.code, failing.misses], ['red', 'failing', 2]);
+  const stuck = health({ queue: [entry('q')], conductor: { alive: false } });
+  assert.deepEqual([stuck.level, stuck.code], ['red', 'stuck']);
+  const staleAt = new Date(NOW - STALE_STAGING_MS - 60_000).toISOString();
+  const stale = health({ staging: { stagedAt: staleAt }, held: [entry('h')] });
+  assert.deepEqual([stale.level, stale.code], ['red', 'stale']);
+  // Old staging with nothing waiting is not a fault: there was nothing to ship.
+  assert.equal(health({ staging: { stagedAt: staleAt } }).level, 'green');
+  // Stale outranks failing; stuck outranks both.
+  assert.equal(health({ staging: { stagedAt: staleAt }, held: [entry('h')], history: [row('failed'), row('failed')] }).code, 'stale');
+  assert.equal(health({ staging: { stagedAt: staleAt }, queue: [entry('q')], history: [row('failed'), row('failed')] }).code, 'stuck');
+});
+
+test('health wording: the headline names the cause and empty counts are left out', () => {
+  const stale = health({
+    staging: { stagedAt: new Date(NOW - 5 * 3600_000 - 6 * 60_000).toISOString() },
+    train: { active: true }, conductor: { alive: true },
+    queue: [entry('a'), entry('b')], riding: [entry('c')], held: [entry('h')],
+    history: [row('failed', { evidence: { failedScenarios: ['touch-detach'] } }), row('blocked'), row('staged')],
+  });
+  assert.equal(healthHeadline(stale), 'Nothing has reached staging for 5h 06m');
+  assert.equal(healthDetail(stale), 'Last 2 trains: failed (touch-detach), blocked · 1 held · 2 queued · 1 riding');
+  assert.equal(healthHeadline(health()), 'Nothing waiting; the last train staged');
+  assert.equal(healthDetail(health()), '');
+  assert.equal(healthHeadline(health({ queue: [entry('q')], conductor: { alive: false } })), '1 branch queued and no train is running');
+  assert.equal(healthHeadline(health({ history: [row('failed'), row('failed'), row('failed')] })), 'The last 3 trains did not stage');
+  // Several trains: the header shows the worst.
+  const worst = worstHealth([{ repo: 'a', health: health() }, { repo: 'b', health: health({ held: [entry('h')] }) }, { repo: 'c', health: null }]);
+  assert.equal(worst.repo, 'b');
+  assert.equal(worstHealth([]), null);
+});
+
+test('held branches group by cause, and every held branch lands in exactly one group', () => {
+  const failed = (cand, sha, tail) => `train ${cand} (${sha}) failed its gate${tail}. Bisect: scripts/gate.sh --scenario <name> <commit> along 'git log'; fix, push, ready again`;
+  const held = [
+    { branch: 'a', heldAt: '2026-12-21T13:31:36Z', reason: failed('release/train-20261221-123933', '5dc5277e', ' in: touch-detach ') },
+    { branch: 'b', heldAt: '2026-12-21T13:31:30Z', reason: failed('release/train-20261221-123933', '5dc5277e', ' in: touch-detach ') },
+    { branch: 'c', heldAt: '2026-12-21T02:11:53Z', reason: failed('release/train-20261221-015628', '5341b85e', '') },
+    { branch: 'd', heldAt: '2026-12-21T12:39:38Z', reason: 'conflicts with the train in: scripts/gate.sh src/a.js. Merge origin/main and 7b91d76b into it, push, ready again' },
+    { branch: 'e', heldAt: '2026-12-21T14:00:00Z', reason: failed('release/train-20261221-135000', 'abcdef12', ' in: unit tests pip  with this branch alone') },
+    { branch: 'f', heldAt: '2026-12-21T09:00:00Z', reason: 'train release/train-20261221-080000 (1234abcd): the gate could not finish twice (exit 5, no failing test). Logs /x; ready again once the gate runs' },
+    { branch: 'g', heldAt: '2026-12-20T09:00:00Z', reason: 'something the train has not said before' },
+  ];
+  const groups = groupHeld(held);
+  assert.equal(groups.reduce((n, g) => n + g.entries.length, 0), held.length);
+  assert.deepEqual(groups.map((g) => [g.kind, g.entries.map((e) => e.branch).join(',')]), [
+    ['gate-alone', 'e'], ['gate-failed', 'a,b'], ['conflict', 'd'], ['gate-could-not-run', 'f'], ['gate-failed', 'c'], ['other', 'g'],
+  ]);
+  assert.deepEqual(groups[1].failed, ['touch-detach']);
+  assert.equal(groups[1].startedAt, '2026-12-21T12:39:33.000Z');
+  assert.deepEqual(groups[2].entries[0].conflictFiles, ['scripts/gate.sh', 'src/a.js']);
+  assert.deepEqual(groups[0].failed, ['unit', 'tests', 'pip']);
+  assert.match(heldGroupLabel(groups[1]), /train, which failed its gate on touch-detach$/);
+  assert.equal(heldGroupLabel(groups[2]), 'Conflicts with the train; needs a merge');
+  assert.equal(heldGroupLabel(groups[0]), 'Failed the gate riding alone on unit, tests, pip');
+  assert.equal(heldGroupLabel(groups[5]), 'something the train has not said before');
+  assert.deepEqual(groupHeld([]), []);
+});
+
+test('production comes from the release log: the last prod row and the staging deploys after it', () => {
+  const log = [
+    { target: 'staging', commit: 'a'.repeat(40), at: '2026-12-19T01:00:00Z' },
+    { target: 'prod', commit: 'b'.repeat(40), at: '2026-12-19T02:00:00Z' },
+    { target: 'staging', commit: 'c'.repeat(40), at: '2026-12-19T03:00:00Z' },
+    { target: 'prod', commit: 'd'.repeat(40), site: 'x', at: '2026-12-20T09:20:02Z' },
+    { target: 'testflight', commit: 'e'.repeat(40), at: '2026-12-20T10:00:00Z' },
+    { target: 'staging', commit: 'f'.repeat(40), at: '2026-12-20T11:00:00Z' },
+    { target: 'staging', commit: '1'.repeat(40), at: '2026-12-20T12:00:00Z' },
+  ].map((r) => JSON.stringify(r)).join('\n') + '\nnot json\n';
+  assert.deepEqual(productionFromLog(log), { commit: 'd'.repeat(40), at: '2026-12-20T09:20:02Z', stagingDeploysSince: 2 });
+  assert.equal(productionFromLog(''), null);
+  assert.equal(productionFromLog(JSON.stringify({ target: 'staging', commit: 'a' })), null);
+});
+
+test('live gate progress is found from the gate lock when train.log has no section for it', (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'carto-trains-gate-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'mav-gate.Ab12Cd');
+  write(path.join(dir, 'plan'), 'bigfu\n3\nbigfu\nski\npip\nreplay\n');
+  write(path.join(dir, 'sc-ski.tsv'), 'ski\t1\t0\tbigfu\n');
+  write(path.join(dir, 'claimed-0-002-pip'), 'pip\n');
+  write(path.join(dir, 'unit.log'), 'ℹ pass 12\nℹ fail 0\n');
+  // No log section at all: a conductor started in a terminal.
+  assert.equal(liveGate([], { roots: [root] }), null);
+  const gate = liveGate([], { roots: [root], group: 'mav-2f843268-57903-Ab12Cd' });
+  assert.equal(gate.found, true);
+  assert.deepEqual(gate.counts, { total: 3, passed: 1, failed: 0, skipped: 0, running: 1, pending: 1, retried: 0 });
+  assert.equal(gate.unit.state, 'passed');
+  // A group that names no directory here is reported, not invented.
+  assert.deepEqual(liveGate([], { roots: [root], group: 'mav-2f843268-57903-Zz99Zz' }), { found: false, localFallbacks: [] });
+  assert.equal(liveGate([], { roots: [root], group: 'not a group' }), null);
+});
+
+test('state carries the verdict, production, held groups, the split fields and queued-twice marks', async (t) => {
+  const { repo, tmp } = fixture(t);
+  const T = path.join(repo, '.git', 'release-train');
+  write(path.join(T, 'queue', 'fix__a.json'), { branch: 'fix/a', head: 'a'.repeat(40), at: '2026-12-20T12:12:00Z', batch: 'release/train-20261220-110000-a', batchReason: 'split after a red gate', waiting: 'waits for main and staging to merge', gateTries: 1 });
+  write(path.join(repo, '.git', 'release-log.jsonl'), `${JSON.stringify({ target: 'prod', commit: '9'.repeat(40), at: '2026-12-18T00:00:00Z' })}\n${JSON.stringify({ target: 'staging', commit: '3'.repeat(40), at: '2026-12-19T12:50:00Z' })}\n`);
+  const before = fs.readdirSync(T).sort().join(',');
+  const s = await readTrainState(repo, { now: Date.parse('2026-12-20T12:30:00Z'), tempRoots: [tmp] });
+  assert.equal(s.health.level, 'red');
+  assert.equal(s.health.code, 'stale');
+  assert.deepEqual(s.production, { commit: '9'.repeat(40), at: '2026-12-18T00:00:00Z', stagingDeploysSince: 1 });
+  assert.equal(s.heldGroups.reduce((n, g) => n + g.entries.length, 0), s.held.length);
+  const twice = s.queue.find((e) => e.branch === 'fix/a');
+  assert.deepEqual([twice.alsoRiding, twice.batch, twice.waiting, twice.gateTries], [true, 'release/train-20261220-110000-a', 'waits for main and staging to merge', 1]);
+  assert.equal(s.queue.filter((e) => e.alsoRiding).length, 1);
+  assert.equal(s.health.duplicates, 1);
+  assert.equal(s.oldestWaiting.branch, 'retune/b');
+  assert.ok(s.recent.ended >= s.recent.staged);
+  // Still read-only: the train's folder holds what it held.
+  assert.equal(fs.readdirSync(T).sort().join(','), before);
 });

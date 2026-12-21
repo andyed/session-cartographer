@@ -5,6 +5,7 @@ import SearchInput from './components/SearchInput';
 import TranscriptViewer from './components/TranscriptViewer';
 import Internals from './components/Internals';
 import ReleaseTrains from './components/ReleaseTrains';
+import TrainsStatusLink from './components/TrainsStatusLink';
 import { isTrainsUrl, trainsHref, readTrainsRepo } from './components/release-trains-route.js';
 import WorkingMemory from './components/WorkingMemory';
 import ImageWall from './components/ImageWall';
@@ -172,12 +173,24 @@ export default function App() {
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 px-4 py-2">
           {/* Search input with autocomplete — flush left */}
           {/* Memory owns its local find control; other routes keep global search. */}
-          {['memory', 'timeline', 'transcript', 'images', 'flow', 'trains'].includes(tab) ? <span className="flex-1 text-base font-medium text-gray-200">Session Cartographer</span> : <SearchInput value={searchQuery} onChange={handleSearchInput} autoFocus />}
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {['memory', 'timeline', 'transcript', 'images', 'flow', 'trains'].includes(tab) ? <span className="flex-1 text-base font-medium text-gray-200">Session Cartographer</span> : <SearchInput value={searchQuery} onChange={handleSearchInput} autoFocus />}
+            {/* The release train's verdict sits beside the title, not in the nav: a seventh nav item wraps
+                the tabs to two rows at 360 px (Andy, 2026-12-20: "Deep link only"; 2026-12-21: "need a high
+                level visual indication too"). It shows only when a repository has a train. */}
+            {!isDemoMode && (
+              <TrainsStatusLink current={tab === 'trains'} onOpen={(repo) => {
+                // Open that repository's train: the address first, then the same popstate
+                // path a back/forward takes, so this view and the trains view both read it.
+                window.history.pushState({ tab: 'trains' }, '', trainsHref(repo, BASE));
+                window.dispatchEvent(new PopStateEvent('popstate', { state: { tab: 'trains' } }));
+              }} />
+            )}
+          </div>
 
           {/* Nav — flush right */}
           <div className="flex items-center justify-between sm:justify-start gap-3 flex-shrink-0">
-            {/* Release trains are reached by deep link (/trains?repo=<name>) that an agent hands to a person,
-                not by a tab: a seventh tab wraps the nav at phone width, and most repos have no train. */}
+            {/* Six tabs fit one row at 360 px; the release train's status dot lives beside the title. */}
             <nav aria-label="Explorer views" className="flex w-full flex-wrap gap-px sm:w-auto sm:gap-1">
               {['memory', 'timeline', 'search', ...(isDemoMode ? [] : ['images', 'flow', 'internals'])].map(t => (
                 <button
