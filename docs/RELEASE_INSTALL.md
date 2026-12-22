@@ -151,16 +151,19 @@ To see the copies and whether they agree:
 node plugins/session-cartographer/scripts/installs.js status
 ```
 
-It lists the copy at each agent's install location and any other copy an agent
-has started a session with, by version and build, and exits 1 when they differ. To bring the others up to the copy you run it
+It lists the copy at each agent's install location (Claude Code, Codex,
+Antigravity and Cursor) and any other copy an agent has started a session with,
+by version and build, and exits 1 when they differ. A git checkout of this
+repository that no agent runs is listed but not counted, because it runs ahead
+of the release between packages; run from that checkout, it counts. To bring the others up to the copy you run it
 from:
 
 ```bash
 node plugins/session-cartographer/scripts/installs.js update
 ```
 
-Antigravity's copy is replaced directly and the previous one is kept beside
-the plugins directory. Codex and Claude Code are refreshed with their own
+Antigravity's and Cursor's copies are replaced directly and the previous one
+is kept beside the plugins directory; restart Cursor afterwards. Codex and Claude Code are refreshed with their own
 `plugin add` and `plugin update` commands, from the marketplace each has
 configured. A checkout or an extracted archive is left alone. Add `--dry-run`
 to see the steps first. Restart each agent afterwards; Codex asks you to

@@ -21,14 +21,14 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   buildOf, compareVersions, conventionalInstalls, describeInstall, installSkew, installsPath, kindOf,
-  codexHookTrust, planUpdate, readInstalls, recordInstall, runUpdate, skewNotice, trustNotice,
+  codexHookTrust, isSourceCheckout, planUpdate, readInstalls, recordInstall, runUpdate, skewNotice, trustNotice,
 } from '../../scripts/installs.js';
 import { OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
 
 for (const name of [
   'CARTOGRAPHER_SESSION_ID', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CLAUDECODE',
   'CODEX_SESSION_ID', 'CODEX_THREAD_ID', 'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_AGENT',
-  'CARTOGRAPHER_PROVIDER',
+  'CURSOR_CONVERSATION_ID', 'CARTOGRAPHER_PROVIDER',
 ]) delete process.env[name];
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -498,5 +498,70 @@ test('update reports Codex hooks that need approving after the reinstall, and ex
     const fine = run('trusted,trusted');
     assert.match(fine.stdout, /Codex: all 2 cartographer hooks are approved\./);
     assert.equal(fine.status, 0, fine.stdout + fine.stderr);
+  } finally { ws.cleanup(); }
+});
+
+const CURSOR = '.cursor/plugins/local/session-cartographer';
+
+// Found 2026-12-22: Cursor's copy was 0.11.0 beside 0.11.2 everywhere else, and
+// status listed it nowhere because installs.js did not know where Cursor keeps it.
+test("Cursor's copy is found, named, and updated by copying like Antigravity's", () => {
+  const ws = workspace();
+  try {
+    const source = ws.copy('release', '0.11.2', 'export const build = "new";\n');
+    const cursor = ws.copy(CURSOR, '0.11.0', 'export const build = "old";\n');
+    assert.equal(kindOf(cursor), 'cursor');
+    assert.deepEqual(conventionalInstalls(ws.env).map(({ root, agent }) => [agent, root]), [['cursor', cursor]]);
+    assert.match(skewNotice(installSkew(readInstalls(ws.env, { ownRoot: source }))), /Cursor's copy is 0\.11\.0/);
+
+    const said = runUpdate(planUpdate(readInstalls(ws.env, { ownRoot: source }), { ownRoot: source })).lines.join('\n');
+    assert.match(said, /Cursor: updated from 0\.11\.0 .*Restart Cursor\./);
+    assert.equal(buildOf(cursor), buildOf(source));
+    const backups = fs.readdirSync(path.join(ws.home, '.cursor', 'plugins')).filter((name) => name.startsWith('session-cartographer-backup-'));
+    assert.equal(backups.length, 1, 'the previous copy is kept outside plugins/local');
+    assert.equal(installSkew(readInstalls(ws.env, { ownRoot: source })), null);
+  } finally { ws.cleanup(); }
+});
+
+test("a session the Cursor hook bridge starts records its copy as Cursor's", () => {
+  const ws = workspace();
+  try {
+    const mirror = ws.copy('dev/mirror', '0.11.2');
+    recordInstall({ ...ws.env, CARTOGRAPHER_PROVIDER: 'cursor' }, mirror);
+    recordInstall({ ...ws.env, CURSOR_CONVERSATION_ID: 'c1' }, mirror);
+    const [install] = readInstalls(ws.env, { ownRoot: mirror });
+    assert.deepEqual(install.agents, ['cursor']);
+  } finally { ws.cleanup(); }
+});
+
+// Found 2026-12-22: the repository checkout, one commit ahead of the 0.11.2
+// release, made every session say the copies were out of step.
+test('a source checkout no agent runs is listed but not counted, unless it is this copy', () => {
+  const ws = workspace();
+  try {
+    const repo = path.join(ws.home, 'dev', 'session-cartographer');
+    const plugin = ws.copy('dev/session-cartographer/plugins/session-cartographer', '0.11.2', 'export const build = "wip";\n');
+    fs.writeFileSync(path.join(repo, '.git'), 'gitdir: elsewhere\n'); // a worktree's .git is a file
+    const gemini = ws.copy(GEMINI, '0.11.2', 'export const build = "release";\n');
+    const cursor = ws.copy(CURSOR, '0.11.2', 'export const build = "release";\n');
+    recordInstall(ws.env, plugin); // recorded by a session no agent could be named for
+    assert.equal(isSourceCheckout(plugin), true);
+    assert.equal(isSourceCheckout(gemini), false);
+
+    const fromAgent = readInstalls(ws.env, { ownRoot: gemini });
+    assert.equal(fromAgent.find((install) => install.root === plugin).checkout, true);
+    assert.equal(installSkew(fromAgent), null, 'the agents agree');
+    assert.deepEqual(planUpdate(fromAgent, { ownRoot: gemini }), [], 'update leaves it out');
+    // Run from the checkout itself, it counts: the update guard compares against it,
+    // and update installs it over the agents' copies on purpose.
+    const fromCheckout = readInstalls(ws.env, { ownRoot: plugin });
+    assert.match(skewNotice(installSkew(fromCheckout)), /this copy is a different build/);
+    assert.deepEqual(planUpdate(fromCheckout, { ownRoot: plugin }).map((step) => step.install.root).sort(), [cursor, gemini].sort());
+
+    // Once an agent runs it, it is a copy in use and counts again.
+    recordInstall({ ...ws.env, CLAUDE_CODE_SESSION_ID: 'abc' }, plugin);
+    const counted = readInstalls(ws.env, { ownRoot: gemini });
+    assert.equal(counted.find((install) => install.root === plugin).checkout, false);
+    assert.match(skewNotice(installSkew(counted)), /Claude Code's copy is a different build/);
   } finally { ws.cleanup(); }
 });

@@ -2,7 +2,7 @@
 // Which copies of Session Cartographer the agents on this machine run, whether
 // they are the same build, and one command to bring the others up to this one.
 //
-// Claude Code, Codex and Antigravity each keep their own copy of the plugin,
+// Claude Code, Codex, Antigravity and Cursor each keep their own copy of the plugin,
 // and all of them share one recall service. Updating one agent and not the
 // others leaves copies out of step. Until 2026-12-10 every copy replaced a
 // service that was not exactly its own version, so two copies one release apart
@@ -20,6 +20,11 @@
 // existed cannot record itself, and those are the copies that most need
 // naming, so the places the install doc puts each agent's copy are read too. Records are checked against the disk each time they are
 // read, so the notice ends as soon as the lagging copy is updated.
+//
+// This repository's own source checkout is listed but not counted while no
+// agent has started a session with it: it is meant to run ahead of the release
+// between packages, and counting it told every session on 2026-12-22 that the
+// copies were out of step when every agent's copy was the same build.
 //
 //   node scripts/installs.js status [--json]   list copies; exit 1 if out of step
 //   node scripts/installs.js update [--dry-run] [--allow-dirty]
@@ -121,15 +126,17 @@ export function kindOf(root) {
   if (/\/\.gemini\/(config\/)?plugins\//.test(where)) return 'antigravity';
   if (/\/\.codex\/plugins\/cache\//.test(where)) return 'codex';
   if (/\/\.claude\/plugins\/cache\//.test(where)) return 'claude';
+  if (/\/\.cursor\/plugins\//.test(where)) return 'cursor';
   return 'directory';
 }
 
-const AGENT_NAMES = { antigravity: 'Antigravity', codex: 'Codex', claude: 'Claude Code' };
+const AGENT_NAMES = { antigravity: 'Antigravity', codex: 'Codex', claude: 'Claude Code', cursor: 'Cursor' };
 
 // The agent whose session is running this process, when its environment says.
 function agentFromEnv(env = process.env) {
   if (env.CARTOGRAPHER_PROVIDER && AGENT_NAMES[env.CARTOGRAPHER_PROVIDER]) return env.CARTOGRAPHER_PROVIDER;
   if (env.ANTIGRAVITY_CONVERSATION_ID || env.ANTIGRAVITY_AGENT) return 'antigravity';
+  if (env.CURSOR_CONVERSATION_ID) return 'cursor';
   if (env.CODEX_THREAD_ID || env.CODEX_SESSION_ID) return 'codex';
   if (env.CLAUDE_CODE_SESSION_ID || env.CLAUDE_SESSION_ID || env.CLAUDECODE) return 'claude';
   return null;
@@ -146,7 +153,7 @@ const agentHome = (env = process.env) => env.CARTOGRAPHER_AGENT_HOME || os.homed
 
 /**
  * Copies where docs/RELEASE_INSTALL.md puts them, for the ones too old to
- * record themselves. Antigravity reads one fixed directory. Codex keeps a
+ * record themselves. Antigravity and Cursor each read one fixed directory. Codex keeps a
  * cache per version; the highest is the one it loads. Claude Code runs a
  * directory marketplace in place and anything else from its cache, so its
  * marketplace record decides which of the two is the copy in use.
@@ -157,6 +164,8 @@ export function conventionalInstalls(env = process.env) {
   const add = (root, agent) => { if (root && fs.existsSync(path.join(root, 'package.json'))) found.push({ root, agent }); };
 
   add(path.join(home, '.gemini', 'config', 'plugins', 'session-cartographer'), 'antigravity');
+  // Cursor was missing until 2026-12-22, so its copy sat at 0.11.0 beside 0.11.2 unreported.
+  add(path.join(home, '.cursor', 'plugins', 'local', 'session-cartographer'), 'cursor');
 
   const codexCache = path.join(home, '.codex', 'plugins', 'cache', 'session-cartographer', 'session-cartographer');
   let versions = [];
@@ -205,6 +214,19 @@ export function recordInstall(env = process.env, root = OWN_ROOT, now = Date.now
 }
 
 /**
+ * A git checkout of this repository: its root (where scripts/installs.js also
+ * runs) or the plugin packaged inside it (<checkout>/plugins/session-cartographer).
+ * Worktrees carry a .git file, not a directory, so either counts.
+ */
+export function isSourceCheckout(root) {
+  if (slashed(root).endsWith('/plugins/session-cartographer')) {
+    return fs.existsSync(path.join(root, '..', '..', '.git'));
+  }
+  return fs.existsSync(path.join(root, '.git'))
+    && fs.existsSync(path.join(root, 'plugins', 'session-cartographer', 'package.json'));
+}
+
+/**
  * Recorded copies as they are on disk now. A copy that was removed, or not
  * seen for a month, is left out; version and build are read again, so an
  * updated copy reads as updated without having run since.
@@ -224,11 +246,16 @@ export function readInstalls(env = process.env, { ownRoot = OWN_ROOT, now = Date
     if (!live) continue;
     const agents = new Set(recorded?.agents ?? []);
     if (conventional.has(root)) agents.add(conventional.get(root));
+    const own = root === ownRoot;
     out.push({
       ...live,
       agents: [...agents].sort(),
       last_seen: recorded?.last_seen ?? null,
-      own: root === ownRoot,
+      own,
+      // A checkout no agent runs is development work, not a copy in use. The
+      // copy installs.js runs from always counts, so `update` still refuses to
+      // put an older checkout over newer copies.
+      checkout: !own && !agents.size && isSourceCheckout(root),
     });
   }
   return out.sort((a, b) => Number(b.own) - Number(a.own) || a.root.localeCompare(b.root));
@@ -261,7 +288,8 @@ export function labelOf(install) {
  * than the newest, `differ` share the newest version number but not its
  * scripts. Null when every copy is the same build.
  */
-export function installSkew(installs) {
+export function installSkew(all) {
+  const installs = all.filter((install) => !install.checkout);
   if (installs.length < 2) return null;
   if (new Set(installs.map((install) => install.build)).size === 1) return null;
   const newest = installs.reduce((top, install) => (compareVersions(install.version, top.version) > 0 ? install : top));
@@ -340,9 +368,9 @@ export function planUpdate(installs, { ownRoot = OWN_ROOT } = {}) {
   const source = pluginRootOf(ownRoot);
   const steps = [];
   for (const install of installs) {
-    if (install.own || !own || install.build === own.build) continue;
+    if (install.own || install.checkout || !own || install.build === own.build) continue;
     const step = { install, label: labelOf(install) };
-    if (install.kind === 'antigravity') {
+    if (install.kind === 'antigravity' || install.kind === 'cursor') {
       steps.push({ ...step, action: 'copy', source });
     } else if (install.kind === 'codex') {
       const bin = findBin('codex', [
@@ -382,7 +410,8 @@ export function runUpdate(steps, { dryRun = false } = {}) {
       if (dryRun) { lines.push(`${label}: would back up ${install.root} and copy ${step.source} over it.`); continue; }
       const backup = backupOf(install.root);
       fs.cpSync(step.source, install.root, { recursive: true, force: true });
-      lines.push(`${label}: updated from ${from}. Previous copy kept at ${backup}. Start a new Antigravity chat.`);
+      const restart = install.kind === 'cursor' ? 'Restart Cursor.' : 'Start a new Antigravity chat.';
+      lines.push(`${label}: updated from ${from}. Previous copy kept at ${backup}. ${restart}`);
       continue;
     }
     const command = `${path.basename(step.bin ?? label.toLowerCase())} ${step.args.join(' ')}`;
@@ -484,11 +513,13 @@ export function trustNotice(trust) {
 
 function statusLines(installs, skew) {
   const lines = installs.map((install) => {
-    const who = install.own ? `this copy${install.agents.length ? ` (${labelOf(install)})` : ''}` : labelOf(install);
+    const who = install.own ? `this copy${install.agents.length ? ` (${labelOf(install)})` : ''}`
+      : install.checkout ? 'source checkout that no agent runs, not counted' : labelOf(install);
     return `${install.version}  ${install.build}  ${who}  ${install.root}`;
   });
   lines.push('');
-  lines.push(skewNotice(skew) ?? (installs.length > 1
+  const counted = installs.filter((install) => !install.checkout);
+  lines.push(skewNotice(skew) ?? (counted.length > 1
     ? 'Every recorded copy is the same build.'
     : 'Only this copy was found. Other agents appear here once the plugin is installed for them.'));
   return lines;
