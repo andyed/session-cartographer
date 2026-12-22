@@ -73,6 +73,8 @@ const HOUR = 3600000;
       else if (url.pathname === '/api/memory/recall/call') body = { rows: recallRows(url.searchParams.get('call')), stray_marks: [], resolution: { unresolved: 0, index_status: 'not-needed' } };
       else if (url.pathname === '/api/memory/recall') body = url.searchParams.has('session') ? { ...listing, calls: [], totals: { ...listing.totals, calls: 0 } } : listing;
       else if (url.pathname === '/api/session/artifacts') body = { artifacts: [], documents: [], commits: [] };
+      // The header's train status asks on every page; no train here, so no dot.
+      else if (url.pathname === '/api/trains') body = { contract: 'carto.release-train/1', trains: [] };
       else if (url.pathname === '/api/stream') return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n\n' });
       else { unexpected.push(url.pathname); body = {}; }
       await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });

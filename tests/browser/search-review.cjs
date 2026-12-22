@@ -52,6 +52,8 @@ const response = {
         '/api/autocomplete':{suggestions:[]},'/api/coterms':{terms:[]},
         '/api/transcript':transcript,'/api/transcript/analysis':{unavailable:true},
         '/api/session/artifacts':{artifacts:[],documents:[],commits:[]},
+        // The header's train status asks on every page; no train here, so no dot.
+        '/api/trains':{contract:'carto.release-train/1',trains:[]},
       };
       if(!(url.pathname in bodies)){unexpected.push(url.pathname);await route.fulfill({status:501,contentType:'application/json',body:'{"error":"Unexpected fixture API"}'});return;}
       await route.fulfill({contentType:'application/json',body:JSON.stringify(bodies[url.pathname])});

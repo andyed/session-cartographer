@@ -19,12 +19,6 @@ node. [RELEASE_TRAINS.md](RELEASE_TRAINS.md) covers the Explorer's `/trains`
 view and the files it reads. This page covers how the train behaves and how to
 work with it.
 
-> **Status, 2026-12-21.** Three behaviours below are written and tested in
-> mavericks but were still queued for its main branch when this page was
-> written: quarantine after a red gate, automatic landing, and no check before
-> boarding (branches `fix/train-quarantine`, `chore/train-drop-check`). The
-> production guard is on `fix/promote-rollback-guard`.
-
 ## Why a train
 
 A full gate is slow: in mavericks, a unit suite plus about 40 scripted
