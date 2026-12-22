@@ -1,5 +1,6 @@
 // Presentation only: use the text the canonical search already returned. No
 // extra retrieval, ranking, generated summary, or implicit fetch/use credit.
+import { planItemRead, planItemReadLine } from './plan-item-read.js';
 export const EXPANDED_MAX_CHARS = 6000;
 export const EXPANDED_MAX_HITS = 10;
 export const EXCERPT_CHARS = 1000;
@@ -75,6 +76,11 @@ export function renderExpandedRecall({ header, sourceLine, hits, query, callId, 
   }
   for (let index = 0; index < hits.length; index += 1) {
     const hit = hits[index];
+    const planRead = planItemRead(hit);
+    if (planRead) {
+      add(index, `    ${planItemReadLine(planRead)}`);
+      continue;
+    }
     if (/^(turn|transcript)-/.test(hit.event_id) && hit.transcript_path) {
       if (!add(index, `    transcript: ${hit.transcript_path}`)) {
         add(index, '    transcript path omitted by response budget; use get');

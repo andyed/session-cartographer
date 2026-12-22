@@ -324,6 +324,10 @@ answer "what did that change touch" without any transcript at all.
 
 Search results are summaries. When you need full context, **read the transcript file directly** — don't wait for the user to ask.
 
+A roadmap plan-item hit (`plan-…`) has no transcript: run the `read:` command it
+prints (`roadmaip item <plan>/<item> --roadmap <file>`, with its line range).
+Never open the plan file itself; plans run past 1 MB.
+
 Find the transcript path — it's in the search result as `transcript:`. Prefer
 that path because it is provider-neutral. If missing, resolve from `session:`
 across both provider stores:

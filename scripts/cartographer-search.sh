@@ -1495,6 +1495,24 @@ grep_transcripts_to_tsv() {
   )
 }
 
+# ─── Plan-item reads ───
+# A roadmap plan-item hit (plan-…) records its plan file (1 MB+) as the
+# transcript. Text output prints the bounded `roadmaip item` read instead.
+# Mirrors roadmaipCommand() in plan-item-read.js: ROADMAIP_CLI, else the
+# checkout under the corpus root, else a roadmaip on PATH.
+roadmaip_command() {
+  if [ -n "${ROADMAIP_CLI:-}" ]; then
+    printf '%s' "$ROADMAIP_CLI"
+  elif [ -f "$DEV/roadmaip/src/cli.mjs" ]; then
+    case "$DEV" in
+      "$HOME"/*) printf 'node ~%s/roadmaip/src/cli.mjs' "${DEV#"$HOME"}" ;;
+      *) printf 'node %s/roadmaip/src/cli.mjs' "$DEV" ;;
+    esac
+  else
+    printf 'roadmaip'
+  fi
+}
+
 # ─── Rank fusion ───
 rank_fuse_and_display() {
   # RRF with k=60 (standard constant)
@@ -1506,6 +1524,7 @@ rank_fuse_and_display() {
   CARTO_ACCESS_LEDGER="$ACCESS_LEDGER" CARTO_CODEX_MEMORY_STALE="$DEV/.carto/codex-memory-stale-ids.txt" \
   CARTO_SERVED_LOG="${SERVED_LOG:+$TMPDIR/served-rows.jsonl}" CARTO_FLOOR_OUT="$TMPDIR/floor.tsv" \
   CARTO_SERVE_QUERY="$QUERY" CARTO_SERVE_PROJECT="$PROJECT" \
+  CARTO_ROADMAIP_CMD="$(roadmaip_command)" CARTO_HOME="$HOME" \
   LC_ALL=C awk -F'\t' -v limit="$LIMIT" -v fusion_depth="$FUSION_DEPTH" -v decay_lambda="$DECAY_LAMBDA" -v now_epoch="$(date +%s)" \
       -v lookup_max="$LOOKUP_MAX" -v lookup_lift="$LOOKUP_LIFT" -v noise_trim=0.1 -v denoise="$DENOISE" \
       -v since_epoch="${SINCE_EPOCH:-0}" -v before_epoch="${BEFORE_EPOCH:-0}" \
@@ -1513,6 +1532,38 @@ rank_fuse_and_display() {
       -v call_id="$CALL_ID" -v purpose="$PURPOSE" -v context_session="$CONTEXT_SESSION_ID" -v context_provider="$CONTEXT_PROVIDER" \
       -v session_attribution="$SESSION_ATTRIBUTION" -v session_source="$SESSION_SOURCE" \
       -v output_format="$OUTPUT_FORMAT" -v min_score="${MIN_SCORE:-0}" '
+  # Value of one key in the pipe-separated extras ("key:value|…").
+  function extras_value(extras, key,    n, parts, i) {
+    n = split(extras, parts, "|")
+    for (i = 1; i <= n; i++) if (index(parts[i], key ":") == 1) return substr(parts[i], length(key) + 2)
+    return ""
+  }
+  # The bounded read for a plan-item hit (mirrors plan-item-read.js), or ""
+  # when the summary head or plan file is missing. POSIX awk only.
+  function plan_item_read_line(summary, extras,    p, rest, ref, slash, file, link, home, base, range, a, b) {
+    # On the keyword path the summary is the record body, so the head may not lead.
+    p = index(summary, "[roadmap:")
+    if (!p) return ""
+    rest = substr(summary, p)
+    sub(/^\[roadmap:[^]]*\][ ]+/, "", rest)
+    if (!match(rest, /^[^ \/]+\/[^ :(]+/)) return ""
+    ref = substr(rest, 1, RLENGTH)
+    link = extras_value(extras, "deeplink")
+    file = extras_value(extras, "transcript")
+    if (file == "" && index(link, "file://") == 1) { file = substr(link, 8); sub(/#.*$/, "", file) }
+    if (file == "") return ""
+    home = ENVIRON["CARTO_HOME"]
+    base = file
+    sub(/.*\//, "", base)
+    if (home != "" && index(file, home "/") == 1) file = "~" substr(file, length(home) + 1)
+    range = ""
+    if (match(link, /#L[0-9]+-L[0-9]+$/)) {
+      a = substr(link, RSTART + 2, RLENGTH - 2)
+      b = a; sub(/-.*/, "", a); sub(/.*-L/, "", b)
+      range = "lines " a "-" b " of " base "; "
+    }
+    return "read: " ENVIRON["CARTO_ROADMAIP_CMD"] " item " ref " --roadmap " file "  (" range "never open the plan file whole)"
+  }
   # Stable O(n log n) merge sort over order[] using score_map[]. The old
   # insertion sort was acceptable for tiny corpora, but common project terms
   # can generate tens of thousands of keyword candidates.
@@ -2057,8 +2108,13 @@ rank_fuse_and_display() {
         printf "  %s\n", s
         printf "  project: %s\n", project[k]
 
+        # A plan item is read through roadmaip, never by opening its plan
+        # file: print that command and the line range, not transcript/deeplink.
+        plan_line = (k ~ /^plan-/) ? plan_item_read_line(summaries[k], extra[k]) : ""
+        if (plan_line != "") printf "  %s\n", plan_line
+
         # Parse extras (pipe-separated key:value pairs)
-        split(extra[k], pairs, "|")
+        split((plan_line != "" ? "" : extra[k]), pairs, "|")
         for (p in pairs) {
           if (pairs[p] == "") continue
           nkv = split(pairs[p], kv, ":")

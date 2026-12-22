@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { validateRecallResponse } from '../explorer/server/recall-contract.js';
 import { isResolved } from './sentinels.js';
+import { planItemRead, planItemReadLine } from './plan-item-read.js';
 import {
   TURBO_TIMEOUT_DEFAULT_MS, turboPaths, validateTurboUrl, writeJsonAtomic,
 } from './turbo-common.js';
@@ -183,6 +184,12 @@ function renderText(response, transport) {
     out += `[${item.timestamp || '?'}] [${source}] ${item.event_id}${reuse}\n`;
     out += `  ${summary}${summary.length === 200 ? '...' : ''}\n`;
     if (item.project) out += `  project: ${item.project}\n`;
+    // A plan item is read through roadmaip; its transcript is the 1 MB+ plan file.
+    const planRead = planItemRead(item);
+    if (planRead) {
+      out += `  ${planItemReadLine(planRead)}\n\n`;
+      continue;
+    }
     for (const pair of extrasFor(item).split('|').filter(Boolean)) {
       const colon = pair.indexOf(':');
       out += `  ${pair.slice(0, colon)}: ${pair.slice(colon + 1)}\n`;
