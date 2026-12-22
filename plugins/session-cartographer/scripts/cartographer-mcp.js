@@ -55,6 +55,7 @@ import { isResolved } from './sentinels.js';
 import { renderText as renderFactsText } from './facts-render.js';
 import { sendNote, checkNoteText, pickRecipient, senderFromEnv, sentReport, topProject, TARGET_PATTERN } from './mailbox.js';
 import { renderExpandedRecall, EXPANDED_MAX_HITS } from './recall-presentation.js';
+import { planItemRead, planItemReadLine } from './plan-item-read.js';
 
 // Resolve physically, as cartographer-search.sh does: a skills symlink into the
 // checkout makes a lexical `..` point somewhere else than the kernel's.
@@ -485,6 +486,12 @@ function hitLines(hit) {
   const type = hit.event_type ? `${hit.event_type} · ` : '';
   const lines = [`${String(hit.rank).padStart(2)}. ${date} · ${hit.project || '-'} · ${hit.provider || '?'} · ${type}`
     + `${clip(hit.summary, SUMMARY_CLIP)} · ${hit.event_id}`];
+  // A plan item is read through roadmaip, never by opening its plan file.
+  const planRead = planItemRead(hit);
+  if (planRead) {
+    lines.push(`    ${planItemReadLine(planRead)}`);
+    return lines;
+  }
   if (hit.deeplink && hit.deeplink.startsWith('file://')) lines.push(`    locale: ${hit.deeplink}`);
   if (TRANSCRIPT_SLICE.test(hit.event_id) && hit.transcript_path) lines.push(`    transcript: ${hit.transcript_path}`);
   return lines;
@@ -611,6 +618,56 @@ function parseGetOutput(stdout) {
   return { records, missing };
 }
 
+/**
+ * One fetched record as `get` shows it: id and agent, then the way into its
+ * context (a plan item's roadmaip read, or a transcript path), then the record.
+ */
+function recordLines(record) {
+  const lines = [];
+  const provider = isResolved(record.provider) ? record.provider : providerOf({ transcript: record.transcript_path });
+  lines.push('');
+  // Time, project and type are in the record below; the agent is named here
+  // because older rows carry no provider field and only the path tells.
+  lines.push(`${record.event_id} · ${provider || '?'}`);
+  const shown = { ...record };
+  // A plan item's transcript_path is the plan file (1 MB+). Offer the
+  // bounded roadmaip read instead, and keep the file paths out of the record.
+  const planRead = planItemRead(record);
+  if (planRead) {
+    lines.push(`  ${planItemReadLine(planRead)}`);
+    delete shown.transcript_path;
+    delete shown.transcript_path_resolved;
+    delete shown.transcript_path_status;
+    delete shown.deeplink;
+    delete shown.roadmap_locale;
+    lines.push(`  record: ${JSON.stringify(shown)}`);
+    return lines;
+  }
+  const fileLocale = record.roadmap_locale?.deeplink
+    || (typeof record.deeplink === 'string' && record.deeplink.startsWith('file://') ? record.deeplink : null);
+  if (fileLocale) {
+    lines.push(`  locale: ${fileLocale}`);
+  }
+  if (record.transcript_path_resolved || record.transcript_path) {
+    if (record.transcript_path_status === 'compressed') {
+      // Codex compressed the rollout; the Read tool would return zstd bytes.
+      lines.push(`  transcript: ${record.transcript_path_resolved} (zstd-compressed; read it with \`zstd -dc <path>\`, not as text)`);
+    } else if (record.transcript_path_resolved) {
+      lines.push(`  transcript: ${record.transcript_path_resolved} (archived; read this path, not the recorded one)`);
+    } else {
+      lines.push(`  transcript: ${record.transcript_path}${record.transcript_path_status === 'missing' ? ' (MISSING on disk)' : ''}`);
+    }
+    // The line above says which path to read and whether it exists; printing
+    // the recorded path again inside the record costs ~60 tokens and offers
+    // the stale one of the two.
+    delete shown.transcript_path;
+    delete shown.transcript_path_resolved;
+    delete shown.transcript_path_status;
+  }
+  lines.push(`  record: ${JSON.stringify(shown)}`);
+  return lines;
+}
+
 async function toolGet(args, { signal }) {
   const ids = readIds(args, 'event_ids');
   const callId = readCallId(args, { required: false });
@@ -623,36 +680,7 @@ async function toolGet(args, { signal }) {
   const { records, missing } = parseGetOutput(result.stdout);
 
   const lines = [`get — ${records.length} fetched, ${missing.length} missing${callId ? ` · call_id ${callId}` : ''}`];
-  for (const record of records) {
-    const provider = isResolved(record.provider) ? record.provider : providerOf({ transcript: record.transcript_path });
-    lines.push('');
-    // Time, project and type are in the record below; the agent is named here
-    // because older rows carry no provider field and only the path tells.
-    lines.push(`${record.event_id} · ${provider || '?'}`);
-    const shown = { ...record };
-    const fileLocale = record.roadmap_locale?.deeplink
-      || (typeof record.deeplink === 'string' && record.deeplink.startsWith('file://') ? record.deeplink : null);
-    if (fileLocale) {
-      lines.push(`  locale: ${fileLocale}`);
-    }
-    if (record.transcript_path_resolved || record.transcript_path) {
-      if (record.transcript_path_status === 'compressed') {
-        // Codex compressed the rollout; the Read tool would return zstd bytes.
-        lines.push(`  transcript: ${record.transcript_path_resolved} (zstd-compressed; read it with \`zstd -dc <path>\`, not as text)`);
-      } else if (record.transcript_path_resolved) {
-        lines.push(`  transcript: ${record.transcript_path_resolved} (archived; read this path, not the recorded one)`);
-      } else {
-        lines.push(`  transcript: ${record.transcript_path}${record.transcript_path_status === 'missing' ? ' (MISSING on disk)' : ''}`);
-      }
-      // The line above says which path to read and whether it exists; printing
-      // the recorded path again inside the record costs ~60 tokens and offers
-      // the stale one of the two.
-      delete shown.transcript_path;
-      delete shown.transcript_path_resolved;
-      delete shown.transcript_path_status;
-    }
-    lines.push(`  record: ${JSON.stringify(shown)}`);
-  }
+  for (const record of records) lines.push(...recordLines(record));
   if (missing.length) {
     lines.push('');
     lines.push(`missing: ${missing.join(', ')} — aged out, never existed, or a transcript turn (turn-…) that lives only`
@@ -1368,4 +1396,4 @@ if (isMain) {
   });
 }
 
-export { TOOLS, INSTRUCTIONS, PROTOCOL_VERSIONS, parseGetOutput, parseThread, parseExtras, providerFromClient, sourceMix, hitLines, resolveCommand, run };
+export { TOOLS, INSTRUCTIONS, PROTOCOL_VERSIONS, parseGetOutput, parseThread, parseExtras, providerFromClient, sourceMix, hitLines, recordLines, resolveCommand, run };
