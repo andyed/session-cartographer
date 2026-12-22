@@ -22,6 +22,7 @@ node scripts/docs-list.mjs "<task words>"
 | `HANDOFF_BIGFU_2026-11-14.md` | Follow-up to the 11-13 handoff | none |
 | `perf-checkin-2026-09-14.md` | Frozen output of `scripts/perf-checkin.js` | [FACTS.md](../FACTS.md), `scripts/perf-checkin.js` |
 | `UI_COPY_AUDIT.md` | 2026-10-29 repeated-copy snapshot | [UI_REVIEW_GUARDS.md](../UI_REVIEW_GUARDS.md) |
+| `ARCHIVAL_RECALL_2026-09-24.md` | 2026-09-24 plan and dated measurement diary | [ARCHIVAL_RECALL.md](../ARCHIVAL_RECALL.md), [SCORING.md](../SCORING.md) |
 
 Release notes stay in `docs/releases/` because the tag workflow publishes them.
 Dated interaction audits stay in `docs/` because the style guide and roadmap

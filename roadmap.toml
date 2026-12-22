@@ -59,7 +59,7 @@ ended = 2026-12-20
 title = "Archival recall is buried by recency weighting"
 kind = "fix"
 spec = "docs/ARCHIVAL_RECALL.md"
-notes = "Evidence 2026-09-07; working plan 2026-09-24. Gated on the age-curve measurement; a decay floor was tried and reverted. Detail at the top of TODO.md."
+notes = "Shipped: trim-before-decay, lookup exemption, lift 3. Open: frecency and interleaving. Spec docs/ARCHIVAL_RECALL.md; measurements docs/SCORING.md."
 
 # ---- Gardener: a periodic reconciliation pass (added 2026-11-18, needs planning) ----
 

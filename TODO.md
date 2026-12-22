@@ -1,35 +1,17 @@
-## Archival recall is buried by recency weighting
-
-**Working plan: [docs/ARCHIVAL_RECALL.md](docs/ARCHIVAL_RECALL.md)** (2026-09-24) — frecency over own activity, query-aware decay, and the age-curve measurement that gates both.
-
-Evidence gathered 2026-09-07 while adding the prompt-history source.
-
-A near-exact text match on a January prompt ranks **1st in its own source
-ladder** (verified directly against `bm25-search.awk`) and still does not appear
-in an unscoped result set on either engine. Two effects compound:
-
-- Ebbinghaus decay at `CARTOGRAPHER_DECAY_LAMBDA=0.001` (~30-day half-life):
-  `exp(-0.001 * 5687h) = 0.0034` for a 237-day-old record versus ~0.98 for a
-  recent one — a ~290x handicap before relevance is considered.
-- Promote-on-reuse resets an item's effective age to its last access, so a
-  recently touched row gets a further ~50x over an untouched contemporary, and
-  the 10%-of-top-score noise trim then cuts everything below it. Observed: a
-  173-item in-window pool collapsing to 2 results.
-
-Scoping with `--since`/`--before` reaches the archive correctly (prompts rank
-1-4), so the material is not lost — only unreachable by default.
-
-A decay floor was tried and reverted: at 0.02 it left a 50x age handicap, did
-not change the observed outcome, and is a global ranking change that should not
-ship on a guess. The right fix needs a measured cohort — the truth-query
-fixtures plus live exact-use data — not another constant chosen by eye.
-
 # Session Cartographer — TODO
 
 The plan of record is [roadmap.toml](roadmap.toml) (since 2026-11-23): one item
 per checkbox below, under a parent item per section. Add new work there first;
 this file keeps the detail, evidence and settled notes under each item. View it
 with `node ../roadmaip/src/cli.mjs view --roadmap roadmap.toml`.
+
+## Archival recall is buried by recency weighting
+
+Shipped: noise trim before decay, lookup exemption, lookup lift 3. The browse
+curve stays exp λ=0.001. Remaining work is frecency and interleaving. Spec:
+[docs/ARCHIVAL_RECALL.md](docs/ARCHIVAL_RECALL.md). Measurements:
+[docs/SCORING.md](docs/SCORING.md). Original 2026-09-07 evidence:
+[docs/archive/ARCHIVAL_RECALL_2026-09-24.md](docs/archive/ARCHIVAL_RECALL_2026-09-24.md).
 
 ## Recall: per-query opt-in for an excluded producer (added 2026-12-09)
 
@@ -112,12 +94,8 @@ Roadmap: `recall-miss-retrieval-bakeoff`. The harness is
 
 ## Antigravity provider support (added 2026-11-25)
 
-Phased integration of Google Antigravity onto Session Cartographer's shared
-memory plane without breaking Claude Code or Codex installs.
-
-- **[x] Milestone 1: Read-only Antigravity plugin, MCP config, and identity** (2026-11-25, `0.9.1`). Ships `.antigravity-plugin/plugin.json`, plugin-root `mcp_config.json` (`${PLUGIN_ROOT}/scripts/cartographer-mcp.js`), `ANTIGRAVITY_CONVERSATION_ID` in the canonical session chain, `provider: "antigravity"` attribution (env + MCP `clientInfo`), Explorer `AgentBadge` (`#9ecbff`), and test harness env scrubbing. No plugin-root `hooks.json` yet.
-- **[x] Milestone 2: Antigravity live hook capture bridge and root `hooks.json`** (2026-11-25, `0.10.0`). Ships plugin-root `hooks.json` and `hooks/antigravity-hook-bridge.cjs` translating camelCase payloads/tool names to snake_case hooks and strict Antigravity stdout JSON (`{"decision":"allow"}`, `{}`, `injectSteps`), deduplicating `PreInvocation` mid-turn steps, logging `Stop` milestones, and detecting `*/.gemini/antigravity*/brain/*` paths in `common.sh`.
-- **[x] Milestone 3: Antigravity transcript indexing, Explorer viewer, and optional SQLite backfill** (2026-11-25, `0.10.0`). Ships `scripts/antigravity-transcript-to-turns.awk`, `scripts/antigravity-source.js`, `CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR` across `resolve-transcript.sh`, `retro-index.sh`, `catch-up-transcripts.sh`, `cartographer-search.sh --transcript`, and `explorer/server/transcripts.js`, plus Explorer `transcript-evidence.js`, `memory-transcript.js`, `flowmap.js` replay, and `standup-silence.js` subagent folding.
+Shipped in 0.9.1–0.10.0: plugin, MCP, identity, live hooks, transcript indexing
+and the Explorer viewer. Detail is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Cross-agent notes between live sessions (added 2026-11-26)
 
@@ -259,47 +237,13 @@ Status: backlog only; no installation, integration or comparative run performed.
 
 ## [x] Indexing outcomes are unobservable — reject vs fail vs skip (resolved 2026-08-30)
 
-Before this fix, `index-event.sh` had **three** `exit 0` paths and a caller that
-could not tell them apart, so a milestone that never reached Qdrant reported
-the same as one that did. Genuine failures were the only well-handled case:
-they went through
-`fail_index` → `record_failure` → exit 75 and landed in `.carto/index-errors.jsonl`.
-Everything else was silent.
-
-- **Gate reject** (old line ~161). `PE_GATE_REJECT` defaults to 0.85 cosine;
-  above it the script did a bare `exit 0`. Deliberate, but unrecorded — the score
-  that caused it is discarded, so the threshold has never been tunable against
-  evidence, and nobody can answer "how much are we dropping."
-- **Precondition skip** (old lines ~60, ~94, ~127). Missing `jq`, or an empty
-  `EVENT_ID`/`TEXT` after parse, exited 0 with **no record at all**. This was a
-  real failure wearing a success exit code. A malformed record and a healthy
-  one are indistinguishable from outside.
-- **Success** (old line ~198).
-
-**Evidence.** 572 wrapups in `session-milestones.jsonl`. Sampling 8 across two
-months, 3 are absent from Qdrant (07-11, 07-25, 08-16) — so this is
-intermittent and long-standing, not new. Both pointbreak wrapups from the
-2026-08-30 session are absent while that same session's hook events
-(`tool_bash`, `tool_file_edit`) indexed normally, which localizes it to the
-milestone path rather than the pipeline. Practical cost: those syntheses are
-durable in the JSONL and invisible to semantic `/remember`, which is the
-retrieval path they exist to serve.
-
-**Resolved:** `index-event.sh` now offers an opt-in one-line JSON receipt with
-`event_id`, `outcome`, stage, point id, and gate score/threshold where relevant.
-Malformed input is a nonzero precondition failure, service failures remain
-retryable exit 75, ordinary novelty rejection stays exit 0 but is recorded in
-`.carto/index-rejects.jsonl`, and success is emitted only after Qdrant read-back
-confirms the exact event id. Authored `session_wrapup` milestones bypass the
-generic novelty gate.
-
-- **[x] Fix `/wrapup` Step 2 and its write/index boundary.** The old direct GET
-  did read `payload.event_id`, but reduced every miss to the same ambiguous
-  `NOT INDEXED` result; a separate diagnostic attempt to scroll on `milestone`
-  was invalid because the indexed payload does not carry that field.
-  `record-wrapup.sh` now reports durable JSONL logging and semantic indexing as
-  separate states, while Step 2 verifies the configured collection against the
-  exact event id from that receipt.
+`index-event.sh` now emits an opt-in JSON receipt (`event_id`, `outcome`, stage,
+point id, gate score). Malformed input is a nonzero precondition failure,
+service failures stay retryable exit 75, novelty rejection stays exit 0 and is
+recorded in `.carto/index-rejects.jsonl`, and success is emitted only after
+Qdrant read-back. Authored `session_wrapup` milestones bypass the generic
+novelty gate. `/wrapup` Step 2 reports durable JSONL logging and semantic
+indexing as separate states.
 
 ## Trustmap follow-ups (added 2026-08-15)
 
@@ -409,7 +353,7 @@ Open question worth settling before building: whether tracks are per-project (ch
 
 ## Session flow map (`/flow` and the pane, added 2026-11-13)
 
-What it is, how to use it and what is known not to work: [docs/FLOW_MAP.md](docs/FLOW_MAP.md). The map page and the pane landed on main at `f079c0c` (2026-11-14); the pane ships inside the plugin (`75c782a`), follows the app's light or dark theme (`0a4fa4c`), and was renamed from the work map (`dc1d325`). lot-map is uninstalled here and credited in the README, `docs/FLOW_MAP.md` and `THIRD_PARTY_NOTICES.md`. Not released.
+What it is, how to use it and what is known not to work: [docs/FLOW_MAP.md](docs/FLOW_MAP.md). The map page and the pane landed on main at `f079c0c` (2026-11-14); the pane ships inside the plugin (`75c782a`), follows the app's light or dark theme (`0a4fa4c`), and was renamed from the work map (`dc1d325`). lot-map is uninstalled here and credited in the README, `docs/FLOW_MAP.md` and `THIRD_PARTY_NOTICES.md`. Included in 0.9.0.
 
 ### Open: the pane (`plugins/session-cartographer/hooks/carto-flow`)
 
@@ -550,17 +494,13 @@ Reference: https://github.com/ravi-labs/mindmap-mcp-server (`src/graph.ts`), rev
 
 Reference: [DeepBlueDynamics/lume](https://github.com/DeepBlueDynamics/lume) — Rust hybrid search with a Semantic Knowledge Graph layer (entity co-occurrence + significance weighting). Built `scripts/cooccurrence-graph.js` (2026-06-19): one G² engine, two graphs over **structured entities** (never tokenized prose). Zero external deps (fs/path/os only), ~46 KB artifact, the whole maneuver layer is **3.3 KB**.
 
-**Shipped (wired into `/focus` + `/remember`; documented in `docs/COOCCURRENCE.md`):**
-- [x] **Project co-activity graph** — document = calendar DAY, entity = project. `--related <project>` surfaces cross-project research threads (cursor-lib ↔ paper-a ↔ paper-b). Day-grain is load-bearing: 97% of sessions are single-project, so same-session co-occurrence is dead — the cross-thread signal lives in same-DAY co-activity (typically 3-5 concurrent sessions/day).
-- [x] **Maneuver map** — entities = tech-signals from a signature catalog (ff-merge, gh-release, cloudflare-pages, netlify, overleaf-sync…) matched against `summary + files_changed`. Two views: *composition* (signal×signal, doc=session — which markers compose one maneuver; e.g. gh-release+version-tag+lfs = a desktop app's DMG release) and *transfer* (project×project, doc=signal — which projects share a procedure; the two mindbendingpixels sites share the CF-deploy; paper-c ↔ paper-b share the overleaf dance). `--maneuvers <project>` = a project's profile + transfer peers.
-- [x] **Dunning G² over lume's z-score+tanh.** Key finding from prototyping on the real corpus: lume's significance formula *saturates* — for a perfectly-correlated pair (a=b=k) the z-score collapses to √N regardless of count, so a 3-session fluke and a 30-session pattern score identically. G² ("surprise and coincidence," Dunning 1993) scales with evidence.
+**Shipped (wired into `/focus` + `/remember`; documented in `docs/COOCCURRENCE.md`):** project co-activity graph (`--related`), maneuver map (`--maneuvers`), and Dunning G² in place of lume's saturating z-score.
 
 **Deferred:**
 - [ ] **Actual-command recipe reconstruction.** *Parked 2026-06-19 ("todo the actual commands; see how efficient we can be without it").* Reconstruct the canonical command SEQUENCE per maneuver (the replayable playbook), not just the co-occurrence map. Deferred deliberately: (a) **secrets** — sampled commands embed CF account/zone IDs and an OAuth-token `awk` extraction; storing them = indexing secrets; (b) **redundant** — the commands already live in `changelog.jsonl` (`tool_bash` summaries). The signal map is a 3.3 KB index of which `(project, signal)` cells are non-empty; the actual command is one on-demand query away (`jq 'select(.project==X and (.summary|test(SIGNAL)))'`), verified working. Revisit only if on-demand recovery is too slow or a guided `/playbook` UX is wanted — and scrub secrets at reconstruction time.
 
 **Next:**
-- [x] **Wire `--related` + `--maneuvers` into `/focus`** — both are orientation lenses; /focus is their natural home (SKILL.md edit calling the builder's query modes). Maps densify on their own as sessions land.
-- [x] **Method doc** `docs/COOCCURRENCE.md` — grain decisions, the G²-vs-z saturation finding, signature catalog, the index-not-store architecture. *(done)*
+- [x] Wire `--related` + `--maneuvers` into `/focus`, and write `docs/COOCCURRENCE.md`.
 - [ ] **Sequence/order edges (only if revisited)** — composition is co-membership; timestamps allow directed edges (tag→release→deploy) for a maneuver-shape map. Drifts toward the recipe view, so low priority.
 
 **Findings worth keeping:**
@@ -568,11 +508,10 @@ Reference: [DeepBlueDynamics/lume](https://github.com/DeepBlueDynamics/lume) —
 - Maneuver map is intrinsically thin (~29 maneuver-sessions) — maneuvers are punctual events. High-precision; grows with corpus depth, not with more modeling.
 
 ## Infrastructure
-- [x] `npm install` pre-flight check in `/carto` skill
-- [x] Connection status indicator for EventSource (SSE reconnect feedback)
-- [x] Route-level error containment with an in-place recovery action
-- [x] Retryable transcript failures with independent analysis fallback
-- [x] ~~Briefings system~~ — replaced with project registry + /focus skill + enriched milestones
+
+Shipped: `/carto` npm pre-flight, SSE reconnect status, route-level error
+containment, retryable transcript failures. The briefings system was replaced
+with the project registry, `/carto`, and enriched milestones.
 
 ## Session viewer competitive review (queued 2026-10-29)
 
@@ -632,18 +571,7 @@ Evidence and reproduction: [audit](docs/INTERACTION_AUDIT_2026-10-29.md).
 Implementation and verification: [follow-up](docs/INTERACTION_FIXES_2026-10-29.md).
 Human acceptance of the summary remains open.
 
-- [x] **IA-01 — Whole commit header target.** Title, metadata and whitespace
-  activate the sole action; multiple sources use one native summary, a single
-  source uses a direct anchor. Preserve named source links and keyboard behavior.
-- [x] **IA-03 / IA-06 — Recovery and dismissal.** Add local file Retry through
-  the existing request owner; dismiss transient timestamp detail before closing
-  the inspector. Preserve file, contributor, review mode and focus.
-- [x] **IA-04 / IA-07 — Navigation parity.** Persist Summary/Conversation in the
-  canonical route; expose native file-result links with modified-click support.
-- [x] **IA-05 — Typography floor.** Bring shared-directory and outcome metadata
-  to the 16px / weight-500 floor; verify long paths and 390px layout again.
-- [x] **IA-08 — Scope-aware live updates.** Apply the existing live-watch work
-  to scoped invalidation/counts while preserving stable reading position.
+- [x] IA-01, IA-03, IA-04, IA-05, IA-06, IA-07, IA-08 — shipped; see the follow-up note.
 - [ ] **IA-02 — Summary usefulness.** Acceptance gap belongs to the outcome-first
   summary item above: evidence-backed findings and open issues across the work,
   beyond the last assistant response. Explicitly headed findings, decisions,
@@ -659,17 +587,6 @@ Source evidence, proposed behavior and acceptance checks:
 Implemented locally; [verification and limits](docs/REVIEW_REGROUPING_2026-10-29.md).
 Human review remains separate from these mechanical checks.
 
-- [x] Restore access to grouped search members; replace lossy 120-character
-  grouping and the arrow-only similar-results control with identity-preserving bundles.
-- [x] Reveal all loaded outcomes, Day files and clipped event prose; make preview
-  limits reversible and distinguish content expansion from metadata disclosure.
-- [x] Compact scope controls on reading views while retaining active filters,
-  interval semantics and freshness; show useful work in the first mobile viewport.
-- [x] Group file operations/errors/sources by exact file identity; pair commands
-  with their results inside one review unit and retain exact source navigation.
-- [x] Render meaningful file-change provenance where supported; retain unavailable
-  source states instead of replacing them with plausible descriptions.
-- [x] Apply native primary targets to Day commits, Recall results and event cards;
-  align Read conversation with the reader's actual destination.
-- [x] Share Recall context without changing rank; provide local result-detail retry
-  and omit empty optional session recall.
+- [x] Grouped search members, reversible preview limits, compact scope controls,
+  file-identity grouping, file-change provenance, native primary targets, and
+  Recall context sharing — shipped; see the regrouping note.
