@@ -56,6 +56,11 @@ CODEX_TRANSCRIPTS="${CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR:-$HOME/.codex/sessions}"
 # Codex archives sessions rather than deleting them; index that root too.
 CODEX_ARCHIVED="${CARTOGRAPHER_CODEX_ARCHIVED_DIR:-$HOME/.codex/archived_sessions}"
 CURSOR_TRANSCRIPTS="${CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR:-$HOME/.cursor/projects}"
+if [ -n "${CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR:-}" ]; then
+  GROK_TRANSCRIPTS=""
+else
+  GROK_TRANSCRIPTS="${CARTOGRAPHER_GROK_TRANSCRIPTS_DIR:-$HOME/.grok/agent-host-daemon/projects}"
+fi
 ANTIGRAVITY_DIRS=()
 if [ -n "${CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR:-}" ]; then
   IFS=':' read -r -a _ag_parts <<< "$CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR"
@@ -222,8 +227,11 @@ discover_transcripts() {
         done
     fi
     if [ "$PROVIDER_FILTER" = "all" ] || [ "$PROVIDER_FILTER" = "cursor" ]; then
-        [ -d "$CURSOR_TRANSCRIPTS" ] && find "$CURSOR_TRANSCRIPTS" -mindepth 4 -maxdepth 4 -path "*/agent-transcripts/*/*.jsonl" -type f "${FIND_ARGS[@]}" -print 2>/dev/null | \
-        while IFS= read -r path; do printf 'cursor\t%s\n' "$path"; done
+        for _cursor_root in "$CURSOR_TRANSCRIPTS" "$GROK_TRANSCRIPTS"; do
+            [ -n "$_cursor_root" ] && [ -d "$_cursor_root" ] || continue
+            find "$_cursor_root" -mindepth 4 -maxdepth 4 -path "*/agent-transcripts/*/*.jsonl" -type f "${FIND_ARGS[@]}" -print 2>/dev/null | \
+            while IFS= read -r path; do printf 'cursor\t%s\n' "$path"; done
+        done
         # Composers that never wrote JSONL still live in state.vscdb. JSONL
         # wins when both exist, so this walk only emits cursor-sqlite: ids.
         node "$CURSOR_SOURCE" --sqlite-only 2>/dev/null | \

@@ -313,7 +313,9 @@ export function withSilentCodex(sessions, { codexHome, now = Date.now(), windowM
 export function sentReport(sent, to, sender) {
   const when = to.provider === 'antigravity'
     ? 'before its next model step (Antigravity checks on every step, mid-turn included)'
-    : 'when it next receives a user prompt';
+    : to.provider === 'cursor'
+      ? 'after its next tool call (Cursor shows hook text then, not on the prompt)'
+      : 'when it next receives a user prompt';
   const idle = Number.isFinite(to.idle_ms) && to.idle_ms >= 0 ? fmtAge(to.idle_ms).replace(/ ago$/, '') : 'for an unknown time';
   const lines = [
     `Queued ${sent.note.note_id} for ${to.provider} session ${to.id}${sent.note.to.project ? ` (${sent.note.to.project})` : ''}.`,

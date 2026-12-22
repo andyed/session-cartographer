@@ -47,6 +47,7 @@ detect_provider_from() {
     */.claude/projects/*) printf '%s\n' "claude"; return 0 ;;
     */.gemini/antigravity/brain/*|*/.gemini/antigravity-ide/brain/*|*/.gemini/antigravity-cli/brain/*|*/.gemini/antigravity*/transcript*.jsonl) printf '%s\n' "antigravity"; return 0 ;;
     */.cursor/projects/*/agent-transcripts/*) printf '%s\n' "cursor"; return 0 ;;
+    */.grok/agent-host-daemon/projects/*/agent-transcripts/*) printf '%s\n' "cursor"; return 0 ;;
   esac
 
   # turn_id and model are Codex hook extensions. Keep this below path checks

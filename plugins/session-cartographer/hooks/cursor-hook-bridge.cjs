@@ -43,6 +43,8 @@ function inferEventFromHook(hookName) {
       return 'postToolUse';
     case 'surface-recall-on-prompt.sh':
       return 'beforeSubmitPrompt';
+    case 'deliver-notes-on-prompt.sh':
+      return 'postToolUse';
     case 'log-session-milestones.sh':
       return 'stop';
     case 'warn-missing-jq-on-start.sh':
@@ -141,7 +143,7 @@ function mapEventName(raw) {
   }
 }
 
-function translateInput(cursorPayload) {
+function translateInput(cursorPayload, env = process.env) {
   const cur = (cursorPayload && typeof cursorPayload === 'object') ? cursorPayload : {};
   const workspace0 = Array.isArray(cur.workspace_roots) && typeof cur.workspace_roots[0] === 'string'
     ? cur.workspace_roots[0]
@@ -155,7 +157,7 @@ function translateInput(cursorPayload) {
 
   const out = {
     session_id: sessionId,
-    transcript_path: firstString(cur.transcript_path, cur.transcriptPath),
+    transcript_path: firstString(cur.transcript_path, cur.transcriptPath, env.CURSOR_TRANSCRIPT_PATH),
     cwd: firstString(cur.cwd, workspace0),
     model: firstString(cur.model, cur.model_name, cur.modelName),
     prompt: firstString(cur.prompt, cur.prompt_text),
@@ -245,6 +247,12 @@ function translateOutput(eventName, hookStdout, sessionId) {
     return out;
   }
   if ((ev === 'beforeSubmitPrompt' || ev === 'UserPromptSubmit') && additionalContext) {
+    return { additional_context: additionalContext };
+  }
+  // Live 2026-12-21 on this Grok Build client: postToolUse additional_context
+  // is shown to the model. beforeSubmitPrompt output is continue/user_message
+  // only, so notes must not be claimed on that event.
+  if ((ev === 'postToolUse' || ev === 'PostToolUse') && additionalContext) {
     return { additional_context: additionalContext };
   }
   return {};
@@ -448,6 +456,16 @@ async function main(args = process.argv.slice(2), opts = {}) {
     return 0;
   }
 
+  // Claiming a note is delivery. Only postToolUse additional_context is shown
+  // to this Grok Build model, so any other event must leave the note waiting.
+  if (name === 'deliver-notes-on-prompt.sh') {
+    const ev = eventName || '';
+    if (ev !== 'postToolUse' && ev !== 'PostToolUse') {
+      emit(defaultResponse(eventName, sessionId));
+      return 0;
+    }
+  }
+
   const stateDir = opts.stateDir || defaultStateDir(env);
   const breaker = path.join(stateDir, 'failed-at');
 
@@ -467,7 +485,7 @@ async function main(args = process.argv.slice(2), opts = {}) {
       return 0;
     }
 
-    const translated = translateInput(cursorPayload);
+    const translated = translateInput(cursorPayload, env);
     const dedup = (name === 'log-tool-use.sh' || name === 'log-research.sh')
       ? alreadyLogged(translated, stateDir)
       : { skip: false, commit() {} };

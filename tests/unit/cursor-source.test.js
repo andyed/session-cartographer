@@ -16,7 +16,7 @@ for (const name of ['CARTOGRAPHER_SESSION_ID', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE
 // Keep JSONL fixtures off the live Cursor store. SQLite cases override this.
 process.env.CARTOGRAPHER_CURSOR_STATE_DB = join(tmpdir(), 'carto-cursor-missing-state.vscdb');
 
-const { turnsFromTranscript, turnsFromSqlite, stripCursorUserEnvelope, sqliteLocator } = await import('../../scripts/cursor-source.js');
+const { turnsFromTranscript, turnsFromSqlite, stripCursorUserEnvelope, sqliteLocator, cursorTranscriptRoots, findCursorTranscript } = await import('../../scripts/cursor-source.js');
 const { cursorSessionIndex, isAllowedTranscriptPath, normalizeTranscriptEntries, resolveTranscriptPath, transcriptRoots } = await import('../../explorer/server/transcripts.js');
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -95,6 +95,29 @@ describe('Cursor transcript adapter', () => {
 });
 
 describe('Cursor transcript resolution', () => {
+  test('resolve-transcript.sh finds a Grok Build composer id when the Cursor root misses', () => {
+    const home = mkdtempSync(join(tmpdir(), 'carto-grok-home-'));
+    const id = SESSION;
+    const dir = join(home, '.grok', 'agent-host-daemon', 'projects', 'Users-andyed-Documents-dev', 'agent-transcripts', id);
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `${id}.jsonl`);
+    writeFileSync(file, `${JSON.stringify({ role: 'user', message: { content: [{ type: 'text', text: '<user_query>grok history</user_query>' }] } })}\n`);
+    const hit = execFileSync('bash', [RESOLVER, id], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        HOME: home,
+        CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR: '',
+        CARTOGRAPHER_GROK_TRANSCRIPTS_DIR: join(home, '.grok', 'agent-host-daemon', 'projects'),
+        CARTOGRAPHER_CLAUDE_TRANSCRIPTS_DIR: join(home, 'no-claude'),
+        CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR: join(home, 'no-codex'),
+        CARTOGRAPHER_CODEX_ARCHIVED_DIR: join(home, 'no-archive'),
+        CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR: join(home, 'no-agy'),
+      },
+    }).trim();
+    assert.equal(resolve(hit), resolve(file));
+  });
+
   test('resolve-transcript.sh finds a composer id under the Cursor root', () => {
     const { root, file } = fixtureTranscript();
     const hit = execFileSync('bash', [RESOLVER, SESSION], {
@@ -122,6 +145,22 @@ describe('Cursor transcript resolution', () => {
       home: '/home/tester',
       force: true,
     });
+    assert.equal(index.get(SESSION), file);
+  });
+
+  test('default roots include Grok Build transcripts and find the composer there', () => {
+    const home = mkdtempSync(join(tmpdir(), 'carto-grok-src-'));
+    const dir = join(home, '.grok', 'agent-host-daemon', 'projects', 'Users-andyed-Documents-dev', 'agent-transcripts', SESSION);
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `${SESSION}.jsonl`);
+    writeFileSync(file, `${JSON.stringify({ role: 'user', message: { content: [{ type: 'text', text: '<user_query>grok root</user_query>' }] } })}\n`);
+    const roots = cursorTranscriptRoots({}, home);
+    assert.ok(roots.includes(join(home, '.cursor', 'projects')));
+    assert.ok(roots.includes(join(home, '.grok', 'agent-host-daemon', 'projects')));
+    assert.equal(findCursorTranscript(SESSION, undefined, { HOME: home }), file);
+    const explorerRoots = transcriptRoots({}, home);
+    assert.equal(isAllowedTranscriptPath(file, explorerRoots), true);
+    const index = cursorSessionIndex({ env: {}, home, force: true });
     assert.equal(index.get(SESSION), file);
   });
 

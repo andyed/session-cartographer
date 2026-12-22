@@ -3,6 +3,10 @@
 //
 // Cursor writes one JSONL file per composer:
 //   ~/.cursor/projects/<slug>/agent-transcripts/<composer-id>/<composer-id>.jsonl
+// Grok Build writes the same layout under:
+//   ~/.grok/agent-host-daemon/projects/<slug>/agent-transcripts/<composer-id>/<composer-id>.jsonl
+// Measured 2026-12-21: this Grok session 1e8f0086 lived only under the Grok
+// root. Provider stays cursor; the store is a second transcript root.
 // Rows are {role, message:{content:[{type,text|name}]}} plus turn_ended status
 // rows. Tool inputs and results stay out of the turn: a result can be a file
 // body or another agent's recall output.
@@ -38,8 +42,25 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_TURN_BODY_MAX = 50000;
 const SQLITE_PREFIX = 'cursor-sqlite:';
 
-export function cursorTranscriptRoot(env = process.env, home = os.homedir()) {
+function homeOf(env = process.env) {
+  return env.HOME || env.USERPROFILE || os.homedir();
+}
+
+export function cursorTranscriptRoot(env = process.env, home = homeOf(env)) {
   return env.CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR || path.join(home, '.cursor', 'projects');
+}
+
+export function grokTranscriptRoot(env = process.env, home = homeOf(env)) {
+  return env.CARTOGRAPHER_GROK_TRANSCRIPTS_DIR || path.join(home, '.grok', 'agent-host-daemon', 'projects');
+}
+
+/** Cursor and Grok Build JSONL roots. A Cursor-dir override stays exclusive so fixtures cannot see the live Grok store. */
+export function cursorTranscriptRoots(env = process.env, home = homeOf(env)) {
+  if (env.CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR) return [cursorTranscriptRoot(env, home)];
+  const roots = [cursorTranscriptRoot(env, home)];
+  const grok = grokTranscriptRoot(env, home);
+  if (grok && grok !== roots[0]) roots.push(grok);
+  return roots;
 }
 
 export function cursorStateDb(env = process.env, home = os.homedir()) {
@@ -64,7 +85,7 @@ function isComposerId(value) {
   return typeof value === 'string' && /^[0-9a-fA-F-]{8,}$/.test(value);
 }
 
-export function listCursorTranscripts(root = cursorTranscriptRoot()) {
+function listCursorTranscriptsIn(root) {
   const found = [];
   let projects;
   try { projects = fs.readdirSync(root, { withFileTypes: true }); } catch { return found; }
@@ -82,12 +103,37 @@ export function listCursorTranscripts(root = cursorTranscriptRoot()) {
   return found;
 }
 
-export function findCursorTranscript(sessionId, root = cursorTranscriptRoot()) {
-  if (!sessionId || sessionId.includes('/') || sessionId.includes('\\')) return '';
-  for (const file of listCursorTranscripts(root)) {
-    if (path.basename(file, '.jsonl') === sessionId) return file;
+export function listCursorTranscripts(root, env = process.env) {
+  if (root) return listCursorTranscriptsIn(root);
+  const best = new Map();
+  for (const dir of cursorTranscriptRoots(env)) {
+    for (const file of listCursorTranscriptsIn(dir)) {
+      const id = path.basename(file, '.jsonl');
+      const prev = best.get(id);
+      if (!prev || transcriptMtime(file) >= transcriptMtime(prev)) best.set(id, file);
+    }
   }
-  return '';
+  return [...best.values()];
+}
+
+function transcriptMtime(file) {
+  try { return fs.statSync(file).mtimeMs; } catch { return 0; }
+}
+
+export function findCursorTranscript(sessionId, root, env = process.env) {
+  if (!sessionId || sessionId.includes('/') || sessionId.includes('\\')) return '';
+  const files = root ? listCursorTranscriptsIn(root) : cursorTranscriptRoots(env).flatMap(listCursorTranscriptsIn);
+  let best = '';
+  let bestMtime = -1;
+  for (const file of files) {
+    if (path.basename(file, '.jsonl') !== sessionId) continue;
+    const mtime = transcriptMtime(file);
+    if (mtime >= bestMtime) {
+      best = file;
+      bestMtime = mtime;
+    }
+  }
+  return best;
 }
 
 export function stripCursorUserEnvelope(text) {
@@ -237,7 +283,7 @@ export function readComposerMeta(sessionId, env = process.env) {
       model: data?.modelConfig?.modelName || '',
       usageData: data?.usageData && typeof data.usageData === 'object' ? data.usageData : {},
       bubbleCount: plain,
-      jsonl: findCursorTranscript(sessionId, cursorTranscriptRoot(env)),
+      jsonl: findCursorTranscript(sessionId, undefined, env),
     };
   });
 }
@@ -246,7 +292,7 @@ export function listSqliteOnlyComposers(env = process.env) {
   return withDb(env, (db) => {
     let headers = [];
     try { headers = db.prepare('SELECT composerId, isSubagent FROM composerHeaders').all(); } catch { return []; }
-    const jsonl = new Set(listCursorTranscripts(cursorTranscriptRoot(env)).map((file) => path.basename(file, '.jsonl')));
+    const jsonl = new Set(listCursorTranscripts(undefined, env).map((file) => path.basename(file, '.jsonl')));
     const out = [];
     for (const header of headers) {
       const id = header.composerId;
@@ -505,7 +551,7 @@ export function projectOfTranscript(file, env = process.env) {
 }
 
 function showSession(sessionId, env = process.env) {
-  const file = findCursorTranscript(sessionId, cursorTranscriptRoot(env));
+  const file = findCursorTranscript(sessionId, undefined, env);
   if (file) {
     const lines = fs.readFileSync(file, 'utf8').split('\n');
     for (const line of lines) {

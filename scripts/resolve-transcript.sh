@@ -32,6 +32,13 @@ CLAUDE_TRANSCRIPTS="${CARTOGRAPHER_CLAUDE_TRANSCRIPTS_DIR:-${CARTOGRAPHER_TRANSC
 CODEX_TRANSCRIPTS="${CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR:-$HOME/.codex/sessions}"
 CODEX_ARCHIVED="${CARTOGRAPHER_CODEX_ARCHIVED_DIR:-$HOME/.codex/archived_sessions}"
 CURSOR_TRANSCRIPTS="${CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR:-$HOME/.cursor/projects}"
+# Grok Build writes the same agent-transcripts layout under its own root.
+# A Cursor-dir override stays exclusive so fixtures cannot see the live Grok store.
+if [ -n "${CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR:-}" ]; then
+  GROK_TRANSCRIPTS=""
+else
+  GROK_TRANSCRIPTS="${CARTOGRAPHER_GROK_TRANSCRIPTS_DIR:-$HOME/.grok/agent-host-daemon/projects}"
+fi
 ANTIGRAVITY_DIRS=()
 if [ -n "${CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR:-}" ]; then
   IFS=':' read -r -a _ag_parts <<< "$CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR"
@@ -127,15 +134,26 @@ if [ -d "$CLAUDE_TRANSCRIPTS" ]; then
 fi
 
 # Cursor: ~/.cursor/projects/<slug>/agent-transcripts/<id>/<id>.jsonl
+# Grok Build: ~/.grok/agent-host-daemon/projects/<slug>/agent-transcripts/<id>/<id>.jsonl
 # A recorded path that moved with the project slug is recovered by composer id.
+# When both stores hold the same id, the newer file wins.
 # A composer with bubbles and no JSONL resolves to cursor-sqlite:<id>.
 case "$ID" in
   ""|"."|".."|*/*|*\\*) ;;
   *)
-    if [ -d "$CURSOR_TRANSCRIPTS" ]; then
-      HIT=$(find "$CURSOR_TRANSCRIPTS" -mindepth 4 -maxdepth 4 -path "*/agent-transcripts/${ID}/${ID}.jsonl" -type f 2>/dev/null | head -1)
-      [ -n "$HIT" ] && { printf '%s\n' "$HIT"; exit 0; }
-    fi
+    HIT=""
+    HIT_MTIME=0
+    for _cursor_root in "$CURSOR_TRANSCRIPTS" "$GROK_TRANSCRIPTS"; do
+      [ -n "$_cursor_root" ] && [ -d "$_cursor_root" ] || continue
+      _found=$(find "$_cursor_root" -mindepth 4 -maxdepth 4 -path "*/agent-transcripts/${ID}/${ID}.jsonl" -type f 2>/dev/null | head -1)
+      [ -n "$_found" ] || continue
+      _mtime=$(stat -f %m "$_found" 2>/dev/null || stat -c %Y "$_found" 2>/dev/null || echo 0)
+      if [ -z "$HIT" ] || [ "$_mtime" -ge "$HIT_MTIME" ]; then
+        HIT="$_found"
+        HIT_MTIME="$_mtime"
+      fi
+    done
+    [ -n "$HIT" ] && { printf '%s\n' "$HIT"; exit 0; }
     CURSOR_SOURCE="$(dirname "$0")/cursor-source.js"
     if [ -f "$CURSOR_SOURCE" ]; then
       META=$(node "$CURSOR_SOURCE" --meta "$ID" 2>/dev/null || true)

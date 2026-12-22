@@ -229,6 +229,7 @@ test('transcriptRoots includes Antigravity brain roots and rejects sibling-prefi
   assert.ok(defaultRoots.includes(path.resolve('/home/tester/.gemini/antigravity-ide/brain')));
   assert.ok(defaultRoots.includes(path.resolve('/home/tester/.gemini/antigravity-cli/brain')));
   assert.ok(defaultRoots.includes(path.resolve('/home/tester/.cursor/projects')));
+  assert.ok(defaultRoots.includes(path.resolve('/home/tester/.grok/agent-host-daemon/projects')));
 
   const overrideRoots = transcriptRoots(
     { CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR: '/custom/agy/brain' },

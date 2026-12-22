@@ -100,11 +100,12 @@ keep the Claude/Codex field names they already parse: `hook_event_name`,
 |---|---|---|
 | `sessionStart` | `log-session-milestones.sh`, then the existing start hooks | Session start milestone. Optional `env` as above. |
 | `sessionEnd` | `log-session-milestones.sh` | Session end milestone |
-| `beforeSubmitPrompt` | `deliver-notes-on-prompt.sh`, then `surface-recall-on-prompt.sh` only under the existing opt-in | Marks waiting notes delivered. User prompt is not a fifth log. Prompt history stays derived. See Notes below. |
+| `beforeSubmitPrompt` | `surface-recall-on-prompt.sh` only under the existing opt-in | Does not deliver notes. Cursor documents this event's output as `continue` / `user_message` only. User prompt is not a fifth log. Prompt history stays derived. |
 | `stop` | `log-session-milestones.sh` | Turn-complete milestone. `session` equals the composer id. |
 | `preCompact` | `log-session-milestones.sh` | Compaction milestone |
 | `afterFileEdit` | `log-tool-use.sh` | `tool_file_edit`. Payload has `file_path` and `edits`, not `tool_name`. Live 2026-12-20: this and `postToolUse` Write both fired; this is the one we keep. |
 | `postToolUse` Write / StrReplace / EditNotebook / Delete | not registered | Both fired with `afterFileEdit`. Dropped so one native edit row is written. Claude plugin Write may still log until that copy is reloaded. |
+| `postToolUse` (every tool) | `deliver-notes-on-prompt.sh` | Shows waiting notes as `additional_context`. Live 2026-12-21: this Grok Build client injected a postToolUse probe token into the model context. |
 | `postToolUse` matcher `Shell` | `log-tool-use.sh` | `tool_bash`. Cursor's tool name is `Shell`, not `Bash`. Live 2026-12-20: one bash row per command. |
 | `afterShellExecution` | same bash logger if `postToolUse` `Shell` did not fire | Same row. Live 2026-12-20 did not double Shell. |
 | `postToolUse` MCP fetch/search | `log-research.sh` | Existing research rows |
@@ -127,21 +128,17 @@ Python. Catch-up on another agent's `sessionStart` still runs
 ## Notes
 
 Notes from `tell` reach Claude and Codex through the prompt hook, which
-prints them for the model and moves them to `delivered/`. Cursor needs the
-same, and a delivered note must be one the Grok model actually saw.
+prints them for the model and moves them to `delivered/`. Cursor's
+`beforeSubmitPrompt` cannot do that: its documented output is `continue` and
+`user_message`. `postToolUse` can return `additional_context`, and on
+2026-12-21 this Grok Build client showed a probe token from that field.
 
-Unverified: whether any Cursor hook's output adds text to the model's
-context. The first live `beforeSubmitPrompt` and `sessionStart` fixtures
-decide it; do not assume a field name for it. Until then:
-
-- The bridge must not mark a note delivered on an event whose output Cursor
-  does not show the model. A note moved to `delivered/` and never seen is
-  worse than one left waiting.
-- If no Cursor hook can show text, `tell` to a `cursor` session says so
-  and leaves the note waiting, instead of queuing it silently.
-- `sentReport` gets a `cursor` branch. The Codex `/hooks` advice applies
-  only to `provider: "codex"`, and Cursor rows stop reaching it once
-  provider detection says `cursor`.
+- Deliver on `postToolUse` only. The bridge turns the delivery hook's
+  `additionalContext` into Cursor `additional_context`.
+- Do not register delivery on `beforeSubmitPrompt`. A note moved to
+  `delivered/` and never seen is worse than one left waiting.
+- `sentReport` tells the sender the note arrives after the recipient's next
+  tool call. The Codex `/hooks` advice applies only to `provider: "codex"`.
 
 ## Model and usage
 
@@ -165,8 +162,8 @@ numbers.
 3. A live `stop` writes a milestone whose `session` equals the composer id.
 4. A following Cursor MCP `recall` / `mark_used` joins that session. Until
    that join works, live capture is not done.
-5. A note told to a live Cursor composer is shown to its model on its next
-   prompt, or `tell` says it cannot be and leaves it waiting.
+5. A note told to a live Cursor composer is shown to its model after its next
+   tool call, and `tell` says that instead of promising prompt-time delivery.
 6. Existing Claude and Codex hook fixtures still pass. Golden capture rows
    stay byte-identical unless the Cursor path is what changed them.
 
