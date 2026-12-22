@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.11.3 (2026-12-22)
+
+- **`installs.js` finds Cursor's copy.** Cursor keeps the plugin at `~/.cursor/plugins/local/session-cartographer`, which status never read, so a 0.11.0 Cursor copy sat beside 0.11.2 everywhere else unreported. Status now lists it, `update` replaces it with a backup as it does Antigravity's, and sessions the Cursor hook bridge starts record their copy as Cursor's.
+- **A source checkout no agent runs no longer counts as out of step.** A git checkout of this repository running ahead of the release made every session-start notice say the copies differed. It is now listed but not counted. The copy `installs.js` runs from still counts, so `update` keeps refusing to put an older checkout over newer copies.
+- **The train view opens on a verdict.** `/trains` leads with one sentence coloured by level: red when nothing is getting through, amber when it moves but needs a person, green otherwise. Below it are four numbers, one line from queue to staging to production, and held branches grouped by cause. The verdict also shows as a dot beside the Explorer's title on every page when a repository has a train.
 - **Docs trim.** Superseded session notes and duplicate specs moved to `docs/archive/`. Living guides under `docs/` now carry routing metadata. Event-log inspection examples moved into `docs/LOG_SCHEMAS.md`.
 - **Docs trim, continued.** `TODO.md` drops the archival-recall preamble and collapses settled sections. Releases through 0.8.4 moved to `CHANGELOG.archive.md`. `docs/ARCHIVAL_RECALL.md` is the current spec; the 2026-09-24 diary is in `docs/archive/`.
 
