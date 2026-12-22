@@ -1,3 +1,8 @@
+---
+summary: "Opt-in expanded MCP recall presentation experiment."
+read_when:
+  - "Changing MCP recall detail=expanded presentation"
+---
 # Bounded expanded recall experiment
 
 Status: implemented as an opt-in local experiment, 2026-10-20. Compact remains

@@ -490,7 +490,7 @@ The detail of each is in the commits (`0c5148f`, `3de5ef7`, `75c782a`) and in th
 ## Documentation
 - [ ] **Cold start data coverage guide** — Document what each backfill script recovers vs what requires live hooks. New users need to understand the tradeoff: backfill gets git commits (no session_id, no transcript link) + transcript text (Qdrant only). Live hooks get session_id, transcript_path, diff shape, commit classification, research URLs. `enrich-sessions.js` bridges the gap by inferring session_id from timestamp+project overlap — but only for commits that happened during a Claude Code session. Commits from outside CC (terminal, IDE) will never have sessions. This matters for the sessions view and for `/remember` recall quality.
 - [ ] Doc-sync agent — manifest-driven drift detection between code and docs
-- [ ] CHANGELOG_SPEC — keep type table in sync with actual hook output
+- [ ] LOG_SCHEMAS — keep type table in sync with actual hook output
 - [ ] Uninstall script (`scripts/uninstall.sh`)
 
 ## Project Registry

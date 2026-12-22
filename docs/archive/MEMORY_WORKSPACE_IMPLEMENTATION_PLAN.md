@@ -1,3 +1,5 @@
+> Historical note. Moved from `docs/` on 2026-12-21. Current contracts live in the owning docs named by `docs/archive/README.md`.
+
 # Memory workspace and timeline focus: implementation plan
 
 Implementation status and the revised compact range interaction are recorded in [MEMORY_WORKSPACE_DELIVERY.md](MEMORY_WORKSPACE_DELIVERY.md). The Save/Return/Undo toolbar described in this original plan was replaced after preview feedback by an inline range editor and a dated return marker.

@@ -1,3 +1,5 @@
+> Historical note. Moved from `docs/` on 2026-12-21. Current contracts live in the owning docs named by `docs/archive/README.md`.
+
 # Floorplan recent-work adapter — spike and verdict (2026-11-14)
 
 **Verdict: a nonstarter for this workspace.** Floorplan is built around one project.

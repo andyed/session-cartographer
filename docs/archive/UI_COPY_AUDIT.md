@@ -1,8 +1,10 @@
+> Historical note. Moved from `docs/` on 2026-12-21. Current contracts live in the owning docs named by `docs/archive/README.md`.
+
 # Rendered repeated-copy audit
 
 2026-10-29 · isolated browser fixture · local, uncommitted source.
 
-Metric: excess repeated interface words / rendered interface words, using exact phrases of two or more words. Source content and values are separate. The page-state gate is ≤5%. See [definition and limits](UI_REVIEW_GUARDS.md).
+Metric: excess repeated interface words / rendered interface words, using exact phrases of two or more words. Source content and values are separate. The page-state gate is ≤5%. See [definition and limits](../UI_REVIEW_GUARDS.md).
 
 | Page type | Excess / interface words | Repeated-copy rate |
 |---|---:|---:|

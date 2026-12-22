@@ -1,3 +1,8 @@
+---
+summary: "MCP tool contracts, client behavior and recall attribution."
+read_when:
+  - "Changing MCP tools, client setup or tell/standup MCP behavior"
+---
 # MCP server
 
 `scripts/cartographer-mcp.js` exposes Cartographer's recall to agents as typed

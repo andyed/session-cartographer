@@ -226,3 +226,19 @@ When writing custom hooks, put the most human-useful text in `summary`. If your 
 4. Pipe the changelog entry to `index-event.sh` for real-time Qdrant indexing
 
 See [CUSTOM_HOOKS.md](CUSTOM_HOOKS.md) for full examples.
+
+## Inspecting a log
+
+```bash
+# All events for a project
+jq 'select(.project == "tracker")' ~/Documents/dev/changelog.jsonl
+
+# Recent activity
+tail -20 ~/Documents/dev/changelog.jsonl | jq -r '"\(.timestamp) \(.type) \(.summary)"'
+
+# Type distribution
+jq -r '.type' ~/Documents/dev/changelog.jsonl | sort | uniq -c | sort -rn
+
+# Events that name a related id
+jq 'select(.related_ids[]? == "evt-abc123")' ~/Documents/dev/changelog.jsonl
+```

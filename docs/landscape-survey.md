@@ -1,3 +1,8 @@
+---
+summary: "Related coding-agent memory tools and Cartographer positioning."
+read_when:
+  - "Comparing Cartographer with neighboring memory tools"
+---
 # Coding-Agent Memory: Landscape Survey
 
 *Updated 2026-10-16; first written 2026-03-26. Star counts and push dates come

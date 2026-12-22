@@ -1,3 +1,8 @@
+---
+summary: "What a LongMemEval run would and would not validate."
+read_when:
+  - "Planning a LongMemEval or memory-benchmark evaluation"
+---
 # Validating Session Cartographer against LongMemEval
 
 Status: assessment, not a run. Nothing here has been measured yet · 2026-08-14

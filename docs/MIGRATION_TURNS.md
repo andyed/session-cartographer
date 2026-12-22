@@ -1,3 +1,8 @@
+---
+summary: "Turn-based transcript indexing migration for existing corpora."
+read_when:
+  - "Reindexing transcripts as turns"
+---
 # Migrating to Turn-Based Transcript Indexing
 
 ## What changed

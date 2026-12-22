@@ -1,3 +1,5 @@
+> Historical note. Moved from `docs/` on 2026-12-21. Current contracts live in the owning docs named by `docs/archive/README.md`.
+
 # Recall performance check-in — 2026-09-14
 
 *Produced by `node scripts/perf-checkin.js --synthetic 127000` on a 4-CPU Linux
@@ -13,7 +15,7 @@ providers, ~13.5k sessions, Zipfian summaries with file paths and commit hashes
 mixed in, 400 days of timestamps with ~1% in the last 24 h, and ~15% of
 research rows dual-logged into the changelog under the same `event_id` so dedup
 has work to do. 127,000 rows, 30 MB on disk — the same order as the reference
-corpus in [FACTS.md](FACTS.md) (127,129 events).
+corpus in [FACTS.md](../FACTS.md) (127,129 events).
 
 Absolute latencies therefore do not compare to the reference table one to one
 (a container fold is slower than a laptop fold). The *ratios* do: load cost
@@ -114,7 +116,7 @@ HTTP state. The benchmark records how long after `enable` the port actually
 answered so a regression here shows up as a number, not a flake.
 
 **Memory.** The server held ~480 MB RSS (~350 MB heap) for 127k events, in line
-with the ~583 MB the [Turbo spec](TURBO_MODE_SPEC.md) recorded for ~108k on
+with the ~583 MB the [Turbo spec](../TURBO_MODE_SPEC.md) recorded for ~108k on
 the reference machine. The index accounts for ~255 MB of that. This is the cost
 of a warm service and is not new; it stays opt-in.
 

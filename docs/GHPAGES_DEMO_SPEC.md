@@ -1,3 +1,8 @@
+---
+summary: "GitHub Pages demo fixtures and evaluation constraints."
+read_when:
+  - "Changing the public demo or gh-pages fixtures"
+---
 # GitHub Pages Demo Site
 
 Static demo of Session Cartographer Explorer running against cached real search results. Deployable to `andyed.github.io/session-cartographer/`.

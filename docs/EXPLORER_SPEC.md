@@ -1,21 +1,23 @@
+---
+summary: "Explorer architecture: ports, SSE, search proxy and security."
+read_when:
+  - "Changing Explorer architecture, ports or viewer links"
+---
 # Session Cartographer Explorer
 
-Interactive web UI for browsing, searching, and visualizing session history. Companion to the CLI `/remember` skill.
+Interactive web UI for browsing, searching, and visualizing session history. Companion to the CLI `/remember` skill. `/carto` opens it.
 
 ## Core UX: Remember vs. Explore
 
 Two commands, two flow states:
 
 ### `/remember <query>`
-Fast, mid-flow context recovery without leaving the terminal. BM25 + Qdrant RRF results in terminal text. Footer links into the Explorer:
-```
-Explore full context: http://localhost:2527/explore?q=<query>
-```
+Fast, mid-flow context recovery without leaving the terminal. BM25 + Qdrant RRF results in terminal text. Results link into the Explorer at `http://127.0.0.1:2527/`.
 
-### `/explore [query]`
-Deep investigation while the agent is working. Opens the Explorer in browser via `open` command, pre-filtered to query. Same search backend, rich visual output.
+### `/carto [query]`
+Opens the Explorer for a person. Same search backend, rich visual output. `/explore` was the earlier command name and is retired.
 
-Both commands hit the same search pipeline. `/remember` renders in terminal. `/explore` renders in browser.
+Both commands hit the same search pipeline. `/remember` renders in terminal. `/carto` renders in browser.
 
 ## Architecture
 

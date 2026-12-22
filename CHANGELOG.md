@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Docs trim.** Superseded session notes and duplicate specs moved to `docs/archive/`. Living guides under `docs/` now carry routing metadata. Event-log inspection examples moved into `docs/LOG_SCHEMAS.md`.
+
 ## 0.11.2 (2026-12-20)
 
 - **`installs.js` sees a copy with a stale Explorer or an older version.** A copy's build hashed only its top-level scripts, so a copy with 0.11.1 scripts but a 0.11.0 label and an older train view read as "the same build", and `installs.js update` skipped it. The build now also counts `explorer/server`, `explorer/src` and `explorer/shared` (code files only) and the package version. Notes a memory tool drops into a copy (`CLAUDE.md`) and installed `node_modules` do not split it.

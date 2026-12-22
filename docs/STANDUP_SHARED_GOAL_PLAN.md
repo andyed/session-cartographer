@@ -1,3 +1,8 @@
+---
+summary: "Planned shared-goal briefing layer on top of /standup."
+read_when:
+  - "Designing shared-goal standup briefings"
+---
 # Shared-goal briefing for `/standup`
 
 Planning baseline: September 23, 2026. This document specifies a future coordination layer. The current `/standup` is a read-only view of logged sessions, commits, and file overlap; it does not know which sessions share an objective or send messages between them.

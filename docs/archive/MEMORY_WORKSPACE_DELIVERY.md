@@ -1,3 +1,5 @@
+> Historical note. Moved from `docs/` on 2026-12-21. Current contracts live in the owning docs named by `docs/archive/README.md`.
+
 # Memory focus workspace
 
 The Memory work desk and the existing Concurrent, Sessions, and Event Feed views now use one exact time-window contract. Work is on `codex/memory-focus-window`, isolated from the installed Explorer.
@@ -6,7 +8,7 @@ The Memory work desk and the existing Concurrent, Sessions, and Event Feed views
 
 - `2bd468b` implements the shared workspace; `0c7b6aa` repairs pointer gestures and moves Memory view navigation beside its content.
 - Implementation and runtime mirror are committed. The preview is running at [Memory](http://127.0.0.1:2537/memory) and [Concurrent](http://127.0.0.1:2537/?view=concurrent), from `/private/tmp/carto-focus-window` with its isolated API on port 2536.
-- The canonical checkout on `feat/carto-codex-port` now contains the implementation via a fast-forward merge. Its original `docs/MEMORY_WORKSPACE_IMPLEMENTATION_PLAN.md` was preserved byte-for-byte at the same path; it remains a local difference because the incoming tracked copy added a delivery-note link. An exact backup is in the preview runtime directory. No push or installed-plugin refresh was performed. Version remains 0.7.7.
+- The canonical checkout on `feat/carto-codex-port` now contains the implementation via a fast-forward merge. Its original `docs/archive/MEMORY_WORKSPACE_IMPLEMENTATION_PLAN.md` was preserved byte-for-byte at the same path; it remains a local difference because the incoming tracked copy added a delivery-note link. An exact backup is in the preview runtime directory. No push or installed-plugin refresh was performed. Version remains 0.7.7.
 - The normal production build is restored after demo verification. Automated and rendered checks establish the tested mechanics; they do not establish human usability acceptance.
 
 ## Interaction

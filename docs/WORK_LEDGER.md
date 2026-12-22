@@ -1,3 +1,8 @@
+---
+summary: "Draft proposal for declared work checked against the corpus."
+read_when:
+  - "Reviewing the unimplemented work-ledger proposal"
+---
 # Work ledger — declared work, checked against the record
 
 Status: draft proposal · 2026-11-11. Nothing here is implemented, measured or

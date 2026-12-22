@@ -1,8 +1,13 @@
+---
+summary: "Landed interaction-audit repairs and remaining acceptance limits."
+read_when:
+  - "Checking which 2026-10-29 interaction findings were repaired"
+---
 # Interaction fixes · 2026-10-29
 
-Local implementation following the [interaction audit](INTERACTION_AUDIT_2026-10-29.md).
+Implementation following the [interaction audit](INTERACTION_AUDIT_2026-10-29.md).
 The original captures remain the before-state; this document records repairs and
-verification. Work is uncommitted and has not been released.
+verification. The work landed on `main`; human acceptance of IA-02 remains open.
 
 ## Changes
 

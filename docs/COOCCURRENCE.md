@@ -1,3 +1,8 @@
+---
+summary: "Structured co-occurrence graph and maneuver map method."
+read_when:
+  - "Changing cooccurrence-graph.js or project/maneuver orientation"
+---
 # Co-occurrence Graph & Maneuver Map — Method
 
 `scripts/cooccurrence-graph.js` builds a significance-weighted co-occurrence graph over the **structured** fields of the event logs. One scoring engine (Dunning's G²), two graphs (project co-activity, maneuver map), zero external dependencies (`fs`/`path`/`os` only). It is an **offline index tool** — a sibling of `embed-events.js`, not the query-time scorer. The "BM25 in awk, zero-dependency" rule governs the search hot path; it does not govern an index build, so Node is fine here.

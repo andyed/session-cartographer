@@ -1,3 +1,8 @@
+---
+summary: "Proposal for private shared Turbo recall across machines."
+read_when:
+  - "Investigating cloud or remote Turbo recall"
+---
 # Cloud Turbo recall — private shared agent memory
 
 Status: proposal / investigation · 2026-11-25

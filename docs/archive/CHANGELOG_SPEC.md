@@ -1,3 +1,5 @@
+> Historical note. Moved from `docs/` on 2026-12-21. Current contracts live in the owning docs named by `docs/archive/README.md`.
+
 # Event Log Specification
 
 ## Overview
@@ -59,7 +61,7 @@ Every entry in `changelog.jsonl`:
 
 ### Event Types
 
-Event types are dynamic — they depend on which hooks you enable and how you use Claude Code. The table below shows types produced by the default hooks. Custom hooks ([docs/CUSTOM_HOOKS.md](CUSTOM_HOOKS.md)) and backfill scripts add their own types.
+Event types are dynamic — they depend on which hooks you enable and how you use Claude Code. The table below shows types produced by the default hooks. Custom hooks ([CUSTOM_HOOKS.md](../CUSTOM_HOOKS.md)) and backfill scripts add their own types.
 
 | Type | Source | Trigger |
 |------|--------|---------|

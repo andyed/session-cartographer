@@ -1,3 +1,8 @@
+---
+summary: "Write-time indexing backlog for hook signal quality."
+read_when:
+  - "Planning write-time indexing or knowledge-gap capture"
+---
 # Hooks Indexing Backlog
 
 The hooks (`plugins/session-cartographer/hooks/log-*.sh`) are the data layer that everything else searches over. Quality at *write-time* is foundational — no read-time algorithm fixes a thin event record. This document tracks improvements to that write-time signal.
@@ -26,17 +31,17 @@ Doing #1, #2, #3 (shipped) lifted coverage from 1.5/5 to ~3.5/5. Adding #4 gets 
 
 - **#1 — Cross-event linkage via `parent_event_id`** — Write-side in `hooks/common.sh:find_parent_event_id` + all three `log-*.sh`. Read-side `--thread <event_id>` in `cartographer-search.sh` walks ancestors + descendants and prints the arc as a sorted timeline. `/remember` SKILL.md teaches the new query intent. Shipped 2026-04-22.
 - **#2 — Salience scoring at write time** — Hooks emit a `salience` field ([0..1]) per event using event-type heuristics: `/wrapup` 0.9, feature/fix commits 0.7, research-paper fetches 0.7, chore/test/docs commits 0.4, tool_bash 0.2. `bm25-search.awk` extracts and emits as a 9th TSV column; `semantic_search_to_tsv()` reads from Qdrant payloads; `rank_fuse_and_display` uses it as a multiplicative weight on RRF. Defaults to 0.5 for old events without the field. Shipped 2026-04-22.
-- **#3 — Phantom detection (detector only)** — Empty-results path in `cartographer-search.sh` scans the query for `evt-*`/`git-*` IDs and file paths (regex `[/A-Za-z0-9_.-]+\.[a-zA-Z0-9]{1,8}`), checks each against the JSONL corpus, and routes unknowns to `hooks/log-knowledge-gap.sh`. Writes a `knowledge_gap` event (salience 0.6) to `knowledge-gaps.jsonl` + `changelog.jsonl`. Surfaces inline as `(no results — flagged N unknown entities…)`. Consumer is a follow-up — `/focus <project>` reading recent gaps for that project would close the loop most cleanly. Shipped 2026-04-25.
+- **#3 — Phantom detection (detector only)** — Empty-results path in `cartographer-search.sh` scans the query for `evt-*`/`git-*` IDs and file paths (regex `[/A-Za-z0-9_.-]+\.[a-zA-Z0-9]{1,8}`), checks each against the JSONL corpus, and routes unknowns to `hooks/log-knowledge-gap.sh`. Writes a `knowledge_gap` event (salience 0.6) to `knowledge-gaps.jsonl` + `changelog.jsonl`. Surfaces inline as `(no results — flagged N unknown entities…)`. Consumer is a follow-up — `/remember --project <project>` reading recent gaps for that project would close the loop most cleanly. Shipped 2026-04-25.
 
 ## Active
 
-### #3-consumer — `/focus` reads `knowledge-gaps.jsonl` (LOW effort, closes loop)
+### #3-consumer — `/remember --project` reads `knowledge-gaps.jsonl` (LOW effort, closes loop)
 
 **Gap.** `#3` ships a detector but no reader. The `knowledge_gap` events accumulate in JSONL and search results but nothing actively surfaces them at the moment they would matter — when the agent is entering a project.
 
-**Change.** `/focus <project>` (and the underlying `cartographer-search.sh "recent activity" --project <p>`) reads the last ~20 `knowledge_gap` events filtered to the requested project, dedupes by `query`, and prints a short "Unanswered questions" block at the top of the orientation. Only show gaps with recurrence ≥ 2 (one-off phantoms are noise; recurring ones are signal that the entity actually matters and auto-memory should capture it).
+**Change.** `/remember --project <project>` (and the underlying `cartographer-search.sh "recent activity" --project <p>`) reads the last ~20 `knowledge_gap` events filtered to the requested project, dedupes by `query`, and prints a short "Unanswered questions" block at the top of the orientation. Only show gaps with recurrence ≥ 2 (one-off phantoms are noise; recurring ones are signal that the entity actually matters and auto-memory should capture it).
 
-**Touches:** `plugins/session-cartographer/skills/focus/SKILL.md`; possibly a small awk reader inline.
+**Touches:** `plugins/session-cartographer/skills/remember/SKILL.md`; possibly a small awk reader inline.
 
 **Payoff.** Closes the self-improvement loop. The recurrence signal also tells us whether `#3`'s detection heuristics are any good before we invest in `#4`'s harder problem.
 

@@ -1,3 +1,8 @@
+---
+summary: "How to write hooks that append searchable changelog events."
+read_when:
+  - "Adding a custom capture hook"
+---
 # Custom Hooks
 
 Session Cartographer ships with hooks for WebFetch, WebSearch, PreCompact, SessionEnd, and SubagentStop. But the most important events for your workflow might be different — code edits, test runs, deploys, PR merges.

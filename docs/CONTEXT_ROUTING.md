@@ -29,9 +29,10 @@ directories are outside this count. An empty catalog fails validation; an
 unmatched query over a valid catalog asks the reader to broaden with `rg`.
 
 `docs/MCP.md` and `docs/SETUP.md` retain mandatory direct routes in the entry
-guide. Concurrent work owned those files during this migration, so their bodies
-and metadata were not changed. Experimental replay documents can declare the
-same fields and enter the catalog without a second registration step.
+guide and also carry catalog metadata. Experimental replay documents can declare
+the same fields and enter the catalog without a second registration step.
+`docs/archive/` holds superseded notes; `docs/releases/` holds tag notes for the
+release workflow. Neither set is a current contract.
 
 ## Portable contract, independent repositories
 

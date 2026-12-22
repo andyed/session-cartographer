@@ -24,9 +24,9 @@ install it. Publication requires an explicit release request.
    separately. A skipped or blocked check is unresolved, not passing.
 5. Review and commit the candidate. Record its full commit SHA and version.
 
-Version 0.8.3 is the current candidate. The v0.8.2 tag points at 95cb256, whose release gate failed on Linux; it was never published and is left in place rather than moved. The historical local `v0.7.5` tag points
-to `7091b18` and is not this candidate; preserve it rather than retargeting it.
-Confirm the intended new tag is unused locally and remotely before publishing.
+The current published version is the one in `package.json`. Confirm the intended
+new tag is unused locally and remotely before publishing. Never move or retarget
+an existing tag.
 
 ## Verify an exact source snapshot
 

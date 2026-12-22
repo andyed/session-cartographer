@@ -1,3 +1,8 @@
+---
+summary: "Opportunity sweep for grouping review evidence around objects."
+read_when:
+  - "Applying review regrouping patterns to remaining Explorer sites"
+---
 # Applying the session's interaction patterns elsewhere
 
 2026-10-29 · original opportunity sweep. The broad follow-up is now implemented

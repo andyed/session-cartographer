@@ -1,6 +1,11 @@
+---
+summary: "Importing native Codex memory into Cartographer logs."
+read_when:
+  - "Importing or refreshing Codex native memory"
+---
 # Migrating native Codex memory into Session Cartographer
 
-Version 0.7.8 adds a read-only import of Codex's curated memory. It reads the
+Cartographer includes a read-only import of Codex's curated memory. It reads the
 Codex memory registry, overview, and rollout summaries from
 `~/.codex/memories/` and appends searchable events to Cartographer's existing
 `changelog.jsonl`. Codex's source files remain authoritative. Existing Claude
@@ -8,7 +13,7 @@ memory events, session transcripts, hooks, and Qdrant points are not rewritten.
 
 ## Upgrade an existing installation
 
-Install 0.7.8 or later from the unified marketplace archive using its README. An existing
+Install a current release from the unified marketplace archive using its README. An existing
 local marketplace can use
 `codex plugin add session-cartographer@session-cartographer` to refresh its
 managed copy; Claude Code uses

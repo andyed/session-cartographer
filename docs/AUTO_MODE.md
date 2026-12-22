@@ -1,3 +1,8 @@
+---
+summary: "Deriving Claude Code auto-mode environment settings from session history."
+read_when:
+  - "Running /trustmap or editing auto-mode environment guidance"
+---
 # Building an auto mode config from your session history
 
 Auto mode runs Claude Code without routine permission prompts by routing each

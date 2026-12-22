@@ -257,7 +257,7 @@ Representative acceptance journeys:
 | Inspect research | Titled search links own corresponding fetch results/retries; unrelated URLs stay separate |
 | Glance at new work | Stable reading position, honest freshness, scope-aware update counts and deliberate reordering |
 
-The [copy audit](UI_COPY_AUDIT.md) and [review guards](UI_REVIEW_GUARDS.md)
+The [copy audit](archive/UI_COPY_AUDIT.md) and [review guards](UI_REVIEW_GUARDS.md)
 remain useful mechanical checks. A passing 5% repetition budget or 44px icon
 check cannot establish the usefulness of an inert row. Keep known failures
 visible in an audit ledger; passing regression tests are not human acceptance.

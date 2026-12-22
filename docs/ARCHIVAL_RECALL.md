@@ -1,3 +1,9 @@
+---
+summary: "Archival recall plan, age-curve gate and shipped decay exemptions."
+read_when:
+  - "Changing recency decay, lookup exemption or archival recall"
+  - "Reading the age-curve measurement history"
+---
 # Archival recall — frecency and query-aware decay
 
 Status: plan 2026-09-24 · age-curve gate built and first fix shipped 2026-10-16

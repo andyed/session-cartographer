@@ -117,36 +117,9 @@ explorer/
     wunderkammer-static.js      — Serves the pinned Wunderkammer package's page and wall/ at /wunderkammer/, same origin as the API
   src/                          — React 19 + Vite + Tailwind UI (:2527)
 docs/
-  FACTS.md                      — /api/facts spec: census/tempo/delta, why folds not indexes, delta cursor rules
-  RANK_FUSION.md                — BM25 + RRF scoring architecture
-  SCORING.md                    — Score interpretation guide
-  SETUP.md                      — Install, Qdrant, cold start backfill, disk usage
-  MIGRATION_TURNS.md            — Existing-user guide for turn-based transcript migration
-  CUSTOM_HOOKS.md               — How to log your own events
-  EXPLORER_SPEC.md              — Explorer implementation spec
-  companion_explorer_spec.md    — Explorer product spec
-  CHANGELOG_SPEC.md             — Event log format
-  landscape-survey.md           — 30+ Claude Code memory projects compared
-  LONGMEMEVAL.md                — What a LongMemEval run would/wouldn't validate; ingestion + reader config
+  Living contracts and guides. Route with `node scripts/docs-list.mjs "<task>"`.
+  agent/                        — task-specific references moved from the root guides
+  archive/                      — superseded notes; not current contracts
+  releases/                     — tag notes published by the release workflow
 tests/private/                  — Gitignored: test cases, fixtures, benchmarks
-```
-
-
-
-```
-```
-
-- **`/remember`** — Codex uses this to recover context from past sessions. Agent's primary history tool.
-
-
-```
-  record-wrapup.sh              — Durable wrapup write + verified index receipt
-  wrapup-coverage.js            — Derived material-session coverage + pending queue
-  cartographer-standup.js       — Peer-session roster + project/file contention (/standup)
-  backfill-memories.sh          — Index Codex memory files
-  retro-index.sh                — Backfill historical transcripts into Qdrant (turn-grouped)
-  infer-codex-project.js        — Derive Codex repo attribution from tool workdirs when cwd is generic
-  skills/remember/SKILL.md      — /remember skill (Codex's context recovery tool)
-    jsonl.js                    — Resilient JSONL reader with fs.watch
-  landscape-survey.md           — 30+ Codex memory projects compared
 ```

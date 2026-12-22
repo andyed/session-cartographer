@@ -1,4 +1,9 @@
-# Project Registry & /focus
+---
+summary: "Project registry aliases, orientation briefings and bounded machine feeds."
+read_when:
+  - "Editing project aliases, orientation or cartographer-feed output"
+---
+# Project Registry & Briefings
 
 ## Project registry
 
@@ -37,7 +42,7 @@ A registry that is present but unparseable is an error, not a fallback: falling 
 
 Used by:
 - **`cartographer-search.sh --project <alias>`** — expands to multi-project filter
-- **`/focus <alias>`** — orient on a project family from event logs
+- **`/remember --project <alias>`** — orient on a project family from event logs
 - **`/remember <query> --project <alias>`** — scoped history search
 
 ### The registry is precision, not the mechanism
@@ -93,9 +98,9 @@ not the plugin's — an update overwrites the shipped file:
 
 Names are directory basenames as they appear in event log `project` fields.
 
-## /focus
+## Project orientation
 
-`/focus <project>` orients on a project by searching recent event log activity. No git calls, no file compilation — just queries the same JSONL data that `/remember` uses, scoped to the project.
+`/remember --project <project>` orients on a project by searching recent event log activity. No git calls, no file compilation — just queries the same JSONL data that `/remember` uses, scoped to the project. `/focus` is retired; Claude Code's built-in `/focus` view shadows that name.
 
 Shows: recent milestones (with git branch/dirty state from capture time), commits with type classification, research activity, and last session end events.
 

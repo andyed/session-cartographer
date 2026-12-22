@@ -1,3 +1,8 @@
+---
+summary: "Validity and predictive tests for the co-occurrence graphs."
+read_when:
+  - "Evaluating co-occurrence graph quality"
+---
 # Evaluating the Co-occurrence Graph
 
 How do we know the graph is *right*? There is no labeled ground-truth co-occurrence graph to score against — the edges are descriptive claims about the corpus owner's own work. So validity has to come from two places: the **human oracle** (the corpus owner knows which threads are real) for face validity, and **self-supervised predictive structure** (does the past predict the future?) for rigor that needs no labels.

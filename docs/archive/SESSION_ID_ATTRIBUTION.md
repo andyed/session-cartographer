@@ -1,3 +1,5 @@
+> Historical note. Moved from `docs/` on 2026-12-21. Current contracts live in the owning docs named by `docs/archive/README.md`.
+
 # Spec: session-id attribution + 0.5.0 release
 
 Status: code + data work complete; release prepared and on hold · 2026-08-14 · Target: 0.5.0

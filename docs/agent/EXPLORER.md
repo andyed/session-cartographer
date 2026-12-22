@@ -39,8 +39,8 @@ it's worth rendering.”
 ## Session artifact presentation
 
 Before changing interactions, read [the interaction style guide](../INTERACTION_STYLE_GUIDE.md).
-The [2026-10-29 audit](../INTERACTION_AUDIT_2026-10-29.md) records current
-violations and acceptance probes. A single-action row uses its entire header as
+The [2026-10-29 audit](../INTERACTION_AUDIT_2026-10-29.md) records the pre-fix
+baseline and acceptance probes. A single-action row uses its entire header as
 one native target; the icon signals that action rather than owning a tiny hit area.
 Copy scores and icon dimensions do not substitute for exercising the whole task.
 

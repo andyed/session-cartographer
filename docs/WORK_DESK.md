@@ -1,3 +1,8 @@
+---
+summary: "Memory Desk behavior, evidence boundaries and permalinks."
+read_when:
+  - "Changing the Memory Desk, day view or work-desk permalinks"
+---
 # Memory as a work desk
 
 The Memory tab serves three connected jobs: find the thread to enter, understand

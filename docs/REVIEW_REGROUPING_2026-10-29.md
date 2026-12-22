@@ -1,6 +1,11 @@
+---
+summary: "Implementation record for the 2026-10-29 review regrouping."
+read_when:
+  - "Checking review regrouping implementation and proofs"
+---
 # Review regrouping implementation
 
-2026-10-29 · local, uncommitted · Session Cartographer
+2026-10-29 · landed on `main` · Session Cartographer
 
 Implements the [opportunity sweep](REVIEW_OPPORTUNITIES_2026-10-29.md) using the
 existing workspace, source identities, inspector and reader. The earlier commit-row,

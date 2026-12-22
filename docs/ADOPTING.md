@@ -1,3 +1,9 @@
+---
+summary: "Post-install ownership, privacy, corpus roots and resource use."
+read_when:
+  - "Adopting Cartographer on a new machine"
+  - "Reviewing privacy, corpus location or git opt-in"
+---
 # Adopting Session Cartographer
 
 What you inherit, what you must configure, and what leaves your machine.

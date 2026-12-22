@@ -1,3 +1,5 @@
+> Historical note. Moved from `docs/` on 2026-12-21. Current contracts live in the owning docs named by `docs/archive/README.md`.
+
 # Query Rewrite Spec: Solving BM25 Stemming via LLM
 
 ## 1. Challenge

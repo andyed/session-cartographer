@@ -544,7 +544,7 @@ kind = "feature"
 parent = "area-documentation"
 
 [item.changelog-spec]
-title = "CHANGELOG_SPEC"
+title = "LOG_SCHEMAS"
 kind = "feature"
 parent = "area-documentation"
 

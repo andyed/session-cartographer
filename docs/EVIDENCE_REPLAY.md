@@ -1,3 +1,8 @@
+---
+summary: "Evidence-rule behavioral replay harness, not production recall."
+read_when:
+  - "Running or changing evidence-rule replay"
+---
 # Evidence-rule behavioral replay
 
 This development harness compares three conditions on the same bounded cases:

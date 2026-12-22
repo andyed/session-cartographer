@@ -1,3 +1,8 @@
+---
+summary: "Standup fold and SILENT Codex session measurement."
+read_when:
+  - "Changing standup folding or SILENT Codex session handling"
+---
 # Short Codex sessions in the standup roster, 2026-10-27
 
 Written 2026-10-27. The fix is on `fix/standup-codex-threads`

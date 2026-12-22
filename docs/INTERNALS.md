@@ -1,3 +1,8 @@
+---
+summary: "Explorer Internals measurement contract for recall use and MRR."
+read_when:
+  - "Changing Internals metrics, attribution coverage or recall utility"
+---
 # Explorer Internals
 
 Internals is Cartographer's system-observation surface. The Timeline explains

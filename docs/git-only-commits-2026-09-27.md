@@ -1,8 +1,12 @@
+---
+summary: "Forensic note on git-only commits missing from session logs."
+read_when:
+  - "Investigating git-only commits in the day digest"
+---
 # Git-only commits, 2026-09-26 and 2026-09-27
 
-Written 2026-09-27. **Fix 1 is implemented and committed, not yet
-installed** (see "Status of fix 1" below). Fixes 2 to 5 are not. Private
-repositories are named repo-a, repo-b and repo-c.
+Written 2026-09-27. Fix 1 later shipped in 0.8.1; this note keeps the original
+measurement. Private repositories are named repo-a, repo-b and repo-c.
 
 `session-digest.js --day` listed 46 git-only commits: 43 on 09-26 and 3 on 09-27.
 All 46 trace back to exactly one tool call each: 38 distinct calls, 37 from 10
@@ -226,7 +230,7 @@ Coordination: session `1585a7a8` began editing `log-tool-use.sh` at 13:24Z on
 09-27, making `git_invocation` and `bash_cd_base` skip quoted text. Fixes 1 and
 2 restructure the same two functions.
 
-## Status of fix 1 (2026-09-27, committed, not installed)
+## Status of fix 1 (2026-09-27, committed, not yet installed at the time)
 
 Implemented in `plugins/session-cartographer/hooks/log-tool-use.sh`
 (`git_invocations`, `call_commits`, `call_start_cwd`, `commit_fields`,

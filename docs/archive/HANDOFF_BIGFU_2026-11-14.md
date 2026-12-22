@@ -1,8 +1,10 @@
+> Historical note. Moved from `docs/` on 2026-12-21. Current contracts live in the owning docs named by `docs/archive/README.md`.
+
 # Handoff to BIGFU, 2026-11-14
 
 For a session on BIGFU (the Windows box) that pulls `main` and tests it there.
 Written from the Mac after the session work map's second round landed. The
-note from the day before, `docs/HANDOFF_BIGFU_2026-11-13.md`, still holds for
+note from the day before, `docs/archive/HANDOFF_BIGFU_2026-11-13.md`, still holds for
 setup and for runs that do not end.
 
 ## What to pull

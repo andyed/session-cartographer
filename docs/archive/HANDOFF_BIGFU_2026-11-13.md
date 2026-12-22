@@ -1,3 +1,5 @@
+> Historical note. Moved from `docs/` on 2026-12-21. Current contracts live in the owning docs named by `docs/archive/README.md`.
+
 # Handoff to BIGFU, 2026-11-13
 
 For a session on BIGFU (the Windows box) that pulls `main` and verifies it there.

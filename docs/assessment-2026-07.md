@@ -1,3 +1,8 @@
+---
+summary: "Cross-provider recall assessment measured on the maintainer corpus."
+read_when:
+  - "Reading current cross-provider recall measurements"
+---
 # Assessment: cross-provider recall
 
 *Measured 2026-12-09 on the maintainer's corpus: 369,082 events across Claude
@@ -52,7 +57,8 @@ Counts: `node scripts/cartographer-facts.js --verb census --since 30d`.
 Turbo keeps the index resident in one service shared by every provider and
 starts on demand ([TURBO_MODE_SPEC.md](TURBO_MODE_SPEC.md)). The portable path
 re-reads the logs on every query; at this corpus size it is a fallback, not a
-daily path. Stage-level numbers: [perf-checkin-2026-09-14.md](perf-checkin-2026-09-14.md).
+daily path. Stage-level numbers come from `node scripts/perf-checkin.js`; the
+2026-09-14 snapshot is in [archive/perf-checkin-2026-09-14.md](archive/perf-checkin-2026-09-14.md).
 
 ## Recall quality
 

@@ -1,3 +1,8 @@
+---
+summary: "Install, Qdrant, embeddings, backfill and troubleshooting."
+read_when:
+  - "Installing Cartographer or setting up semantic search services"
+---
 # Setup Guide
 
 Session Cartographer works with Claude Code, Codex, Antigravity, or Cursor.

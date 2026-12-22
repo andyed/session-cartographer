@@ -1,3 +1,8 @@
+---
+summary: "Flow map pane and Explorer /flow page."
+read_when:
+  - "Changing the flow map pane or /flow page"
+---
 # The flow map
 
 The flow map shows where a session's calls go, in order: a model step, a file

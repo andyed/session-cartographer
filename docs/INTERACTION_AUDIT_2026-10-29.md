@@ -1,3 +1,8 @@
+---
+summary: "Pre-fix interaction audit baseline from 2026-10-29."
+read_when:
+  - "Reviewing the original interaction audit findings"
+---
 # Interaction audit · 2026-10-29
 
 **Original audit: eight findings.** The user's commit-row complaint is reproduced: the

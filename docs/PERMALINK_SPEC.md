@@ -1,3 +1,8 @@
+---
+summary: "Session permalink schemes for Explorer and transcript viewers."
+read_when:
+  - "Changing session deeplinks or viewer prefixes"
+---
 # Permalink Specification
 
 How Session Cartographer references Claude Code session history. One scheme, multiple viewers.
