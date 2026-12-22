@@ -1197,3 +1197,9 @@ ref = "tests/unit/roadmap-source.test.js"
 at = 2026-12-20
 by = "agent"
 note = "Verified alongside tests/unit/release-trains.test.js and tests/unit/mcp-server.test.js"
+
+[item.ordered-bigram-phrases]
+title = "Ordered-bigram phrase matching in BM25"
+kind = "decision"
+closed = { resolution = "reverted", at = 2026-04-12, by = "agent", reason = "Unproven, not disproven: no P@5 change on 9 queries, and the 2026-08-14 re-diagnosis found that test could not have shown a gain." }
+notes = "Reopen if: A larger truth set where word order matters, with time decay off. Source: TODO.md, Phrase matching. Recorded 2026-12-22 from history."
