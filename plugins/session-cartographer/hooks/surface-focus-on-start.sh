@@ -35,7 +35,10 @@
 # worktree adds one git for the behind-base count.
 
 # Gate first, before touching stdin: the dormant path costs a bash start and nothing else.
-[ "${CARTOGRAPHER_FOCUS_ON_START:-0}" = "1" ] || exit 0
+# workspace.json (see scripts/workspace-digest.js) opts in too, for both providers.
+WORKSPACE_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/session-cartographer/workspace.json"
+[ -z "${CARTOGRAPHER_CONFIG:-}" ] || WORKSPACE_CONF="$(dirname "$CARTOGRAPHER_CONFIG")/workspace.json"
+[ "${CARTOGRAPHER_FOCUS_ON_START:-0}" = "1" ] || [ -f "$WORKSPACE_CONF" ] || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 
 case "$0" in */*) HOOK_DIR=${0%/*} ;; *) HOOK_DIR=. ;; esac
@@ -63,9 +66,14 @@ PROJECT=$CARTO_PROJECT TOPLEVEL=$CARTO_TOPLEVEL
 [ -n "$PROJECT" ] || exit 0
 
 # Abstain on home-dir and workspace buckets: launching from ~ resolves to "andyed",
-# which co-occurs with everything (75% of the first trial's fires).
+# which co-occurs with everything (75% of the first trial's fires). With a
+# workspace.json, these starts get the cross-project digest instead of nothing.
 case "$PROJECT" in
-  andyed|home|dev|Documents|Documents-dev|Users|Users-andyed|Downloads|Desktop|Library|tmp|workspace) exit 0 ;;
+  andyed|home|dev|Documents|Documents-dev|Users|Users-andyed|Downloads|Desktop|Library|tmp|workspace)
+    if [ -f "$WORKSPACE_CONF" ] && DIGEST=$(cartographer_script workspace-digest.js); then
+      node "$DIGEST" --hook 2>/dev/null
+    fi
+    exit 0 ;;
 esac
 
 DEV="${CARTOGRAPHER_DEV_DIR:-$HOME/Documents/dev}"

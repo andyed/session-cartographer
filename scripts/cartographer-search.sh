@@ -2543,6 +2543,12 @@ if [ -n "$SERVED_FILE" ] && [ -f "$SERVED_OUT" ]; then
   fi
 fi
 
+# ─── Scope: this machine's history only, when workspace.json names peers ───
+if [ "$OUTPUT_FORMAT" = "text" ] && [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/session-cartographer/workspace.json" ] \
+   && command -v node >/dev/null 2>&1; then
+  node "$(dirname "${BASH_SOURCE[0]}")/workspace-digest.js" --scope-note 2>/dev/null || true
+fi
+
 # ─── Cold start guidance ───
 if [ "$FOUND" -eq 0 ] && [ "$OUTPUT_FORMAT" = "text" ]; then
   echo "No results found."

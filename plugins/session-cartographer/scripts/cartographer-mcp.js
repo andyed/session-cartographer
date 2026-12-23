@@ -56,6 +56,7 @@ import { renderText as renderFactsText } from './facts-render.js';
 import { sendNote, checkNoteText, pickRecipient, senderFromEnv, sentReport, topProject, TARGET_PATTERN } from './mailbox.js';
 import { renderExpandedRecall, EXPANDED_MAX_HITS } from './recall-presentation.js';
 import { planItemRead, planItemReadLine } from './plan-item-read.js';
+import { loadConfig as loadWorkspace, scopeNote } from './workspace-digest.js';
 
 // Resolve physically, as cartographer-search.sh does: a skills symlink into the
 // checkout makes a lexical `..` point somewhere else than the kernel's.
@@ -588,6 +589,8 @@ async function toolRecall(args, { signal }) {
         : ''));
   }
   for (const note of search.notes) lines.push(`(${note.replace(/^\(|\)$/g, '')})`);
+  const scope = scopeNote(loadWorkspace(childEnv()));
+  if (scope) lines.push('', scope);
   return okResult(lines.join('\n'));
 }
 
