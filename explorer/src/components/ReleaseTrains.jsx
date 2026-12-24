@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { fetchTrains } from '../api';
 import { HUE, NEUTRAL } from '../lib/palette.js';
 import {
-  HEALTH_WORD, elapsedVerdict, formatAgo, formatDuration, healthDetail, healthHeadline, heldGroupLabel,
-  readTrainsRepo, short, trainsHref,
+  HEALTH_WORD, elapsedVerdict, formatAgo, formatDuration, fullGateFailure, fullGateHeadline, healthDetail, healthHeadline,
+  heldGroupLabel, readTrainsRepo, short, trainStateLabel, trainsHref,
 } from './release-trains-route.js';
 
 const BASE = import.meta.env.BASE_URL || '/';
@@ -11,6 +11,8 @@ const BASE = import.meta.env.BASE_URL || '/';
 // reads a handful of small files. Idle trains poll at a minute.
 const POLL_ACTIVE_MS = 10_000;
 const POLL_IDLE_MS = 60_000;
+// Branches that finished, newest first: staged by a train or landed as docs.
+const LANDED_SHOWN = 8;
 
 // Every colour here is a palette hue or NEUTRAL, measured ≥ 9.8:1 on the page
 // (#0a0a0f) and the card ground (#0d1019) in src/lib/palette.js; gray-100/200
@@ -18,7 +20,8 @@ const POLL_IDLE_MS = 60_000;
 const TONE = {
   passed: HUE.green, staged: HUE.green, pass: HUE.green,
   failed: HUE.red, fail: HUE.red,
-  running: HUE.blue, gating: HUE.blue,
+  running: HUE.blue, gating: HUE.blue, merging: HUE.blue, staging: HUE.blue,
+  landed: HUE.green, queued: NEUTRAL, waiting: NEUTRAL, superseded: NEUTRAL,
   error: HUE.orange, 'passed-retry': HUE.yellow, held: HUE.orange, stopped: HUE.orange,
   blocked: HUE.red, empty: HUE.orange,
   skipped: NEUTRAL, pending: NEUTRAL, absent: NEUTRAL,
@@ -164,6 +167,88 @@ function CheckState({ entry }) {
   );
 }
 
+/** The tests a session named with `ready --with`. Absent when it named none. */
+function WithTests({ names }) {
+  if (!names?.length) return null;
+  return (
+    <span className="text-xs text-muted" title="Tests this branch named with ready --with; the train runs them before it stages">
+      tests <span className="font-mono text-gray-200">{names.join(', ')}</span>
+    </span>
+  );
+}
+
+/** The riders' --with tests as this train ran them. */
+function WithChecks({ checks }) {
+  if (!checks) return null;
+  const n = checks.units.length + checks.scenarios.length;
+  const label = checks.state === 'passed'
+    ? (checks.unit?.pass != null && !checks.scenarios.length ? `${checks.unit.pass} pass` : 'passed')
+    : checks.state === 'failed'
+      ? `failed: ${checks.failed.join(', ') || 'see train.log'}`
+      : checks.state === 'error'
+        ? `could not run: ${checks.couldNotRun.join(', ')}`
+        : 'running';
+  return (
+    <p className="text-sm text-gray-200" title={[...checks.units, ...checks.scenarios.map((x) => x.name)].join(', ')}>
+      Riders' tests <span className="text-muted">({n})</span> <Badge state={checks.state}>{label}</Badge>
+    </p>
+  );
+}
+
+/**
+ * May production take what staging serves? The full gate runs after staging
+ * and answers only that. Absent for a train that keeps no full-gate jobs.
+ */
+function ProductionGate({ s, now }) {
+  const job = s.staging.fullGate;
+  const others = (s.fullGates || []).filter((j) => j.commit !== s.staging.commit);
+  if (!job && !others.length) return null;
+  const stopped = job && (job.state === 'running' || job.state === 'waiting') && job.alive === false;
+  const color = !job ? NEUTRAL : job.state === 'passed' ? HUE.green : job.state === 'failed' ? HUE.red : stopped ? HUE.orange : NEUTRAL;
+  const failure = fullGateFailure(job);
+  const earlier = job?.covers?.length || 0;
+  return (
+    <section aria-label="Production gate" data-full-gate={job?.state || 'none'} className="space-y-2 rounded border border-gray-800 bg-gray-900/40 p-3">
+      {job && <p className="text-sm font-medium" style={{ color }}>{fullGateHeadline(job, now)}</p>}
+      {failure && <p className="text-xs" style={{ color: HUE.red }}>{failure}</p>}
+      {job?.state === 'running' && !stopped && <ScenarioStrip gate={job.gate} />}
+      {job && (job.attempt > 1 || earlier > 0) && (
+        <p className="text-xs text-muted">
+          {[job.attempt > 1 ? `attempt ${job.attempt}` : '', earlier ? `also covers ${earlier} earlier staged ${earlier === 1 ? 'commit' : 'commits'}` : ''].filter(Boolean).join(' · ')}
+        </p>
+      )}
+      {others.length > 0 && (
+        <ul className="space-y-1">
+          {others.map((j) => (
+            <li key={j.commit} className="text-xs text-gray-200">
+              <span className="font-mono text-gray-100">{short(j.commit)}</span> full gate <Badge state={j.alive === false ? 'stopped' : j.state}>{j.alive === false ? 'stopped' : j.state}</Badge>
+              {j.retry && <span className="text-muted"> retry</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** A branch that is done: staged by a train, or landed on the main branch as docs only. */
+function LandedRow({ entry, now }) {
+  const docs = entry.state === 'landed';
+  const when = docs ? entry.landedAt : entry.stagedAt;
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-gray-800 bg-gray-900/40 px-3 py-1" title={entry.note || entry.branch}>
+      <span className="font-mono text-sm text-gray-100">{entry.branch}</span>
+      <Badge state={docs ? 'landed' : 'staged'}>{docs ? 'docs only' : 'staged'}</Badge>
+      {docs && entry.candidate && <span className="text-xs text-muted">on {entry.candidate}, staging unchanged</span>}
+      <WithTests names={entry.with} />
+      <span className="ml-auto flex items-center gap-3 text-xs text-muted">
+        {when && <span title={when}>{formatAgo(when, now)}</span>}
+        <SessionLink id={entry.session} />
+      </span>
+    </li>
+  );
+}
+
 function EntryRow({ repo, entry, now, children }) {
   return (
     <li className="rounded border border-gray-800 bg-gray-900/40 px-3 py-2">
@@ -171,6 +256,7 @@ function EntryRow({ repo, entry, now, children }) {
         <span className="font-mono text-sm text-gray-100">{entry.branch}</span>
         {entry.head && <span className="font-mono text-xs text-muted">{short(entry.head)}</span>}
         <CheckState entry={entry} />
+        <WithTests names={entry.with} />
         <RoadmapChips repo={repo} items={entry.roadmapItems} locales={entry.roadmapLocales} />
         <span className="ml-auto flex items-center gap-3 text-xs text-muted">
           {entry.at && <span title={entry.at}>readied {formatAgo(entry.at, now)}</span>}
@@ -207,7 +293,9 @@ function HistoryRow({ row }) {
       <td className="py-1.5 pr-3 text-xs text-gray-200 whitespace-nowrap">{formatDuration(row.durationMs)}</td>
       <td className="py-1.5 pr-3 font-mono text-xs text-gray-100">{row.members.join(' ')}</td>
       <td className="py-1.5 text-xs" style={{ color: detailColor }}>
-        <span className="font-mono">{short(row.commit) || '—'}</span>{detail ? ` · ${detail}` : ''}
+        <span className="font-mono">{short(row.commit) || '—'}</span>
+        {row.fullGate && <> <Badge state={row.fullGate.state}>{row.fullGate.state === 'superseded' ? 'covered by a later gate' : `full gate ${row.fullGate.state}`}</Badge></>}
+        {detail ? ` · ${detail}` : ''}
       </td>
     </tr>
   );
@@ -242,7 +330,11 @@ function Tile({ label, value, sub, color }) {
 
 /** Four numbers. A tile with nothing to say is left out. */
 function Numbers({ s, now }) {
-  const gate = s.train?.active && s.train.gate?.found ? s.train.gate : null;
+  const trainGate = s.train?.active && s.train.gate?.found ? s.train.gate : null;
+  // Since the full gate moved after staging, the gate with live progress is
+  // usually the one deciding production, not the train's.
+  const fullGate = !trainGate && s.staging.fullGate?.gate?.found ? s.staging.fullGate.gate : null;
+  const gate = trainGate || fullGate;
   const left = s.train?.active && s.typical && Number.isFinite(s.train.elapsedMs) ? s.typical.medianMs - s.train.elapsedMs : null;
   const prodAge = s.production?.at ? now - Date.parse(s.production.at) : null;
   const oldestAge = s.oldestWaiting?.at ? now - Date.parse(s.oldestWaiting.at) : null;
@@ -260,9 +352,9 @@ function Numbers({ s, now }) {
           sub={`production ${short(s.production.commit)}${Number.isFinite(prodAge) ? ` · ${formatDuration(prodAge)} old` : ''}`} />
       )}
       {gate && (
-        <Tile label="This gate" value={`${gate.counts.passed + gate.counts.failed}/${gate.counts.total}`}
+        <Tile label={fullGate ? 'Full gate' : 'This gate'} value={`${gate.counts.passed + gate.counts.failed}/${gate.counts.total}`}
           color={gate.counts.failed || gate.unit.state === 'failed' ? HUE.red : undefined}
-          sub={Number.isFinite(left) ? (left > 0 ? `a median train ends in ${formatDuration(left)}` : `${formatDuration(-left)} past the median train`) : 'scenarios done'} />
+          sub={trainGate && Number.isFinite(left) ? (left > 0 ? `a median train ends in ${formatDuration(left)}` : `${formatDuration(-left)} past the median train`) : 'scenarios done'} />
       )}
     </div>
   );
@@ -300,16 +392,20 @@ function Track({ s, now }) {
           ? <ol className="space-y-1">{s.queue.map((e, i) => <Car key={`${e.branch}@${e.head || i}`} entry={e} />)}</ol>
           : <p className="text-sm text-muted">Nothing waiting.</p>}
       </Stop>
-      <Stop title={t?.active ? `${t.state === 'gating' ? 'Gating' : t.state} now, ${formatDuration(t.elapsedMs)} in` : 'No train out'}>
+      <Stop title={t?.active ? `${trainStateLabel(t.state)} now, ${formatDuration(t.elapsedMs)} in` : 'No train out'}>
         {t?.active ? (
           <div className="space-y-2 rounded border px-2 py-2" style={{ borderColor: HUE.blue }}>
             <ul className="space-y-1">{s.riding.map((e, i) => <Car key={`${e.branch}@${e.head || i}`} entry={e} />)}</ul>
+            <WithChecks checks={t.withChecks} />
             <ScenarioStrip gate={t.gate} />
           </div>
         ) : t ? (
-          <p className="text-sm text-gray-200">
-            Last train <Badge state={t.state} /> <span className="text-muted">{formatAgo(t.endedAt, now)}</span>
-          </p>
+          <div className="space-y-1">
+            <p className="text-sm text-gray-200">
+              Last train <Badge state={t.state} /> <span className="text-muted">{formatAgo(t.endedAt, now)}</span>
+            </p>
+            <WithChecks checks={t.withChecks} />
+          </div>
         ) : <p className="text-sm text-muted">No train has run.</p>}
       </Stop>
       <Stop title="Staging">
@@ -357,6 +453,7 @@ function TrainState({ s, now }) {
       <HealthBanner health={s.health} />
       <Numbers s={s} now={now} />
       <Track s={s} now={now} />
+      <ProductionGate s={s} now={now} />
 
       {s.heldGroups?.length > 0 && (
         <Section title="Needs someone" count={s.held.length}>
@@ -371,9 +468,18 @@ function TrainState({ s, now }) {
               <EntryRow key={`${e.bucket}:${e.branch}@${e.head || i}`} repo={s.repo} entry={e} now={now}>
                 {e.batchReason && <p className="mt-1 text-xs" style={{ color: HUE.orange }}>{e.batchReason}</p>}
                 {e.waiting && <p className="mt-1 text-xs" style={{ color: HUE.orange }}>{e.waiting}</p>}
+                {e.stageTries > 0 && <p className="mt-1 text-xs" style={{ color: HUE.orange }}>Staging checks could not run for it {e.stageTries === 1 ? 'once' : `${e.stageTries} times`}; it rides again</p>}
               </EntryRow>
             ))}
           </ol>
+        </Section>
+      )}
+
+      {s.recentlyLanded?.length > 0 && (
+        <Section title="Recently done" count={Math.min(s.recentlyLanded.length, LANDED_SHOWN)}>
+          <ul className="space-y-1">
+            {s.recentlyLanded.slice(0, LANDED_SHOWN).map((e, i) => <LandedRow key={`${e.branch}@${e.head || i}`} entry={e} now={now} />)}
+          </ul>
         </Section>
       )}
 
@@ -457,7 +563,7 @@ export default function ReleaseTrains({ isActive }) {
       controller = new AbortController();
       fetchTrains({ repo, signal: controller.signal }).then((data) => {
         setState(data); setError(''); setNow(Date.now());
-        timer = setTimeout(load, data.train?.active ? POLL_ACTIVE_MS : POLL_IDLE_MS);
+        timer = setTimeout(load, data.train?.active || data.staging?.fullGate?.pending ? POLL_ACTIVE_MS : POLL_IDLE_MS);
       }).catch((e) => {
         if (e.name === 'AbortError') return;
         setError(e.message);

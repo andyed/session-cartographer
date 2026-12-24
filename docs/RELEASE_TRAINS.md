@@ -1,5 +1,5 @@
 ---
-summary: "The Explorer's /trains view: who it is for, what it answers, the on-disk layout it reads from a repository's release train, and the carto.release-train/1 contract /api/trains serves."
+summary: "The Explorer's /trains view: who it is for, what it answers, the on-disk layout it reads from a repository's release train (queue, held, full-gate jobs, --with tests), and the carto.release-train/1 contract /api/trains serves."
 read_when: ["Asking what the /trains view is for or whether a repository can use it", "Changing the /trains view or /api/trains", "Building a release train for another repository", "Deciding whether train state belongs in Cartographer or Roadmaip"]
 ---
 # Release trains in the Explorer
@@ -9,7 +9,9 @@ train is shipping, and what is in the way when it is not.
 
 A release train is a queue that several agent sessions push branches into. One
 process merges the ready branches, checks them once, deploys the result to
-staging and lands it on the main branch.
+staging and lands it on the main branch. A train may run a longer gate after
+staging that decides whether production may take the staged commit; the page
+shows that gate's result beside what staging serves.
 [RELEASE_TRAIN_GUIDE.md](RELEASE_TRAIN_GUIDE.md) covers the pattern, who needs
 one and how to build one.
 
@@ -18,7 +20,8 @@ one and how to build one.
 - **The person running several agent sessions on one repository.** Five
   sessions each report on their own branch; none of them reports on the queue.
   The page answers the questions that person has: did my change reach staging,
-  is anything stuck, which branch is held and whose session is it. It opens on
+  may production take it, is anything stuck, which branch is held and whose
+  session is it. It opens on
   one sentence and a colour, so a glance is enough when the train is healthy.
 - **An agent that has just queued a branch, or is asked how the train is
   doing.** It hands over a link, and the person gets a page that updates while
@@ -41,10 +44,12 @@ Explorer looks the same as it did before this view existed.
 One train writes this layout today: `scripts/train.sh` in the repository of
 [El Niño Surfer](https://mindbendingpixels.com/elninosurfer/) (called
 mavericks below), which is private. The field names and the examples on this
-page are that train's. Two parts of the page read mavericks' gate
-specifically and stay empty for another train until its gate writes the same
-files: [live gate progress](#live-gate-progress) and the reasons given for a
-unit run that timed out or lost its test machine.
+page are that train's. Three parts of the page read mavericks' scripts
+specifically and stay empty for another train until it writes the same
+files or log lines: [live gate progress](#live-gate-progress), the reasons
+given for a unit run that timed out or lost its test machine, and the
+[riders' `--with` tests](#the-full-gate-and---with-tests) read from
+`train.log`.
 
 ## Where it lives
 
@@ -77,13 +82,20 @@ while the view is open.
 | Level | Meaning | Causes, worst first |
 |---|---|---|
 | red, "not shipping" | Nothing is getting through | Branches queued and no train running; staging unchanged for two hours while branches wait; the last two or more trains did not stage |
-| amber, "needs attention" | Moving, but something needs a person | The last train did not stage; branches are held; a branch is queued while it already rides |
+| amber, "needs attention" | Moving, but something needs a person | The last train did not stage; the full gate failed, or stopped without a result, on the commit staging serves; branches are held; a branch is queued while it already rides |
 | green, "shipping" | The last train staged and nothing is held | |
+
+The full gate turns the verdict amber and never red: staging still takes
+fixes while production waits. It stops counting once production serves that
+commit. A full gate that is queued, waiting or running under a live worker is
+not a fault.
 
 Under the verdict: four numbers (trains staged of those that ended in 24 hours,
 the oldest branch waiting, staging deploys since production, the running gate's
-progress), then one line from queue to gate to staging to production, then held
-branches grouped by cause. `computeHealth` and `groupHeld` in
+progress), then one line from queue to gate to staging to production, then one
+sentence on whether production may take what staging serves, then held
+branches grouped by cause, then the branches that finished: staged by a train,
+or landed on the main branch as docs only. `computeHealth` and `groupHeld` in
 `explorer/server/release-trains.js` own the rules; the sentences are written in
 `explorer/src/components/release-trains-route.js`.
 
@@ -108,18 +120,24 @@ file, so worktrees are skipped; their train is the main checkout's.
 ## Source layout (what a train writes)
 
 Any repository that writes this layout gets the view. Field names are
-mavericks' as of 2026-12-20. Every field is optional to the reader; a missing
+mavericks' as of 2026-12-23. Every field is optional to the reader; a missing
 one renders as absent, not as an error.
 
 ```
 .git/release-train/
   current.json      the train now or last: branch (candidate), state
-                    (gating | staged | failed | "waiting for pre-boarding checks" | …),
-                    startedAt, endedAt, reason, commit, members (space-separated)
+                    (merging | staging | gating | staged | failed | blocked | stopped |
+                    empty | "waiting for 15:00 PT to push and stage" | …),
+                    startedAt, endedAt, reason, commit, members (space-separated).
+                    A train with no endedAt and a state other than staged, failed
+                    or idle is out now. `commit` is empty while it merges.
   queue/*.json      readied branches, one file each
   riding/*.json     branches on the train gating now
   held/*.json       branches held after a failed train or a red check
-  done/*.json       branches that landed
+  done/*.json       branches that are done: staged by a train, or landed on the
+                    main branch as docs only (state: landed)
+  full-gate/<commit>.json   one job per staged commit: the full gate that decides
+                    whether production may take it (see below)
   history.jsonl     one row per finished train: candidate, commit, state, at, members
   train.log         the conductor's log; `== <candidate>` opens each train's section,
                     `staged <sha> -> <url>` names the staging URL
@@ -135,30 +153,77 @@ one renders as absent, not as an error.
 
 Entry files (`queue/`, `riding/`, `held/`, `done/`) carry `branch`, `head`,
 `note`, `session`, `at`, plus `reason`/`heldAt` when held and
-`candidate`/`candidateCommit`/`stagedAt` when done. The page shows these
-further fields when an entry has them and works without them:
+`candidate`/`candidateCommit`/`stagedAt` when done. A docs-only branch lands
+without a train: its `done/` entry has `state: "landed"`, the main branch as
+`candidate`, `landedAt`, and no `stagedAt`, because staging did not change.
+The page shows these further fields when an entry has them and works without
+them:
 
 | Field | Meaning |
 |---|---|
 | `batch`, `batchReason` | The entry rides a smaller train after a failed one was split |
 | `waiting` | Why it stayed queued while the main branch and staging conflict |
 | `gateTries` | How often a gate could not run for it |
+| `with` | The tests the session named with `ready --with a,b` (comma-separated). The train runs every rider's before it stages. The reader returns a list. |
+| `stageTries` | How often the staging checks (build, smoke check, `--with` tests) could not run for it |
 | `check`, `checkReason`, `checkLog`, `checkedAt`, `checkPid` | A check run on the branch before it boards (`running \| pass \| fail \| error \| skipped`). Mavericks no longer runs one. |
 
 `alsoRiding` is the reader's own: a queued branch that already rides the train
 that is out.
 
 The page reads none of the other folders a train may keep beside these.
-Mavericks' train also writes `bin/`, `full-gate/`, `with-logs/` and
-`notifications/`; the full gate it runs after staging, and the tests a session
-names with `ready --with`, do not appear on the page.
+Mavericks' train also writes `bin/`, `checks/`, `with-logs/` and
+`notifications/`, and in `full-gate/` the job logs, two lock files and
+`worker.log`. `with-logs/` holds only the last train's test output, so the
+page takes the `--with` result from that train's section of `train.log`
+instead.
+
+### The full gate and `--with` tests
+
+Since 2026-12-22 mavericks' train stages after a build, a browser smoke check
+and each rider's `--with` tests. A separate worker
+(`scripts/train-full-gate.py`) then runs the whole gate on the staged commit.
+Its result holds no branch and fails no train. It decides one thing: whether
+production may take that commit.
+
+`full-gate/<commit>.json` is named by the full 40-character commit:
+
+| Field | Meaning |
+|---|---|
+| `commit`, `branch`, `base` | The staged commit, its train's candidate, and what staging served before |
+| `state` | `queued`, `waiting` (for the gate slot), `running`, `passed`, `failed`, or `superseded` (retired because a later staged commit's job covers it) |
+| `reason` | Why it failed or was retired; local paths included |
+| `queuedAt`, `updatedAt`, `attempt`, `retry` | When it was submitted and last changed; a retry raises `attempt` |
+| `pid` | The worker, while `waiting` or `running`; null otherwise |
+| `riders` | The `riding/` entries as they were when the train staged |
+| `covered` | `{ <earlier commit>: [riders] }` for jobs this one retired |
+
+The reader reports the job for the commit staging serves as
+`staging.fullGate`, every queued, waiting or running job as `fullGates`, and
+each staged train's job state on its `history` row. A `waiting` or `running`
+job whose `pid` is gone has `alive: false`: nothing will finish it until the
+worker is started again. A running job's live progress comes from the same
+temp directory as [a train's gate](#live-gate-progress), found through
+`.git/gate-receipts/.active-gate`. A failed job's evidence is the gate's
+`failed-<sha8>/` directory, a passed job's is its receipt.
+
+Held reasons the train writes for its staging checks group as
+`staging-checks-failed` ("failed build, smoke or its --with checks") and
+`staging-checks-could-not-run` ("staging checks could not finish twice"). The
+sentences older trains wrote ("failed its gate", "the gate could not finish
+twice") still group as before.
+
+The `--with` result for the current or last train is read from four kinds of
+line in its `train.log` section: `--with checks: unit <files>; scenarios
+<names>`, `scenario <name>: exit <n>`, `unit: ℹ pass N ℹ fail N (exit <n>)`,
+and `--with failed: …` or `--with could not run: …`.
 
 `scenarios.tsv` rows are `name  attempts  exit  host`; exit `0` passed, `skip`
 was cancelled by the fail-fast gate after a unit failure, anything else failed.
 
 ### Live gate progress
 
-This part reads mavericks' gate and no other. While a train gates, `gate.sh` works in `$TMPDIR/mav-gate.<suffix>/` and names
+This part reads mavericks' gate and no other. While a train gates, or the full gate runs on a staged commit, `gate.sh` works in `$TMPDIR/mav-gate.<suffix>/` and names
 its BIGFU group `mav-<sha8>-<pid>-<suffix>` in the train's section of
 `train.log`, and in its own lock, `.git/gate-receipts/.active-gate`. The reader
 takes the suffix from the log section, or from the lock when the conductor was
@@ -167,6 +232,8 @@ started in a terminal and wrote no section, and reads `plan`
 finished scenario, `claimed-*` markers for running ones, `unit.log`
 (`ℹ pass N` / `ℹ fail N` once the suite ends) and `cancelled`. When the
 directory is not on this machine the view says so and waits for the receipt.
+A train is given the lock's progress only when the lock names that train's
+commit, so a train that is still merging does not show the full gate's.
 
 ## Contract: `carto.release-train/1`
 
@@ -180,10 +247,13 @@ UI-host route does.
 {
   "contract": "carto.release-train/1",
   "repo": "mavericks", "repoPath": "…", "generatedAt": "ISO",
-  "health":    { "level": "red|amber|green", "code": "stuck|stale|failing|last-missed|held|duplicates|moving|idle",
+  "health":    { "level": "red|amber|green",
+                 "code": "stuck|stale|failing|last-missed|full-gate-failed|full-gate-stopped|held|duplicates|moving|idle",
                  "sinceStagedMs", "misses", "recentStates": [], "lastFailed": ["scenario"],
-                 "queued", "riding", "held", "duplicates", "active", "staleAfterMs" },
-  "staging":   { "url", "commit", "candidate", "stagedAt", "loggedCommit" },   // last staged train
+                 "queued", "riding", "held", "duplicates", "active", "staleAfterMs",
+                 "fullGate": "<staging.fullGate.state>" | null, "fullGateFailed": ["scenario"] },
+  "staging":   { "url", "commit", "candidate", "stagedAt", "loggedCommit",    // last staged train
+                 "fullGate": FullGate | null },                               // may production take it?
   "production": { "commit", "at", "stagingDeploysSince" } | null,              // from release-log.jsonl
   "conductor": { "pid", "since", "alive" } | null,                           // alive: signal-0 probe
   "train": {                                                                  // current.json, or null
@@ -195,24 +265,42 @@ UI-host route does.
       "scenarios": [{ "name", "state": "pending|running|passed|passed-retry|failed|skipped", "attempts", "exit", "host", "fallback" }],
       "counts": { "total", "passed", "failed", "skipped", "running", "pending", "retried" }
     },
+    "withChecks": null | { "units": ["test"], "unit": null | { "pass", "fail", "exit" },
+                           "scenarios": [{ "name", "exit", "state": "running|passed|failed|error" }],
+                           "failed": [], "couldNotRun": [], "state": "running|passed|failed|error" },
     "log": ["last 14 lines of this train's train.log section"]
   },
   "riding": [Entry], "queue": [Entry], "held": [Entry], "recentlyLanded": [Entry],
-  "heldGroups": [{ "kind": "gate-failed|gate-alone|gate-could-not-run|conflict|check-failed|other",
-                   "candidate", "commit", "startedAt", "failed": [], "reason", "entries": [Entry], "oldestHeldAt", "newestHeldAt" }],
+  "fullGates": [FullGate],                                                    // queued, waiting or running; oldest first
+  "heldGroups": [{ "kind": "gate-failed|gate-alone|gate-could-not-run|staging-checks-failed|staging-checks-could-not-run|conflict|check-failed|other",
+                   "candidate", "commit", "startedAt", "failed": [], "alone", "reason", "entries": [Entry], "oldestHeldAt", "newestHeldAt" }],
   "oldestWaiting": { "branch", "at", "bucket" } | null,
   "recent": { "windowMs", "ended", "staged" },
   "history": [{ "candidate", "commit", "state": "staged|failed|stopped", "at", "startedAt", "durationMs", "members",
+               "fullGate": null | { "state", "updatedAt", "attempt" },         // staged rows with a job
                "evidence": null | { "kind": "receipt", … } | { "kind": "failure", "unit", "failedScenarios", "skippedScenarios", … } | { "kind": "aborted", "reason" } }],
   "typical": { "n", "medianMs", "p25Ms", "p75Ms", "minMs", "maxMs" } | null,  // staged trains only
   "stats":   { "trains", "staged", "failed", "stopped", "blocked" }
 }
-// Entry: { bucket, branch, head, note, session, at,
+// Entry: { bucket, branch, head, note, session, at, with: ["test"],
 //          check, checkReason, checkLog, checkedAt, checkAlive,
 //          reason, heldAt, candidate, candidateCommit, stagedAt,
-//          batch, batchReason, waiting, gateTries, alsoRiding, conflictFiles (held, conflict only),
+//          state ("landed" for a docs-only landing), landedAt,
+//          batch, batchReason, waiting, gateTries, stageTries, alsoRiding, conflictFiles (held, conflict only),
 //          roadmapItems: [], roadmapLocales: { [item]: { id, planId, title, state, file, startLine, endLine, locale, deeplink } } }
+// FullGate: { commit, candidate, base, state: "queued|waiting|running|passed|failed|superseded", pending,
+//             alive (waiting or running: is the worker's pid alive; else null),
+//             reason (the train's text, local paths included), detail (the same without the path-only sentences),
+//             queuedAt, updatedAt, attempt, retry,
+//             riders: [{ branch, session, with: [] }], covers: [{ commit, riders: [] }],
+//             evidence: null | receipt (passed) | failure (failed), as on a history row,
+//             gate: null | the same shape as train.gate (running, worker alive) }
 ```
+
+The contract is still `/1`. Everything added on 2026-12-23 is a new field or
+a new value of `health.code` and `heldGroups[].kind`; no field changed
+meaning. A client that predates them reads the same values as before. A
+breaking change to a field bumps the contract to `/2`.
 
 Derivations, so a reader knows what each number is:
 

@@ -6,12 +6,13 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import {
-  STALE_STAGING_MS, candidateStartMs, computeHealth, discoverTrainRepos, groupHeld, liveGate, parseScenarioRow,
-  productionFromLog, readTrainState, typicalDuration, unitSummary,
+  STALE_STAGING_MS, candidateStartMs, computeHealth, discoverTrainRepos, fullGateDetail, groupHeld, liveGate, normalizeFullGate,
+  parseScenarioRow, productionFromLog, readTrainState, typicalDuration, unitSummary, withChecksFromLog,
 } from '../../explorer/server/release-trains.js';
 import { createTrainsHandler } from '../../explorer/server/trains-route.js';
 import {
-  elapsedVerdict, formatDuration, healthDetail, healthHeadline, heldGroupLabel, isTrainsUrl, readTrainsRepo, trainsHref, worstHealth,
+  elapsedVerdict, formatDuration, fullGateFailure, fullGateHeadline, healthDetail, healthHeadline, heldGroupLabel, isTrainsUrl,
+  readTrainsRepo, trainStateLabel, trainsHref, worstHealth,
 } from '../../explorer/src/components/release-trains-route.js';
 
 const write = (file, body) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof body === 'string' ? body : JSON.stringify(body)); };
@@ -405,4 +406,231 @@ test('state carries the verdict, production, held groups, the split fields and q
   assert.ok(s.recent.ended >= s.recent.staged);
   // Still read-only: the train's folder holds what it held.
   assert.equal(fs.readdirSync(T).sort().join(','), before);
+});
+
+// ---- the train since 2026-12-22: stage first, full gate afterwards -----------
+
+/** Every file under a directory with its bytes, so a read that rewrote one shows. */
+function snapshot(dir) {
+  const out = {};
+  for (const name of fs.readdirSync(dir, { recursive: true }).sort()) {
+    const file = path.join(dir, name);
+    if (fs.statSync(file).isFile()) out[name] = fs.readFileSync(file, 'utf8');
+    else out[name] = null;
+  }
+  return out;
+}
+
+const SHA = { a: 'a1'.repeat(20), b: 'b2'.repeat(20), c: 'c3'.repeat(20), d: 'd4'.repeat(20) };
+const DEAD_PID = 2147483646;
+
+/**
+ * A repo as mavericks' train leaves it after staging three trains: the first
+ * commit's full gate passed, the second was retired because the third covers
+ * it, and the third (what staging serves) is `job`.
+ */
+function stagedFixture(t, job = { state: 'failed', reason: `Full gate for staged ${SHA.c} failed. Full gate exited 1. Check /x/.git/gate-receipts/failed-${SHA.c.slice(0, 8)}. See /x/.git/release-train/full-gate/${SHA.c}.log.`, pid: null }) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'carto-trains-staged-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repo = path.join(root, 'surf');
+  const T = path.join(repo, '.git', 'release-train');
+  const R = path.join(repo, '.git', 'gate-receipts');
+  const tmp = path.join(root, 'tmp');
+  const cand = (n) => `release/train-20261223-1${n}0000`;
+  const rider = { branch: 'feat/watch', head: 'e'.repeat(40), note: 'a glyph', session: 'sess-w', at: '2026-12-23T12:00:00Z', with: 'title,i18n' };
+  write(path.join(T, 'current.json'), { branch: cand(2), state: 'staged', startedAt: '2026-12-23T12:00:00Z', reason: 'feat/watch. production gate submitted', endedAt: '2026-12-23T12:01:00Z', commit: SHA.c, members: 'feat/watch', conductor: 'f'.repeat(40) });
+  write(path.join(T, 'history.jsonl'), [
+    { candidate: cand(0), commit: SHA.a, state: 'staged', at: '2026-12-23T10:01:00Z', members: 'perf/x' },
+    { candidate: cand(1), commit: SHA.b, state: 'staged', at: '2026-12-23T11:01:00Z', members: 'feat/hop' },
+    { candidate: cand(2), commit: SHA.c, state: 'staged', at: '2026-12-23T12:01:00Z', members: 'feat/watch' },
+  ].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  write(path.join(T, 'train.log'), [
+    `== ${cand(2)}: base origin/main 7a7f60c7, staging serves ${SHA.b.slice(0, 8)}, conductor ffffffff`,
+    '  boarded feat/watch (eeeeeeee)',
+    `  staging ${SHA.c.slice(0, 8)}: feat/watch`,
+    '  --with checks: unit tests/title.test.js tests/i18n.test.js;',
+    '    unit: ℹ pass 18 ℹ fail 0 (exit 0)',
+    `staged ${SHA.c.slice(0, 8)} -> https://example.test/surf/  (check build.json)`,
+    `train ${cand(2)}: staged (feat/watch. production gate submitted)`,
+  ].join('\n') + '\n');
+  write(path.join(T, 'done', 'feat__watch.json'), { ...rider, candidate: cand(2), candidateCommit: SHA.c, stagedAt: '2026-12-23T12:01:00Z' });
+  write(path.join(T, 'done', 'docs__brand.json'), { branch: 'docs/brand', head: '9'.repeat(40), session: 'sess-d', note: 'brand history', state: 'landed', candidate: 'origin/main', candidateCommit: '9'.repeat(40), landedAt: '2026-12-23T12:30:00Z' });
+  const base = { attempt: 1, retry: false, pid: null, conductor: 'f'.repeat(40) };
+  write(path.join(T, 'full-gate', `${SHA.a}.json`), { ...base, commit: SHA.a, branch: cand(0), base: '0'.repeat(40), riders: [{ branch: 'perf/x', session: 'sess-x', with: 'waveMesh' }], state: 'passed', reason: '', queuedAt: '2026-12-23T10:01:00+00:00', updatedAt: '2026-12-23T10:55:00+00:00' });
+  write(path.join(T, 'full-gate', `${SHA.b}.json`), { ...base, commit: SHA.b, branch: cand(1), base: SHA.a, riders: [{ branch: 'feat/hop', session: 'sess-h', with: 'open-water' }], state: 'superseded', reason: `Covered by the pending full gate for ${SHA.c}`, queuedAt: '2026-12-23T11:01:00+00:00', updatedAt: '2026-12-23T12:01:05+00:00' });
+  write(path.join(T, 'full-gate', `${SHA.c}.json`), { ...base, commit: SHA.c, branch: cand(2), base: SHA.b, riders: [rider], reason: '', queuedAt: '2026-12-23T12:01:00+00:00', updatedAt: '2026-12-23T12:58:00+00:00', covered: { [SHA.b]: [{ branch: 'feat/hop', session: 'sess-h', with: 'open-water' }] }, ...job });
+  // Beside the jobs, as the worker leaves them: logs, locks and a temp file that is not a job.
+  write(path.join(T, 'full-gate', `${SHA.c}.log`), 'gate output\n');
+  write(path.join(T, 'full-gate', 'worker.lock'), '');
+  write(path.join(T, 'full-gate', 'worker.log'), 'x\n');
+  write(path.join(T, 'with-logs', 'with-unit.log'), 'ℹ pass 18\nℹ fail 0\n');
+  write(path.join(R, 'treeA.json'), { tree: 'treeA', commit: SHA.a, unit: { pass: 2000, fail: 0, seconds: 300 }, playtest: { checks: 400, seconds: 2000, retried: [], scenarios: { ski: {}, pip: {} } } });
+  write(path.join(R, `failed-${SHA.c.slice(0, 8)}`, 'scenarios.tsv'), 'ski\t1\t0\tbigfu\npip\t2\t1\tbigfu\n');
+  write(path.join(R, `failed-${SHA.c.slice(0, 8)}`, 'unit.log'), 'ℹ pass 2000\nℹ fail 0\n');
+  write(path.join(repo, '.git', 'release-log.jsonl'), `${JSON.stringify({ target: 'prod', commit: SHA.a, at: '2026-12-23T11:00:00Z' })}\n${JSON.stringify({ target: 'staging', commit: SHA.c, at: '2026-12-23T12:01:00Z' })}\n`);
+  return { root, repo, T, R, tmp };
+}
+const AT = Date.parse('2026-12-23T13:00:00Z');
+
+test('full gate: the job for the staged commit says production may not take it, and the read changes nothing', async (t) => {
+  const { repo, T, R, tmp } = stagedFixture(t);
+  const before = { train: snapshot(T), receipts: snapshot(R) };
+  const s = await readTrainState(repo, { now: AT, tempRoots: [tmp] });
+  assert.equal(s.contract, 'carto.release-train/1');
+  assert.equal(s.staging.commit, SHA.c);
+  const job = s.staging.fullGate;
+  assert.deepEqual([job.commit, job.state, job.pending, job.alive, job.attempt, job.retry], [SHA.c, 'failed', false, null, 1, false]);
+  // The path-only sentences are dropped from the readable detail; the raw reason is kept.
+  assert.equal(job.detail, 'Full gate exited 1.');
+  assert.match(job.reason, /See \/x\//);
+  assert.deepEqual(job.riders, [{ branch: 'feat/watch', session: 'sess-w', with: ['title', 'i18n'] }]);
+  assert.deepEqual(job.covers, [{ commit: SHA.b, riders: [{ branch: 'feat/hop', session: 'sess-h', with: ['open-water'] }] }]);
+  assert.deepEqual(job.evidence.failedScenarios, ['pip']);
+  // Per staged commit, newest first: failed, covered by the later job, passed.
+  assert.deepEqual(s.history.map((r) => [r.commit, r.fullGate?.state]), [[SHA.c, 'failed'], [SHA.b, 'superseded'], [SHA.a, 'passed']]);
+  // Nothing is pending, so nothing else is listed.
+  assert.deepEqual(s.fullGates, []);
+  // The train staged and nothing is held, but production is blocked: amber.
+  assert.deepEqual([s.health.level, s.health.code, s.health.fullGate], ['amber', 'full-gate-failed', 'failed']);
+  assert.deepEqual(s.health.fullGateFailed, ['pip']);
+  assert.equal(healthHeadline(s.health), 'The full gate failed on what staging serves; production cannot take it');
+  assert.equal(healthDetail(s.health), 'Full gate failed on pip');
+  assert.equal(fullGateHeadline(job, AT), `Production may not take ${SHA.c.slice(0, 8)}: the full gate failed 2 min ago`);
+  assert.equal(fullGateFailure(job), 'failed: pip');
+  // The riders' --with tests, from the train's own log section.
+  assert.deepEqual(s.train.withChecks, { units: ['title', 'i18n'], unit: { pass: 18, fail: 0, exit: 0 }, scenarios: [], failed: [], couldNotRun: [], state: 'passed' });
+  // Done entries: one staged by a train with its tests, one docs-only landing.
+  assert.deepEqual(s.recentlyLanded.map((e) => [e.branch, e.state, e.landedAt, e.stagedAt, e.with.join(',')]), [
+    ['docs/brand', 'landed', '2026-12-23T12:30:00Z', null, ''],
+    ['feat/watch', null, null, '2026-12-23T12:01:00Z', 'title,i18n'],
+  ]);
+  assert.equal(s.recentlyLanded[0].candidate, 'origin/main');
+  assert.deepEqual({ train: snapshot(T), receipts: snapshot(R) }, before);
+});
+
+test('full gate: passed is green, and a failure on a commit production already serves is not a fault', async (t) => {
+  const passed = stagedFixture(t, { state: 'passed', reason: '', pid: null });
+  const s = await readTrainState(passed.repo, { now: AT, tempRoots: [passed.tmp] });
+  assert.deepEqual([s.staging.fullGate.state, s.health.level, s.health.code], ['passed', 'green', 'idle']);
+  assert.equal(fullGateHeadline(s.staging.fullGate, AT), `Production may take ${SHA.c.slice(0, 8)}: the full gate passed 2 min ago`);
+  assert.equal(fullGateFailure(s.staging.fullGate), '');
+
+  const served = stagedFixture(t);
+  fs.appendFileSync(path.join(served.repo, '.git', 'release-log.jsonl'), `${JSON.stringify({ target: 'prod', commit: SHA.c, at: '2026-12-23T12:50:00Z' })}\n`);
+  const p = await readTrainState(served.repo, { now: AT, tempRoots: [served.tmp] });
+  assert.deepEqual([p.staging.fullGate.state, p.health.level], ['failed', 'green']);
+});
+
+test('full gate: a running job reports live progress; one whose worker is gone is amber', async (t) => {
+  const live = stagedFixture(t, { state: 'running', reason: '', pid: process.pid });
+  // gate.sh's lock names the commit and the run group whose temp dir holds progress.
+  write(path.join(live.R, '.active-gate'), `${process.pid} ${SHA.c.slice(0, 8)} 2026-12-23T12:02:00Z mav-${SHA.c.slice(0, 8)}-77-Fg01\n`);
+  const dir = path.join(live.tmp, 'mav-gate.Fg01');
+  write(path.join(dir, 'plan'), 'bigfu\n3\nbigfu\nski\npip\n');
+  write(path.join(dir, 'sc-ski.tsv'), 'ski\t1\t0\tbigfu\n');
+  write(path.join(dir, 'unit.log'), 'ℹ pass 2000\nℹ fail 0\n');
+  const before = snapshot(live.T);
+  const s = await readTrainState(live.repo, { now: AT, tempRoots: [live.tmp] });
+  const job = s.staging.fullGate;
+  assert.deepEqual([job.state, job.pending, job.alive], ['running', true, true]);
+  assert.deepEqual({ ...job.gate.counts }, { total: 2, passed: 1, failed: 0, skipped: 0, running: 0, pending: 1, retried: 0 });
+  assert.equal(job.evidence, null);
+  // The pending list is the same job, once.
+  assert.deepEqual(s.fullGates.map((j) => j.commit), [SHA.c]);
+  // The train itself ended; the gate lock is the full gate's, not the train's.
+  assert.equal(s.train.gate, null);
+  assert.deepEqual([s.health.level, s.health.code], ['green', 'idle']);
+  assert.match(fullGateHeadline(job, AT), /^Production waits for .*: the full gate is running$/);
+  assert.deepEqual(snapshot(live.T), before);
+
+  const dead = stagedFixture(t, { state: 'running', reason: '', pid: DEAD_PID });
+  const d = await readTrainState(dead.repo, { now: AT, tempRoots: [dead.tmp] });
+  assert.deepEqual([d.staging.fullGate.alive, d.staging.fullGate.gate, d.health.level, d.health.code], [false, null, 'amber', 'full-gate-stopped']);
+  assert.match(fullGateHeadline(d.staging.fullGate, AT), /stopped without a result$/);
+
+  const queued = stagedFixture(t, { state: 'queued', reason: '', pid: null });
+  const q = await readTrainState(queued.repo, { now: AT, tempRoots: [queued.tmp] });
+  assert.deepEqual([q.staging.fullGate.pending, q.staging.fullGate.alive, q.health.level], [true, null, 'green']);
+});
+
+test('a merging train does not borrow the gate lock of a full gate running for an earlier commit', async (t) => {
+  const { repo, T, R, tmp } = stagedFixture(t, { state: 'running', reason: '', pid: process.pid });
+  write(path.join(R, '.active-gate'), `${process.pid} ${SHA.c.slice(0, 8)} 2026-12-23T12:02:00Z mav-${SHA.c.slice(0, 8)}-77-Fg02\n`);
+  write(path.join(tmp, 'mav-gate.Fg02', 'plan'), 'bigfu\n3\nbigfu\nski\n');
+  // train.sh opens a train with state merging and an empty commit, then staging.
+  write(path.join(T, 'current.json'), { branch: 'release/train-20261223-125500', state: 'merging', conductor: 'f'.repeat(40), startedAt: '2026-12-23T12:55:00Z', reason: '', endedAt: '', commit: '' });
+  write(path.join(T, 'riding', 'fix__b.json'), { branch: 'fix/b', head: '7'.repeat(40), at: '2026-12-23T12:54:00Z', with: 'title', stageTries: 1 });
+  const s = await readTrainState(repo, { now: AT, tempRoots: [tmp] });
+  assert.deepEqual([s.train.state, s.train.active, s.train.gate, s.train.withChecks], ['merging', true, null, null]);
+  assert.equal(trainStateLabel('merging'), 'Merging');
+  assert.equal(trainStateLabel('staging'), 'Building and checking for staging');
+  assert.equal(trainStateLabel('waiting for 15:00 PT to push and stage'), 'waiting for 15:00 PT to push and stage');
+  assert.deepEqual([s.riding[0].with, s.riding[0].stageTries], [['title'], 1]);
+  // The full gate keeps its own progress.
+  assert.equal(s.staging.fullGate.gate.found, true);
+});
+
+test('a train that writes none of the newer files reads as before, with the new fields empty', async (t) => {
+  const { repo, T, tmp } = fixture(t);
+  const before = snapshot(T);
+  const s = await readTrainState(repo, { now: Date.parse('2026-12-20T12:30:00Z'), tempRoots: [tmp] });
+  assert.equal(s.staging.fullGate, null);
+  assert.deepEqual(s.fullGates, []);
+  assert.equal(s.health.fullGate, null);
+  assert.deepEqual(s.health.fullGateFailed, []);
+  assert.equal(s.train.withChecks, null);
+  // The mid-gate train still finds its own live gate.
+  assert.equal(s.train.gate.found, true);
+  for (const r of s.history) assert.equal(r.fullGate, null);
+  for (const e of [...s.queue, ...s.riding, ...s.held]) assert.deepEqual([e.with, e.stageTries, e.state, e.landedAt], [[], null, null, null]);
+  assert.deepEqual(s.recentlyLanded, []);
+  assert.deepEqual(snapshot(T), before);
+});
+
+test('held reasons the train writes since it stages before the full gate group by cause', () => {
+  const alone = (cand, sha) => `train ${cand} (${sha}) failed build, smoke or its --with checks with this branch alone. Check /x/train.log, fix, push and ready again`;
+  const held = [
+    { branch: 'a', heldAt: '2026-12-23T13:00:00Z', reason: alone('release/train-20261223-125000', '5dc5277e') },
+    { branch: 'b', heldAt: '2026-12-23T12:00:00Z', reason: 'train release/train-20261223-115000 (1234abcd): staging checks could not finish twice (exit 75). Check /x/train.log and ready again' },
+    { branch: 'c', heldAt: '2026-12-23T11:00:00Z', reason: 'conflicts with the train in: src/a.js. Merge origin/main and 7b91d76b into it, push, ready again' },
+    // The sentence the train wrote before 2026-12-22 still groups.
+    { branch: 'd', heldAt: '2026-12-21T02:00:00Z', reason: "train release/train-20261221-015628 (5341b85e) failed its gate in: ski . Bisect: scripts/gate.sh --scenario <name> <commit> along 'git log'; fix, push, ready again" },
+  ];
+  const groups = groupHeld(held);
+  assert.equal(groups.reduce((n, g) => n + g.entries.length, 0), held.length);
+  assert.deepEqual(groups.map((g) => [g.kind, g.entries[0].branch]), [
+    ['staging-checks-failed', 'a'], ['staging-checks-could-not-run', 'b'], ['conflict', 'c'], ['gate-failed', 'd'],
+  ]);
+  assert.deepEqual([groups[0].candidate, groups[0].commit, groups[0].alone, groups[0].startedAt], ['release/train-20261223-125000', '5dc5277e', true, '2026-12-23T12:50:00.000Z']);
+  assert.equal(heldGroupLabel(groups[0]), 'Failed the build, the smoke check or its own tests riding alone');
+  assert.equal(heldGroupLabel(groups[1]), 'Staging checks could not finish twice');
+});
+
+test('--with log lines, job reasons and job shapes parse; missing ones stay empty', () => {
+  assert.equal(withChecksFromLog([]), null);
+  assert.equal(withChecksFromLog(['  boarded a (1)', '    unit: ℹ pass 1 ℹ fail 0 (exit 0)']), null);
+  const failed = withChecksFromLog([
+    '  --with checks: unit tests/title.test.js; scenarios ski camera-chase',
+    '    scenario ski: exit 0',
+    '    scenario camera-chase: exit 1',
+    '    unit: ℹ pass 9 ℹ fail 2 (exit 1)',
+    '  --with failed: camera-chase unit (logs: /x/with-logs)',
+  ]);
+  assert.deepEqual(failed.units, ['title']);
+  assert.deepEqual(failed.scenarios, [{ name: 'ski', exit: '0', state: 'passed' }, { name: 'camera-chase', exit: '1', state: 'failed' }]);
+  assert.deepEqual([failed.unit.fail, failed.failed, failed.state], [2, ['camera-chase', 'unit'], 'failed']);
+  const infra = withChecksFromLog(['  --with checks: scenarios ski', '    scenario ski: exit 75', '  --with could not run: ski (logs: /x)']);
+  assert.deepEqual([infra.scenarios[0].state, infra.couldNotRun, infra.state], ['error', ['ski'], 'error']);
+  assert.equal(withChecksFromLog(['  --with checks: scenarios ski']).state, 'running');
+  assert.equal(withChecksFromLog(['  --with checks: scenarios ski', '    scenario ski: exit 0']).state, 'passed');
+
+  assert.equal(fullGateDetail(''), null);
+  assert.equal(fullGateDetail(`Covered by the pending full gate for ${SHA.c}`), `Covered by the pending full gate for ${SHA.c.slice(0, 8)}`);
+  assert.equal(normalizeFullGate(null), null);
+  // A job file with only a commit: every other field is absent, not an error.
+  const bare = normalizeFullGate({ commit: SHA.a });
+  assert.deepEqual([bare.state, bare.pending, bare.alive, bare.riders, bare.covers, bare.attempt, bare.detail], [null, false, null, [], [], null, null]);
+  assert.equal(fullGateHeadline(null), '');
+  assert.match(fullGateHeadline({ commit: SHA.b, state: 'superseded' }), /a later staged commit covers it$/);
+  assert.match(fullGateHeadline({ commit: SHA.b, state: 'waiting', alive: true }), /has not started$/);
 });

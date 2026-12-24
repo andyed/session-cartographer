@@ -75,6 +75,8 @@ export function healthHeadline(h) {
     case 'stale': return `Nothing has reached staging for ${formatDuration(h.sinceStagedMs)}`;
     case 'failing': return `The last ${h.misses} trains did not stage`;
     case 'last-missed': return h.active ? 'The last train did not stage; another is out' : 'The last train did not stage';
+    case 'full-gate-failed': return 'The full gate failed on what staging serves; production cannot take it';
+    case 'full-gate-stopped': return 'The full gate stopped on what staging serves before it finished';
     case 'held': return `${plural(h.held, 'branch')} held`;
     case 'duplicates': return `${plural(h.duplicates, 'branch')} queued twice`;
     case 'moving': return h.active ? 'A train is out; the last one staged' : 'Branches are queued; the last train staged';
@@ -91,6 +93,7 @@ export function healthDetail(h) {
     const on = h.lastFailed?.length ? ` (${h.lastFailed.slice(0, 3).join(', ')}${h.lastFailed.length > 3 ? `, ${h.lastFailed.length - 3} more` : ''})` : '';
     parts.push(`Last ${missed.length === 1 ? 'train' : `${missed.length} trains`}: ${missed[0]}${on}${missed.length > 1 ? `, ${missed.slice(1).join(', ')}` : ''}`);
   }
+  if (h.fullGateFailed?.length) parts.push(`Full gate failed on ${h.fullGateFailed.slice(0, 3).join(', ')}${h.fullGateFailed.length > 3 ? `, ${h.fullGateFailed.length - 3} more` : ''}`);
   if (h.held) parts.push(`${h.held} held`);
   if (h.queued) parts.push(`${h.queued} queued`);
   if (h.riding) parts.push(`${h.riding} riding`);
@@ -114,8 +117,52 @@ export function heldGroupLabel(g) {
     case 'gate-failed': return `Rode the ${when} train, which failed its gate${on}`;
     case 'gate-alone': return `Failed the gate riding alone${on}`;
     case 'gate-could-not-run': return 'The gate could not run twice';
+    case 'staging-checks-failed': return g.alone ? 'Failed the build, the smoke check or its own tests riding alone' : `Rode the ${when} train, which failed the build, the smoke check or its riders' tests`;
+    case 'staging-checks-could-not-run': return 'Staging checks could not finish twice';
     case 'conflict': return 'Conflicts with the train; needs a merge';
     case 'check-failed': return 'Unit tests failed before boarding';
     default: return g.reason || 'Held';
   }
+}
+
+/** What the train is doing now, from `current.json`'s state. Unknown states pass through. */
+export function trainStateLabel(state) {
+  switch (state) {
+    case 'gating': return 'Gating';
+    case 'merging': return 'Merging';
+    case 'staging': return 'Building and checking for staging';
+    default: return state || '';
+  }
+}
+
+/**
+ * May production take what staging serves? One sentence from the full-gate
+ * job for that commit (`staging.fullGate` in the contract). The full gate runs
+ * after staging and decides only this.
+ */
+export function fullGateHeadline(job, now = Date.now()) {
+  if (!job) return '';
+  const sha = short(job.commit);
+  const ago = job.updatedAt ? ` ${formatAgo(job.updatedAt, now)}` : '';
+  const stopped = (job.state === 'running' || job.state === 'waiting') && job.alive === false;
+  if (stopped) return `Production may not take ${sha}: its full gate stopped without a result`;
+  switch (job.state) {
+    case 'passed': return `Production may take ${sha}: the full gate passed${ago}`;
+    case 'failed': return `Production may not take ${sha}: the full gate failed${ago}`;
+    case 'running': return `Production waits for ${sha}: the full gate is running`;
+    case 'waiting': case 'queued': return `Production waits for ${sha}: the full gate has not started`;
+    case 'superseded': return `No full gate ran on ${sha}: a later staged commit covers it`;
+    default: return `Full gate for ${sha}: ${job.state || 'unknown'}`;
+  }
+}
+
+/** What failed, from the gate's own evidence; the job's reason when the evidence names nothing. */
+export function fullGateFailure(job) {
+  if (job?.state !== 'failed') return '';
+  const ev = job.evidence;
+  const parts = [];
+  if (ev?.unit?.state === 'failed') parts.push(ev.unit.fail != null ? `${ev.unit.fail} unit fail` : `unit ${ev.unit.reason || 'failed'}`);
+  if (ev?.failedScenarios?.length) parts.push(`failed: ${ev.failedScenarios.join(', ')}`);
+  if (ev?.skippedScenarios) parts.push(`${ev.skippedScenarios} skipped`);
+  return parts.join(' · ') || job.detail || '';
 }
