@@ -129,6 +129,20 @@ from 90 transcripts in 0.8 s and grouped by project, powered by
 *Public repositories keep their names. Other project, file, and session names
 are replaced, and home directories read `/home/demo`.*
 
+### Release trains
+
+For a repository where several agent sessions ship through one shared queue,
+the Explorer's `/trains` page shows whether that queue is moving: one sentence
+in red, amber or green, then what staging serves, the branches waiting, and
+each held branch with its reason and the session that owns it. An agent hands
+you the link instead of pasting status text.
+
+The page is for the person watching those sessions. It appears only for a
+repository whose release train writes its state under `.git/release-train/`.
+Cartographer reads those files and does not provide the train: see
+[who needs a release train and how one works](docs/RELEASE_TRAIN_GUIDE.md) and
+[the page and the files it reads](docs/RELEASE_TRAINS.md).
+
 ## Install
 
 **Requirements:** Node.js 22 or newer, bash, and jq. Node runs the hook launcher;
