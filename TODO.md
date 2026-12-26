@@ -111,6 +111,15 @@ environements?" Roadmap item `cross-agent-notes`.
   on UserPromptSubmit (Claude Code, Codex) and PreInvocation (Antigravity,
   through the bridge). The no-note path is one bash glob.
 - **[x] Standup shows notes waiting** per session (text and `notes_waiting` in JSON).
+- **[ ] Reply to Codex Desktop via MCP** (`tell-reply-address`, 2026-12-26).
+  On cylon, Codex sent `note-20261226T161217-37348a06` to Claude session
+  `8f0d855d` about the ENS wave pool. The receipt said “unidentified: this
+  client exposes no session id, so the recipient cannot reply”. Claude read
+  the handoff and Andy had to relay the response. To reproduce, send with
+  MCP `tell`, prompt Claude, then try replying using the received note alone.
+  Check sender resolution in `scripts/mailbox.js`. The historical joins in
+  [MCP call attribution](docs/MCP_CALL_ATTRIBUTION.md) do not by themselves
+  establish a live return address. Test concurrent senders and ambiguous identity.
 - **[ ] Live check in each provider** after the plugin is reinstalled: a note
   from Claude to a real Codex and Antigravity session and back. Not run; the
   tests drive the hook with each provider's payload shape.

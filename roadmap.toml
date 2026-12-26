@@ -998,6 +998,18 @@ done_when = [
   { id = "standup-shows-waiting", text = "Standup shows how many notes wait for each session" },
 ]
 
+[item.tell-reply-address]
+title = "Give Claude a safe reply address when Codex sends a tell through sessionless MCP"
+kind = "bug"
+relates = ["cross-agent-notes", "tell-reaches-silent-sessions"]
+asked = "Andy, 2026-12-26, after relaying Claude's response to the ENS wave pool handoff on cylon, “file a issue in cartographer roadmaiP?”"
+notes = "Delivery worked but the Codex sender had no reply address. See TODO.md under Cross-agent notes for the receipt, reproduction and identity constraint."
+done_when = [
+  { id = "round-trip", text = "Send from Codex Desktop to Claude Code via MCP, reply from the delivered note, and verify the originating Codex thread receives the reply once without a human relay." },
+  { id = "isolation", text = "With two Codex threads on the same project, each reply reaches only the actual sender. Never infer a sender from project, recency or a shared MCP process." },
+  { id = "fallback", text = "If no verified return route is available, tell both peers the note is one-way and give the sender an actionable way to establish a reply route." },
+]
+
 [item.standup-gate-coordination]
 title = "Standup surfaces active release/gate locks and a single release leader to prevent multi-agent gate pileups"
 kind = "feature"
