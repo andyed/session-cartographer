@@ -231,6 +231,24 @@ test('dedup markers stay empty, scoped to a known session, in either hook order'
   }
 });
 
+test('a marker written within the current millisecond is fresh until its TTL', t => {
+  const state = makeScratch(t);
+  const tool = { session_id: COMPOSER, tool_name: 'Bash', tool_input: { command: 'npm test' } };
+  alreadyLogged(tool, state).commit();
+  const dir = path.join(state, 'cursor-dedup');
+  const file = path.join(dir, fs.readdirSync(dir)[0]);
+  const stat = fs.statSync;
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  let mtimeMs = now + 0.75;
+  t.mock.method(fs, 'statSync', (name, ...args) => name === file ? { mtimeMs } : stat(name, ...args));
+  assert.equal(alreadyLogged(tool, state).skip, true);
+  mtimeMs = now + 1;
+  assert.equal(alreadyLogged(tool, state).skip, false);
+  mtimeMs = now - 10_000;
+  assert.equal(alreadyLogged(tool, state).skip, false);
+});
+
 describe('cursor-hook-bridge end-to-end execution', () => {
   test('afterFileEdit fixture round-trips into one provider=cursor row whose session is the composer id', t => {
     const tmp = makeScratch(t);

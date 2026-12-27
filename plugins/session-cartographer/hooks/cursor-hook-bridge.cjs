@@ -321,7 +321,10 @@ function alreadyLogged(translated, stateDir) {
     .update(JSON.stringify([translated.session_id, key])).digest('hex').slice(0, 32)));
   for (const file of files) {
     try {
-      const age = Date.now() - fs.statSync(file).mtimeMs;
+      // Date.now() only measures whole milliseconds. A fresh marker's
+      // fractional mtime can otherwise look like a future timestamp.
+      const written = Math.floor(fs.statSync(file).mtimeMs);
+      const age = Date.now() - written;
       if (age >= 0 && age < DEDUP_TTL_MS) return { skip: true, commit() {} };
     } catch {} // An unseen tool id can still have a matching afterShellExecution.
   }
