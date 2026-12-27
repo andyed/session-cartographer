@@ -251,7 +251,7 @@ describe('translateInput and translateOutput unit contracts', () => {
       error: 'target not found',
       toolCall: { id: 'tc-4', name: 'edit_file', args: { Path: '/ws/demo/a.js' } },
     });
-    assert.equal(editWithErr.hook_event_name, 'PostToolUse');
+    assert.equal(editWithErr.hook_event_name, 'PostToolUseFailure');
 
     const webFetch = translateInput({
       hookEventName: 'PostToolUse',
@@ -338,6 +338,12 @@ describe('antigravity-hook-bridge end-to-end execution', () => {
 
     // Gate on: writes tool-use-log.jsonl + changelog.jsonl
     const onEnv = buildIsolatedEnv(dev, state, { CARTOGRAPHER_LOG_TOOL_USE: 'true' });
+    for (const name of ['edit_file', 'write_file']) {
+      const failed = { ...payload, toolCall: { ...payload.toolCall, name }, error: 'target not found' };
+      assert.deepEqual(runBridgeCli('log-tool-use.sh', 10000, failed, onEnv).parsed, {});
+    }
+    assert.equal(readJsonl(path.join(dev, 'tool-use-log.jsonl')).length, 0);
+    assert.equal(readJsonl(path.join(dev, 'changelog.jsonl')).length, 0);
     const onRes = runBridgeCli('log-tool-use.sh', 10000, payload, onEnv);
     assert.deepEqual(onRes.parsed, {});
 

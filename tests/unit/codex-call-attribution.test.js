@@ -398,6 +398,11 @@ test('Antigravity MCP evidence: only recall and orient mint fresh ids; get/mark_
   assert.equal(markEv.minted, null);
   assert.deepEqual(markEv.named, [['call-agy-fresh', 'evt-2', 'result_used']]);
 
+  for (const name of ['mcp__cartographer__mark_used', 'cartographer_mark_used', 'cartographer:mark_used']) {
+    const direct = antigravityMcpCall({ name, args: { call_id: 'call-agy-fresh', event_ids: ['evt-2'] } });
+    assert.deepEqual(antigravityResultEvidence(direct, agyGeneric(5, 'recorded')), markEv);
+  }
+
   // Non-MCP tools and non-Cartographer MCP servers return null so greps/file reads never mint.
   assert.equal(antigravityMcpCall({ name: 'run_command', args: { CommandLine: '"rg call_id transcript.jsonl"' } }), null);
   assert.equal(antigravityMcpCall(agyMcpCall('recall', { query: 'x' }, 'other_mcp_server')), null);

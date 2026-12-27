@@ -21,6 +21,7 @@ const {
   translateOutput,
   defaultResponse,
   resolveSessionId,
+  alreadyLogged,
   main: runBridgeMain,
 } = require(BRIDGE_PATH);
 
@@ -192,6 +193,7 @@ describe('cursor-hook-bridge translation', () => {
     assert.equal(resolveSessionId({ session_id: 'unknown', conversation_id: COMPOSER }), COMPOSER);
     assert.equal(resolveSessionId({}, { CARTOGRAPHER_SESSION_ID: COMPOSER }), COMPOSER);
     assert.equal(resolveSessionId({ session_id: '' }, { CARTOGRAPHER_SESSION_ID: 'unknown' }), '');
+    assert.equal(resolveSessionId({}, { CURSOR_CONVERSATION_ID: COMPOSER }), COMPOSER);
   });
 
   test('sessionStart returns env for later hooks and never failClosed', () => {
@@ -211,6 +213,22 @@ describe('cursor-hook-bridge translation', () => {
       additional_context: 'hidden',
     });
   });
+});
+
+test('dedup markers stay empty, scoped to a known session, in either hook order', t => {
+  const state = makeScratch(t);
+  const base = { tool_name: 'Bash', session_id: COMPOSER, tool_input: { command: 'npm test' } };
+  const marker = overrides => alreadyLogged({ ...base, ...overrides }, state);
+  marker({ session_id: 'unknown' }).commit();
+  assert.equal(fs.existsSync(path.join(state, 'cursor-dedup')), false);
+  marker({ tool_use_id: 'first' }).commit();
+  assert.equal(marker({}).skip, true);
+  assert.equal(marker({ session_id: 'other' }).skip, false);
+  marker({ session_id: 'other' }).commit();
+  assert.equal(marker({ session_id: 'other', tool_use_id: 'second' }).skip, true);
+  for (const name of fs.readdirSync(path.join(state, 'cursor-dedup'))) {
+    assert.equal(fs.statSync(path.join(state, 'cursor-dedup', name)).size, 0);
+  }
 });
 
 describe('cursor-hook-bridge end-to-end execution', () => {
@@ -238,6 +256,7 @@ describe('cursor-hook-bridge end-to-end execution', () => {
     const offEnv = buildIsolatedEnv(dev, path.join(state, 'off'), { CARTOGRAPHER_LOG_TOOL_USE: 'false' });
     const offRes = runBridgeCli('log-tool-use.sh', 10000, payload, offEnv);
     assert.deepEqual(offRes.parsed, {});
+    assert.equal(fs.existsSync(path.join(state, 'off', 'cursor-dedup')), false);
     assert.equal(readJsonl(path.join(dev, 'tool-use-log.jsonl')).length, 0);
 
     const onEnv = buildIsolatedEnv(dev, path.join(state, 'on'), { CARTOGRAPHER_LOG_TOOL_USE: 'true' });
@@ -321,6 +340,18 @@ describe('cursor-hook-bridge end-to-end execution', () => {
     assert.equal(toolRows[0].provider, 'cursor');
     assert.equal(toolRows[0].session, COMPOSER);
     assert.equal(toolRows[0].summary.trim(), 'Ran: npm test');
+    const markerDir = path.join(state, 'cursor-dedup');
+    const markers = fs.readdirSync(markerDir);
+    assert.ok(markers.length);
+    for (const file of markers) assert.equal(fs.statSync(path.join(markerDir, file)).size, 0);
+    const replay = {
+      hook_event_name: 'postToolUse', conversation_id: COMPOSER, cwd: repo,
+      tool_name: 'Shell', tool_use_id: 'id-on-second-event', tool_input: { command: 'npm test' },
+    };
+    runBridgeCli('log-tool-use.sh', 10000, replay, env);
+    assert.equal(readJsonl(path.join(dev, 'tool-use-log.jsonl')).length, 1);
+    runBridgeCli('log-tool-use.sh', 10000, { ...replay, conversation_id: 'different-session' }, env);
+    assert.equal(readJsonl(path.join(dev, 'tool-use-log.jsonl')).length, 2);
   });
 
   test('stop writes a Cursor turn_stop whose session is the composer id', t => {

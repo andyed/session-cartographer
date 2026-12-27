@@ -182,6 +182,10 @@ and a short note, such as â€œI updated the loader. Re-read it before your edit.â
 Standup shows pending notes. Claude Code and Codex receive them on their next
 prompt. Antigravity can also receive one at its next model invocation.
 
+From a Cursor or Grok shell with CURSOR_CONVERSATION_ID, use the same
+mailbox command below with the path to that client's installed mailbox.js.
+The shell supplies the reply address even when MCP lacks it.
+
 For a replyable note from Antigravity, set `peer_session_id` to the ID from
 standup in its shell and run the installed sender:
 

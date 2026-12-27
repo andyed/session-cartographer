@@ -43,3 +43,14 @@ test('keeps what the user typed, in order, and nothing the harness wrote', () =>
   assert.deepEqual(got.map((p) => p.midTurn), [false, false, true, false, false, false]);
   assert.equal(got[2].at, '2026-12-17T12:04:00Z');
 });
+
+test('Antigravity wrapup keeps explicit prompts and the host timestamp, without metadata or delegated work', () => {
+  const input = { type: 'USER_INPUT', source: 'USER_EXPLICIT', created_at: '2026-11-25T13:01:02Z' };
+  const raw = [
+    { ...input, content: '<USER_REQUEST>Review this first</USER_REQUEST><ADDITIONAL_METADATA>system</ADDITIONAL_METADATA>' },
+    { ...input, source: 'SYSTEM', content: 'subagent work' },
+    { ...input, content: '<USER_SETTINGS_CHANGE>settings</USER_SETTINGS_CHANGE>' },
+    { ...input, type: 'PLANNER_RESPONSE', content: 'answer' },
+  ].map(row => JSON.stringify(row)).join('\n');
+  assert.deepEqual(extractPrompts(raw), [{ at: '2026-11-25T13:01:02.000Z', midTurn: false, text: 'Review this first' }]);
+});

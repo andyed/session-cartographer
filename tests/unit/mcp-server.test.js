@@ -134,7 +134,10 @@ function cleanEnv(fx, overrides = {}) {
     CARTOGRAPHER_CONFIG: path.join(fx.root, 'no-config.json'),
     CARTOGRAPHER_TURBO_STATE_DIR: path.join(fx.root, 'turbo-state'),
     CARTOGRAPHER_GRAPH: path.join(fx.root, 'graph.json'),
-    // standup scans Claude transcripts for SILENT sessions; keep it off the real store.
+    // Keep standup off the real transcript stores.
+    CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR: none,
+    CARTOGRAPHER_ANTIGRAVITY_IDE_TRANSCRIPTS_DIR: '',
+    CARTOGRAPHER_ANTIGRAVITY_CLI_TRANSCRIPTS_DIR: '',
     CLAUDE_CONFIG_DIR: path.join(fx.root, 'claude-home'),
     CARTOGRAPHER_SEMANTIC: '0',
     // Turbo ignores the caller's semantic flag; keep recall on the portable path.

@@ -132,6 +132,8 @@ function run(dir, args) {
     cwd: dir,
     env: { ...process.env, CARTOGRAPHER_DEV_DIR: dir, CARTOGRAPHER_SESSION_ID: ALPHA,
            CLAUDE_SESSION_ID: '', CLAUDE_CODE_SESSION_ID: '', CODEX_SESSION_ID: '', ANTIGRAVITY_CONVERSATION_ID: '', ANTIGRAVITY_AGENT: '',
+           CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR: path.join(empty, 'agy'),
+           CARTOGRAPHER_ANTIGRAVITY_IDE_TRANSCRIPTS_DIR: '', CARTOGRAPHER_ANTIGRAVITY_CLI_TRANSCRIPTS_DIR: '',
            CODEX_HOME: path.join(empty, 'codex'), CLAUDE_CONFIG_DIR: path.join(empty, 'claude') },
   });
   assert.equal(res.status, 0, `exit ${res.status}: ${res.stderr}`);

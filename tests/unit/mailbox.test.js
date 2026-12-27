@@ -21,7 +21,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   DELIVER_MAX_NOTES, NOTE_MAX_CHARS, mailboxRoot, pendingCounts, pendingNotes, renderDelivery,
-  safeSessionId,   sendNote, takeNotes, sentReport,
+  safeSessionId, senderFromEnv, sendNote, takeNotes, sentReport,
 } from '../../scripts/mailbox.js';
 
 import { NO_INDEXER_ROOT, OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
@@ -372,6 +372,13 @@ test('send from a shell names the Antigravity conversation as sender, and refuse
     assert.equal(cli(['--to', CLAUDE]).status, 2, 'a missing --note is a usage error');
     assert.equal(pendingNotes({ dev: fx.dev, session: CLAUDE }).length, 1, 'no refusal wrote a note');
     assert.equal(pendingNotes({ dev: fx.dev, session: AGY }).length, 0);
+
+    const asGrok = { CURSOR_CONVERSATION_ID: CURSOR };
+    assert.equal(senderFromEnv(asGrok).id, '', 'shared MCP cannot use a shell identity');
+    const grok = cli(['--to', AGY, '--note', 'Ready for review'], asGrok);
+    assert.equal(grok.status, 0, grok.stderr);
+    const [{ note }] = pendingNotes({ dev: fx.dev, session: AGY });
+    assert.deepEqual([note.from.session_id, note.from.provider], [CURSOR, 'cursor']);
   } finally {
     fx.cleanup();
   }

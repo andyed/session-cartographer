@@ -70,7 +70,7 @@ const NAMING_TOOLS = { get: FETCHED_SOURCE, mark_used: USED_SOURCE };
 const MINTING_TOOLS = new Set(['recall', 'orient']);
 const AGY_RESULT_TYPES = new Set(['GENERIC', 'RUN_COMMAND', 'VIEW_FILE', 'LIST_DIRECTORY', 'GREP_SEARCH', 'CODE_ACTION', 'ERROR_MESSAGE']);
 const AGY_STEP_META_LINE = /^(?:(?:Created At|Completed At|Duration):\s|\s*$)/;
-const AGY_DIRECT_MCP_TOOL = /^(?:mcp__?)?(?:[\w-]*cartographer[\w-]*)(?:__|:|_)([a-z_]+)$/i;
+const AGY_DIRECT_MCP_TOOL = /^(?:mcp__?)?(?:[\w-]*cartographer[\w-]*)(?:__|:|_)(recall|orient|get|mark_used)$/i;
 
 // Decompression lives in transcript-file.js, shared with every other reader
 // of a rollout; the name stays exported here for this module's callers.

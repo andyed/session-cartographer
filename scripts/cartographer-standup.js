@@ -18,7 +18,7 @@
  *
  * SILENT and UNCLAIMED (standup-silence.js) cover the other failure: a session whose hooks
  * never fire is not idle in this view, it is absent. They report activity the log did not
- * record — a Codex transcript written in the window with no logged events, an untrusted Codex
+ * record — a Codex or Antigravity transcript written in the window with no logged events, an untrusted Codex
  * hook file, tracked files changed in the window that no logged session edited.
  *
  * Two folds keep the roster readable when a desktop agent spawns threads by the dozen.
@@ -42,7 +42,10 @@ import { isNonProject, nonProjectNames } from './non-projects.js';
 import { HOUR, fmtAge, readTail, COMMIT_RE, eventFiles, contentionKey, unmappedWorktrees } from './contention.js';
 import { isResolved } from './sentinels.js';
 import { pendingCounts } from './mailbox-store.js';
-import { codexRollouts, claudeTranscripts, codexHookTrust, unclaimedChanges, transcriptMentions, commandEvidence, codexThreadMeta } from './standup-silence.js';
+import {
+  codexRollouts, claudeTranscripts, codexHookTrust, unclaimedChanges, transcriptMentions, commandEvidence,
+  codexThreadMeta, antigravityTranscripts, antigravityThreadMeta, foldAntigravityThreads,
+} from './standup-silence.js';
 
 /**
  * Exit only after stdout has handed everything to the OS.
@@ -335,6 +338,16 @@ const sinceMs = now - windowMs;
 const loggedIds = new Set([...sessions.keys()].map((id) => id.toLowerCase()));
 const rollouts = rosterOnly ? [] : codexRollouts({ codexHome, sinceMs, now });
 const unloggedRollouts = rollouts.filter((r) => !loggedIds.has(r.id));
+// Antigravity also logs edits from child sessions. Keep those on the roster
+// and in contention. Only transcripts without events belong under SILENT.
+const agy = rosterOnly ? [] : antigravityTranscripts({ sinceMs });
+const agyMeta = agy.length ? antigravityThreadMeta() : new Map();
+const agySilent = agy.filter((r) => !loggedIds.has(r.id));
+const agyFold = foldAntigravityThreads(agySilent, agyMeta);
+const agyParents = [...agyFold.byParent].map(([id, children]) => ({
+  id, children: children.length, logged: loggedIds.has(id),
+})).sort((a, b) => b.children - a.children || a.id.localeCompare(b.id));
+const agyParent = (s) => s.provider === 'antigravity' && agyMeta.get(s.id.toLowerCase())?.parent;
 const hookTrust = rosterOnly ? { status: 'not_checked' } : codexHookTrust({ codexHome });
 const hookTrustProblem = hookTrust.status === 'untrusted' || hookTrust.status === 'partial';
 
@@ -386,11 +399,12 @@ if (needingTranscripts.length) {
   // Two passes. The unlogged sessions' transcripts are few and are where the answer usually
   // is; the rest include Claude transcripts of 100 MB+, which took a run from under 1 s to
   // ~5.7 s on 2026-10-04. Only paths the first pass could not place pay for the second.
-  const silentPaths = new Set(unloggedRollouts.map((r) => r.path));
-  mentions = transcriptMentions({ transcripts: unloggedRollouts.filter((t) => t.id !== self), needles });
+  const silent = [...unloggedRollouts, ...agySilent];
+  const silentPaths = new Set(silent.map((r) => r.path));
+  mentions = transcriptMentions({ transcripts: silent.filter((t) => t.id !== self), needles });
   const unplaced = needles.filter((n) => !(mentions.get(n) || []).length);
   if (unplaced.length) {
-    const rest = [...rollouts.filter((r) => !silentPaths.has(r.path)), ...claudeTranscripts({ claudeHome, sinceMs })]
+    const rest = [...[...rollouts, ...agy].filter((r) => !silentPaths.has(r.path)), ...claudeTranscripts({ claudeHome, sinceMs })]
       .filter((t) => t.id !== self);
     for (const [n, list] of transcriptMentions({ transcripts: rest, needles: unplaced })) mentions.set(n, list);
   }
@@ -398,7 +412,7 @@ if (needingTranscripts.length) {
   // unclaimed change is one whose events are missing. Raw counts alone favour long transcripts
   // that name a busy file hundreds of times over a whole day (seen 2026-10-04: a Claude
   // session with 407 mentions of flag-registry.js outranking the unlogged Codex editor).
-  const silentIds = new Set(unloggedRollouts.map((r) => r.id));
+  const silentIds = new Set(silent.map((r) => r.id));
   for (const list of mentions.values()) {
     for (const m of list) m.unlogged = silentIds.has(m.id);
     list.sort((a, b) => (b.unlogged - a.unlogged) || (b.count - a.count) || (b.mtimeMs - a.mtimeMs));
@@ -425,6 +439,7 @@ if (asJson) {
       commits: s.commits.map((c) => ({ sha: c.sha, subject: c.subject, type: c.type, project: c.project })),
       pushes: s.pushes,
       notes_waiting: waitingFor(s.id),
+      ...(agyParent(s) ? { parent: agyParent(s) } : {}),
       // Contention keys (worktree-collapsed absolute paths), most recent first:
       // what a peer is in the middle of, for a reader deciding where not to edit.
       recent_files: [...s.files.entries()].sort((a, b) => b[1].t - a[1].t).slice(0, 5).map(([key]) => key),
@@ -467,6 +482,15 @@ if (asJson) {
         parents: subthreadParents,
       },
       codex_hook_trust: hookTrust,
+      antigravity_sessions_without_events: agySilent.map((r) => ({
+        id: r.id, transcript_written: new Date(r.mtimeMs).toISOString(),
+        parent: agyMeta.get(r.id)?.parent ?? null, subagent: agyMeta.get(r.id)?.subagent ?? null,
+      })),
+      antigravity_subthreads: {
+        count: agyFold.subthreads.length,
+        by_source: countBy(agyFold.subthreads, (t) => t.subagent),
+        parents: agyParents,
+      },
     },
     unclaimed_changes: rosterOnly ? null : unclaimed.map((u) => ({
       path: u.rel, repo, changed: new Date(u.mtimeMs).toISOString(),
@@ -501,6 +525,7 @@ if (!peers.length && !folded.length) {
     out.push(`${mark} ${short(s.id)}${self}  ${s.provider.padEnd(6)} ${projs.join(' + ')}`);
     out.push(`    ${fmtAge(idle)} idle · ${fmtAge(s.last - s.first)} span · ${s.n} events` +
       (s.commits.length ? ` · ${s.commits.length} commit${s.commits.length === 1 ? '' : 's'}` : '') +
+      (agyParent(s) ? ` · child of ${short(agyParent(s))}` : '') +
       (s.pushes ? ` · ${s.pushes} push` : '') +
       (waitingFor(s.id) ? ` · ${waitingFor(s.id)} note${waitingFor(s.id) === 1 ? '' : 's'} waiting` : ''));
     for (const c of s.commits.slice(-3).reverse()) {
@@ -549,7 +574,7 @@ if (contestedFiles.length || contestedProjects.length) {
 }
 
 // SILENT before UNCLAIMED: the first is usually the cause of the second.
-if (unloggedRollouts.length || hookTrustProblem) {
+if (unloggedRollouts.length || agySilent.length || hookTrustProblem) {
   out.push('');
   out.push('SILENT — activity the event log did not record');
   // Three newest threads of their own, then a count; sub-threads go under their parents.
@@ -566,6 +591,17 @@ if (unloggedRollouts.length || hookTrustProblem) {
     const shown = subthreadParents.slice(0, 3).map((p) => `${short(p.id)} ×${p.children}${p.logged ? '' : ' (not logged)'}`).join(', ');
     out.push(`  ${subthreads.length} Codex Desktop sub-thread${subthreads.length === 1 ? '' : 's'} (${kinds}) of ${subthreadParents.length} parent session${subthreadParents.length === 1 ? '' : 's'}: ${shown}${subthreadParents.length > 3 ? `, … ${subthreadParents.length - 3} more` : ''}`);
     out.push(`    sub-threads logged no events of their own; ${unlogged ? `${unlogged} parent${unlogged === 1 ? '' : 's'} logged nothing in the window` : 'every parent is in the roster above'}`);
+  }
+  for (const r of agyFold.standalone.slice(0, 3)) {
+    out.push(`  antigravity  ${short(r.id)}  transcript written ${fmtAge(now - r.mtimeMs)} ago · 0 events logged`);
+  }
+  if (agyFold.standalone.length > 3) {
+    out.push(`  … ${agyFold.standalone.length - 3} more Antigravity sessions with no events`);
+  }
+  if (agyFold.subthreads.length) {
+    const shown = agyParents.slice(0, 3).map((p) => `${short(p.id)} ×${p.children}${p.logged ? '' : ' (not logged)'}`);
+    if (agyParents.length > 3) shown.push(`… ${agyParents.length - 3} more`);
+    out.push(`  ${agyFold.subthreads.length} Antigravity sub-thread${agyFold.subthreads.length === 1 ? '' : 's'} with no events · parents ${shown.join(', ')}`);
   }
   if (hookTrustProblem) {
     const was = hookTrust.trustedFiles?.length ? ` (trust is recorded for ${hookTrust.trustedFiles.join(', ')})` : '';
