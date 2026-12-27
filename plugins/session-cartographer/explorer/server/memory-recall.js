@@ -64,7 +64,8 @@ export function createRecallSource({ paths = internalsSourcePaths() } = {}) {
         .map(([name, parsed]) => [name, { rows: parsed.validRows, malformedRows: parsed.malformedRows, exists: fileIdentity(paths[name]) !== 'missing' }]));
       const codexBindings = readCodexBindings(paths.searchCalls);
       if (codexBindings.history || codexBindings.receipts.length || codexBindings.errors.length) {
-        coverage.codex = { as_of: codexBindings.history?.as_of ?? null, durable_threads: codexBindings.history?.threads ?? 0,
+        coverage.codex = { complete: codexBindings.history?.complete ?? null, missing_item_pages: codexBindings.history?.missing_item_pages ?? 0,
+        as_of: codexBindings.history?.as_of ?? null, durable_threads: codexBindings.history?.threads ?? 0,
           invocation_receipts: codexBindings.receipts.length, errors: codexBindings.errors };
       }
       logs = { key, rows: { codexBindings, servedRows: served.rows, accessRows: access.rows, searchCallRows: searchCalls.rows }, coverage };

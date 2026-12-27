@@ -31,12 +31,21 @@ function candidateId(item, args, start, end, searches) {
     // Some project aliases expand to multiple concrete names before logging.
     return start <= when && when < end + 1000 && (!orient || String(row.project || '').split('|').includes(args.project));
   });
-  return possible.length === 1 ? possible[0].call_id : null;
+  if (possible.length === 1) return possible[0].call_id;
+  // Two calls can reuse a query in one turn with different scopes.
+  const scoped = possible.filter(row => (row.project || '') === (args.project || ''));
+  return scoped.length === 1 ? scoped[0].call_id : null;
 }
 
-export function projectDurableHistory(snapshot, searchRows = []) {
-  if (snapshot?.version !== 1 || snapshot.complete !== true || !Array.isArray(snapshot.threads)
-      || snapshot.errors?.length) throw new Error('A complete durable collection is required');
+export function projectDurableHistory(snapshot, searchRows = [], { observationsOnly = false } = {}) {
+  // Only transport failures on item pages qualify for the explicit
+  // diagnostics path. A malformed identity or conflicting item still fails.
+  const gaps = snapshot?.errors?.find?.(e => e.code === 'item_read_failed')?.count;
+  const diagnostic = observationsOnly && snapshot?.complete === false && Number.isSafeInteger(gaps) && gaps > 0
+    && snapshot.errors.some(e => e.code === 'item_page')
+    && snapshot.errors.every(e => ['item_read_failed', 'item_page'].includes(e.code) && e.count === gaps);
+  if (snapshot?.version !== 1 || !Array.isArray(snapshot.threads)
+      || (!diagnostic && (observationsOnly || snapshot.complete !== true || snapshot.errors?.length))) throw new Error('A complete durable collection is required');
   const searches = new Map();
   for (const r of searchRows) {
     if (r?.provider !== 'codex' || r.purpose !== 'mcp' || !matches(CALL, r.call_id) || typeof r.query !== 'string') continue;
@@ -63,7 +72,7 @@ export function projectDurableHistory(snapshot, searchRows = []) {
         if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = null; } }
         if (!args || Array.isArray(args) || typeof args !== 'object') args = null;
         if (isSearch(x.tool)) {
-          item.minted = mintedId(x, args);
+          item.minted = diagnostic ? null : mintedId(x, args);
           item.candidate = candidateId(x, args, start, end, searches);
         } else {
           if (!matches(CALL, args?.call_id) || !Array.isArray(args.event_ids) || !args.event_ids.length
@@ -75,15 +84,16 @@ export function projectDurableHistory(snapshot, searchRows = []) {
       }
     }
   }
-  return { version: 1, host: 'durable', complete: true, as_of: new Date().toISOString(),
+  return { version: 1, host: 'durable', complete: !diagnostic, ...(diagnostic ? { missing_item_pages: gaps } : {}), as_of: new Date().toISOString(),
     threads: seen.size, skipped, records };
 }
 
 // Whitelist fields again on import, including when the compact protocol is
 // used directly. A bad row fails the entire refresh, never just one claimant.
-export function validateDurableProjection(value) {
+export function validateDurableProjection(value, { observationsOnly = false } = {}) {
   const invalid = () => { throw new Error('Invalid or incomplete Codex durable projection'); };
-  if (value?.version !== 1 || value.host !== 'durable' || value.complete !== true
+  if (value?.version !== 1 || value.host !== 'durable' || value.complete !== !observationsOnly
+      || (observationsOnly && (!Number.isSafeInteger(value.missing_item_pages) || value.missing_item_pages < 1))
       || !Number.isSafeInteger(value.threads) || value.threads < 0 || !Number.isSafeInteger(value.skipped) || value.skipped < 0
       || !Array.isArray(value.records) || !Number.isFinite(Date.parse(value.as_of))) invalid();
   const records = value.records.map(r => {
@@ -92,6 +102,7 @@ export function validateDurableProjection(value) {
         || (r.start && r.end && r.start > r.end)) invalid();
     const row = { thread_id: r.thread_id, turn_id: r.turn_id, item_id: r.item_id, tool: r.tool, start: r.start, end: r.end };
     if (isSearch(r.tool)) {
+      if (observationsOnly && r.minted !== null) invalid();
       if (![r.minted, r.candidate].every(v => v === null || matches(CALL, v))) invalid();
       return { ...row, minted: r.minted, candidate: r.candidate };
     }
@@ -100,6 +111,7 @@ export function validateDurableProjection(value) {
     return { ...row, requested: r.requested, events: r.events };
   });
   if (new Set(records.map(r => r.thread_id)).size > value.threads) invalid();
-  return { version: 1, host: 'durable', complete: true, as_of: new Date(value.as_of).toISOString(),
+  return { version: 1, host: 'durable', complete: !observationsOnly,
+    ...(observationsOnly ? { missing_item_pages: value.missing_item_pages } : {}), as_of: new Date(value.as_of).toISOString(),
     threads: value.threads, skipped: value.skipped, records };
 }

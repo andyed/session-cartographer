@@ -8,16 +8,22 @@ import { validateDurableProjection } from './codex-durable-history.js';
 
 export function bindingPaths(searchLog) {
   const dir = path.dirname(searchLog);
-  return [path.join(dir, 'codex-durable.json'), path.join(dir, 'mcp-invocations.jsonl')];
+  return [path.join(dir, 'codex-durable.json'), path.join(dir, 'mcp-invocations.jsonl'), path.join(dir, 'codex-durable-observations.json')];
 }
 
 export function readCodexBindings(searchLog) {
-  const [historyPath, receiptsPath] = bindingPaths(searchLog);
+  const [historyPath, receiptsPath, observationsPath] = bindingPaths(searchLog);
   const errors = [];
   let history = null, receipts = [];
   try {
     history = validateDurableProjection(JSON.parse(fs.readFileSync(historyPath, 'utf8')));
   } catch (e) { if (e.code !== 'ENOENT') errors.push('history'); }
+  // A complete snapshot always wins. Diagnostics can never displace it.
+  if (!history && !errors.length) {
+    try {
+      history = validateDurableProjection(JSON.parse(fs.readFileSync(observationsPath, 'utf8')), { observationsOnly: true });
+    } catch (e) { if (e.code !== 'ENOENT') errors.push('observations'); }
+  }
   try {
     receipts = fs.readFileSync(receiptsPath, 'utf8').split('\n').filter(s => s.trim()).map(s => JSON.parse(s));
     if (receipts.some(r => !r || r.version !== 1 || r.provider !== 'codex')) throw new Error();
@@ -91,7 +97,7 @@ export function bindCodex({ calls, searchCallRows, accessRows, bindings, evidenc
         if (!marks.has(key) || !c.rows.some(hit => hit.event_id === event)) continue;
         add(candidates, thread, requested);
         if (!expanded) continue;
-        add(expanded.named, key, thread);
+        if (history.complete) add(expanded.named, key, thread);
         if (!readers.has(requested)) readers.set(requested, new Map());
         const group = readers.get(requested);
         if (!group.has(thread)) group.set(thread, { fetched: new Set(), used: new Set() });
@@ -102,6 +108,7 @@ export function bindCodex({ calls, searchCallRows, accessRows, bindings, evidenc
     if (candidate && eligible(candidate)) add(hints, candidate, thread);
     // The host item ID must be unique in both sources. A server-generated
     // UUID identifies an invocation locally only. Never match on that UUID.
+    if (!history.complete) continue;
     const r = byToken.get(token);
     if (minted) {
       if (r?.call_id && r.call_id !== minted) continue;
