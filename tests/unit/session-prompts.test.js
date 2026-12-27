@@ -11,7 +11,10 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractPrompts } from '../../scripts/session-prompts.js';
+import { OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
+
+Object.assign(process.env, { ...OFFLINE_INDEX_ENV, CARTOGRAPHER_SEMANTIC: '0' });
+const { extractPrompts } = await import('../../scripts/session-prompts.js');
 
 const rows = [
   { type: 'user', timestamp: '2026-12-17T12:00:00Z', message: { content: '<command-message>remember</command-message>\n<command-name>/remember</command-name>\n<command-args>el nino surfer timeline</command-args>' } },

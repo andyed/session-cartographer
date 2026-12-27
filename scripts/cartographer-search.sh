@@ -1317,6 +1317,21 @@ compressed_rollout_hits() {
   return 0
 }
 
+# Bash 3.2 can mistake a case pattern's closing parenthesis for the
+# end of a process substitution. Keep these branches in a function.
+additional_transcript_hits() {
+  local script_dir="$1" file
+  # The adapter picks one file per composer, including when roots overlap.
+  case ",$EXCLUDE_PROVIDERS," in
+    *,cursor,*) ;;
+    *) node "$script_dir/cursor-source.js" --list --files 2>/dev/null |
+         while IFS= read -r file; do
+           case "$file" in *.jsonl) printf '%s\0' "$file" ;; esac
+         done | xargs -0 grep -liE -- "$GREP_QUERY" 2>/dev/null ;;
+  esac
+  case ",$EXCLUDE_PROVIDERS," in *,codex,*) ;; *) compressed_rollout_hits ;; esac
+}
+
 grep_transcripts_to_tsv() {
   # Raw Claude/Codex lines and normalized AGY and Cursor/Grok turns.
   # Cap matching files after project, provider and summary filtering.
@@ -1465,15 +1480,7 @@ grep_transcripts_to_tsv() {
         done
       }
     fi
-    # The adapter picks one file per composer, including when roots overlap.
-    case ",$EXCLUDE_PROVIDERS," in
-      *,cursor,*) ;;
-      *) node "$script_dir/cursor-source.js" --list --files 2>/dev/null |
-           while IFS= read -r file; do
-             case "$file" in *.jsonl) printf '%s\0' "$file" ;; esac
-           done | xargs -0 grep -liE -- "$GREP_QUERY" 2>/dev/null ;;
-    esac
-    case ",$EXCLUDE_PROVIDERS," in *,codex,*) ;; *) compressed_rollout_hits ;; esac
+    additional_transcript_hits "$script_dir"
   )
 }
 

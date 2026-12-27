@@ -108,7 +108,12 @@ test('the derivation finds every known path to the indexer', () => {
   ]) {
     assert.ok(REACH.has(name), `${name} reaches index-event.sh but the derivation missed it`);
   }
-  assert.match(REACH.get('cartographer-search.sh'), /log-knowledge-gap\.sh/);
+  // REACH stores the first edge found. Search can reach the indexer
+  // through either provider ingestion or the knowledge-gap hook.
+  const search = codeLines(path.join(ROOT, 'scripts/cartographer-search.sh')).join('\n');
+  for (const target of ['log-knowledge-gap.sh', 'antigravity-source.js']) {
+    assert.ok(REACH.has(target) && search.includes(target), `missing search edge to ${target}`);
+  }
 });
 
 test('every test file that runs an indexer-reaching script pins both service URLs', () => {
