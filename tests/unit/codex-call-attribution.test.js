@@ -2,7 +2,9 @@
 // attributed at read time from the Codex rollout that minted their call id.
 // The record is never changed: session_id, used and fetched stay what the
 // logs say, and the transcript's answer is reported beside them.
-process.env.CARTOGRAPHER_SEMANTIC = '0';
+import { OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
+
+Object.assign(process.env, { ...OFFLINE_INDEX_ENV, CARTOGRAPHER_SEMANTIC: '0' });
 for (const name of ['CARTOGRAPHER_SESSION_ID', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_AGENT']) delete process.env[name];
 
 import test from 'node:test';

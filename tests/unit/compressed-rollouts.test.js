@@ -97,7 +97,8 @@ fs.writeFileSync(path.join(dev, 'changelog.jsonl'), [IN_PLACE, ARCHIVED, BOTH, P
   { event_id: `evt-${n}-b`, timestamp: new Date(AT + 4000).toISOString(), type: 'session_end', provider: 'codex', session_id: id, project: 'repo', summary: 'Codex turn completed', transcript_path: recorded(id) },
 ]).map((row) => JSON.stringify(row)).join('\n') + '\n');
 
-Object.assign(process.env, OFFLINE_INDEX_ENV, {
+Object.assign(process.env, {
+  ...OFFLINE_INDEX_ENV,
   CARTOGRAPHER_DEV_DIR: dev,
   CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR: sessionsDir,
   CARTOGRAPHER_CODEX_ARCHIVED_DIR: archivedDir,
@@ -123,7 +124,9 @@ const onlyCompressed = (id) => !onDisk().some((file) => file.endsWith('.jsonl') 
 
 function resolve(needle) {
   try {
-    return execFileSync('bash', [RESOLVER, needle], { encoding: 'utf8', env: process.env, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    const found = execFileSync('bash', [RESOLVER, needle], { encoding: 'utf8', env: process.env, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    // Git Bash joins a Windows root to a filename with a forward slash.
+    return process.platform === 'win32' ? found.replaceAll('/', path.sep) : found;
   } catch (error) {
     if (error.status === 1) return ''; // the resolver's "not found"
     throw error;
