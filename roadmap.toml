@@ -1064,11 +1064,18 @@ relates = ["mcp-call-attribution-from-rollouts", "internals-recall-origin"]
 notes = "Only the Memory Desk passes `callEvidence` to `buildRecallIndex`. Internals' who-started-recall view (afa7cda) reads rollout evidence to place a Codex call in its session, but `session-digest.js` and the Internals aggregate still count use marks from the record alone, so a Codex session's recall line counts none of its MCP calls and none of their marks (362 results marked used per transcript in the 2026-11-13 window). Whether those readers should report the derived counts beside the exact ones is undecided."
 
 [item.mcp-calls-with-no-rollout-row]
-title = "292 sessionless MCP calls are named by no rollout"
+title = "Trace unassigned Codex searches through ambient suggestions and ChatGPT Dot"
 kind = "research"
 parent = "area-codex-transcript-evidence"
 relates = ["mcp-call-attribution-from-rollouts"]
-notes = "2026-11-13: none of the 292 shares an MCP server process with an attributed call, and 289 of the ids appear in no rollout even as text. 191 fall on 2026-11-06 or later, 122 on 2026-11-07. Which Codex threads made them was not established. Reproduce the count with `node scripts/codex-call-evidence.js --days 30`."
+asked = "dig into the 430 with no observed match. where are those searches coming from and why can't we find their sessions? go deep, delegate"
+docs = ["docs/MCP_CALL_ATTRIBUTION.md"]
+notes = "The 2026-11-13 rolling 30-day study found 292 calls with no rollout mint. None shared an MCP server process with an attributed call and 289 IDs were absent even as text. The separate 2026-12-27 cohort had 535 missing owners, including 430 without a durable match. Commits 5f2afd3 and f5c2ea6 added invocation receipts and isolated incomplete history. A fresh native Codex probe passed. Ambient and Dot need independent live checks. See the Codex search attribution section of TODO.md for the controls and evidence limits."
+done_when = [
+  { id = "ambient-run", text = "Observe an ordinary ambient suggestion run that calls Cartographer. Compare its independent host identity, receipt and search row, and check what remains readable after the run ends." },
+  { id = "dot-run", text = "Trace a Dot recall across coordinator and worker boundaries. Record which host IDs reach the MCP request and which original tool records the history reader can retrieve." },
+  { id = "ownership-check", text = "Document each proven source or missing field and the smallest repair needed. Check known-owner controls and leave timing matches, later readers and server-only UUIDs out of ownership and use credit." },
+]
 
 [item.archived-codex-subagent-threads-unindexed]
 title = "Archived Codex subagent threads have no turns in the index"

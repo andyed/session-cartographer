@@ -5,6 +5,28 @@ per checkbox below, under a parent item per section. Add new work there first;
 this file keeps the detail, evidence and settled notes under each item. View it
 with `node ../roadmaip/src/cli.mjs view --roadmap roadmap.toml`.
 
+## Codex search attribution
+
+- [ ] **Trace ambient suggestions and ChatGPT Dot separately** (`mcp-calls-with-no-rollout-row`, 2026-12-27).
+  After the clients reload, compare a real search on each path against an
+  independently observed host thread, the private MCP receipt and the search
+  row. Check whether the original tool result survives session teardown.
+  For Dot, distinguish the coordinating thread from the worker making the
+  request. If an ID disappears, identify the first boundary that lost it.
+  The [attribution guide](docs/MCP_CALL_ATTRIBUTION.md) covers the existing
+  adapter and the controls for incomplete history.
+
+  The December 27 cutoff at 15:11 UTC left 535 unverified owners. Durable
+  history identified 41 readers and 64 query candidates. Of the remaining
+  430, whole runs containing 130 searches coincided with suggestion generation
+  or output, and 73 more fit short sessions with no transcript. The same
+  test matched 10 of 1,523 known-owner controls. Another 99 fell on November 7,
+  including 76 mentioning Spinodal or Lavites. Two Dot coordinators returned
+  no turns despite independent records of activity. One installation probe
+  was confirmed and 127 searches remained unexplained. These findings do
+  not establish any new owner. Keep the private reports and per-call ledgers
+  outside Git (`codex-430.md`, `durable-live.md` and their TSVs).
+
 ## Archival recall is buried by recency weighting
 
 Shipped: noise trim before decay, lookup exemption, lookup lift 3. The browse
