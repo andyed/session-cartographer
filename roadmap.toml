@@ -940,14 +940,25 @@ done_when = [
 
 # ---- Cursor history (2026-12-19) ----
 
+[item.antigravity-history-continuity]
+title = "Verify new Antigravity turns after historical backfill"
+kind = "feature"
+docs = ["docs/PROVIDERS.md", "docs/TRAIN_PROVIDER_AUDIT_2026-12-27.md"]
+asked = "land both, update the installed carto plugin, backfill grok and AGY and verify live"
+notes = "2026-12-27. Main de2b12f and eef9cc7 restored prompt extraction, retryable catch-up, SQLite locators and speaker separation. Live readback covered 1,441 JSONL turns and 233 SQLite chunks. One stale prefix was repaired in place. The remaining check requires a fresh client session."
+done_when = [
+  { id = "fresh", text = "A fresh Antigravity conversation appears in recall after normal catch-up and its result opens the matching transcript in Explorer." },
+  { id = "repeat", text = "A second catch-up leaves a single record per turn and preserves the older SQLite-only conversations." },
+]
+
 [item.cursor-history]
 title = "Index Cursor sessions, including Grok, as one provider"
 kind = "feature"
 phase = "v0-11-0"
 spec = "docs/CURSOR_HISTORY.md"
-docs = ["docs/CURSOR_HOOKS.md"]
+docs = ["docs/CURSOR_HOOKS.md", "docs/TRAIN_PROVIDER_AUDIT_2026-12-27.md"]
 asked = "a tight spec for enabling grok history / usage in the carto project"
-notes = "Provider is cursor; the model name, including Grok, is a field on the turn. Read-only SQLite index first, then user hooks. Placed in 0.11.0 on 2026-12-20. Token fields were empty on the 2026-12-19 install, so usage is recorded only when Cursor writes it. JSONL/SQLite adapter is on main. Live hooks: cursor-hook-bridge.cjs and cursor-hooks.json; MCP join copies initialize conversation_id onto CARTOGRAPHER_SESSION_ID. Cursor Write rows still land as provider codex under the installed 0.10.3 detector until that plugin is reloaded. Live Cursor MCP still records no_session: the server process does not receive the conversation id. 2026-12-27 repair branch adds Grok sidecar attribution, timestamp provenance, source selection, shell reply addresses, Memory and sequence Flow Map. Live backfill, client join and card usage verification remain open."
+notes = "Provider is cursor; the model name, including Grok, is a field on the turn. Read-only SQLite index first, then user hooks. Placed in 0.11.0 on 2026-12-20. Token fields were empty on the 2026-12-19 install, so usage is recorded only when Cursor writes it. JSONL/SQLite adapter is on main. Live hooks: cursor-hook-bridge.cjs and cursor-hooks.json; MCP join copies initialize conversation_id onto CARTOGRAPHER_SESSION_ID. On 0.10.3 the detector recorded Cursor writes as Codex and the live MCP server lacked a conversation ID. 2026-12-27. Main through eef9cc7 adds Grok sidecar attribution, timestamp provenance, source selection, shell reply addresses, Memory and sequence Flow Map. Live backfill on 0.11.3 verified 306 turns across 33 composers. Exact lookup, Explorer and Flow Map passed on samples. A fresh client still needs to confirm hook attribution, MCP join, usage on cards and note delivery."
 done_when = [
   { id = "fixture", text = "A sanitized composer round-trips through cursor-source.js into one turn-cursor document, and provider-adapters fails if that shape drifts." },
   { id = "index", text = "retro-index.sh --provider cursor indexes this machine's composers, get returns the turn, and Explorer opens it through --show." },
@@ -1131,8 +1142,8 @@ kind = "feature"
 phase = "v0-11-0"
 relates = ["standup-gate-coordination"]
 asked = "Andy, 2026-12-17, after an audit of the feedback memories sorted by what parallel sessions cause (item 4 there: 'Get your feedback out of the conversation where it was given'): \"2 and 4\""
-docs = ["scripts/session-prompts.js", "plugins/session-cartographer/skills/wrapup/SKILL.md"]
-notes = "The MAJOR FAIL of 2026-11-20 (memory feedback-parallel-burst-drops-andys-feedback): in a burst of parallel sessions Andy's icon feedback never left its conversation and a board default shipped as the app icon. scripts/session-prompts.js lists the messages the user typed in a session from its transcript (plain entries, slash-command arguments, mid-turn queued_command attachments marked human, Codex user_message events); wrapup Step 0.6 reads it, sorts out the judgments, and names where each landed or lands it before the synthesis. Not enforceable: whether a message is a judgment stays the agent's call. Shown to work on its own session (8 of 8 messages, 3 mid-turn); not yet used in a real wrapup."
+docs = ["scripts/session-prompts.js", "plugins/session-cartographer/skills/wrapup/SKILL.md", "docs/TRAIN_PROVIDER_AUDIT_2026-12-27.md"]
+notes = "The MAJOR FAIL of 2026-11-20 (memory feedback-parallel-burst-drops-andys-feedback): in a burst of parallel sessions Andy's icon feedback never left its conversation and a board default shipped as the app icon. scripts/session-prompts.js lists the messages the user typed in a session from its transcript (plain entries, slash-command arguments, mid-turn queued_command attachments marked human, Codex user_message events); wrapup Step 0.6 reads it, sorts out the judgments, and names where each landed or lands it before the synthesis. Not enforceable: whether a message is a judgment stays the agent's call. Shown to work on its own session (8 of 8 messages, 3 mid-turn); tested in a real wrapup on 2026-12-27. The installed reader recovered AGY prompts in the audit, but returned zero messages for a Codex rollout with response_item/message user rows and no event_msg/user_message rows. Manual transcript inspection recovered the requests. A fallback needs to exclude injected context, skill bodies and duplicate messages."
 done_when = [
   { id = "prompts-from-log", text = "A script lists the user's own messages in a session from its transcript, mid-turn messages included, Claude and Codex" },
   { id = "wrapup-step", text = "/wrapup has a step that names where each judgment landed and lands or records the ones that landed nowhere" },
@@ -1170,8 +1181,9 @@ title = "A deep link on :2527 shows a repository's release train: staging, the t
 kind = "feature"
 phase = "v0-11-0"
 spec = "docs/RELEASE_TRAINS.md"
+docs = ["docs/TRAIN_PROVIDER_AUDIT_2026-12-27.md"]
 asked = "Andy, 2026-12-20: \"can we standardize a visualization in :2527 of the train queue, allow the agent to show a human the visual and built release trains directly into carto? or roadmaip?\""
-notes = "Decision: Cartographer renders train state read-only from the train script's own files; Roadmaip stays the plan and meets the train only through Roadmap-Item trailers. Contract carto.release-train/1 at /api/trains; view /trains?repo=<name> (alias ?trains=<name>). Mavericks is the only train today. Shows the pre-boarding check fields from mavericks chore/train-fail-fast when present."
+notes = "Decision: Cartographer renders train state read-only from the train script's own files; Roadmaip stays the plan and meets the train only through Roadmap-Item trailers. Contract carto.release-train/1 at /api/trains; view /trains?repo=<name> (alias ?trains=<name>). Mavericks is the only train today. Shows the pre-boarding check fields from mavericks chore/train-fail-fast when present. 2026-12-27. Main 60012db reconciles deployment evidence and separates a running gate from a newer queued gate. The Mavericks release-owner train landed e24b5dd6 in d563d3d4. The live page matched staging and the gate subsequently passed. No production promotion was part of the check."
 done_when = [
   { id = "link", text = "http://127.0.0.1:2527/trains?repo=mavericks shows mavericks' live queue, the gating train's progress and its history" },
   { id = "recipe", text = "The carto skill holds the agent link recipe" },

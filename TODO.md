@@ -97,6 +97,11 @@ Roadmap: `recall-miss-retrieval-bakeoff`. The harness is
 Shipped in 0.9.1–0.10.0: plugin, MCP, identity, live hooks, transcript indexing
 and the Explorer viewer. Detail is in [CHANGELOG.md](CHANGELOG.md).
 
+- [ ] `antigravity-history-continuity` — Check a fresh conversation through
+  automatic catch-up and Explorer, then repeat catch-up to check deduplication.
+  The [December audit](docs/TRAIN_PROVIDER_AUDIT_2026-12-27.md) records the
+  verified transcript and SQLite history before this check.
+
 ## Cross-agent notes between live sessions (added 2026-11-26)
 
 Andy: "Is comms with AGY something we could enable in session cartographer?"
