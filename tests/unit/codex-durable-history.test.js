@@ -141,3 +141,38 @@ test('connector refresh replaces a snapshot only after a full read', async t => 
   assert.equal(failure.saved, false);
   assert.equal(readFileSync(file, 'utf8'), before);
 });
+
+test('explicit item-gap observations cannot assign ownership, credit a mark or replace complete history', t => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'durable-gaps-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const searchLog = path.join(root, 'search-calls.jsonl');
+  writeFileSync(searchLog, JSON.stringify(search));
+  const source = snapshot(thread(3, { ...item, result: header }, get));
+  const incomplete = { ...source, complete: false, errors: [
+    { code: 'item_read_failed', count: 2 }, { code: 'item_page', count: 2 }] };
+  const opts = { searchLog, observationsOnly: true };
+  assert.throws(() => importDurableHistory(incomplete, { searchLog }));
+  assert.throws(() => importDurableHistory({ ...incomplete, errors: [...incomplete.errors, { code: 'item_conflict' }] }, opts));
+  assert.equal(importDurableHistory(incomplete, opts).missing_item_pages, 2);
+  const { history: h } = readCodexBindings(searchLog);
+  assert.equal(h.complete, false);
+  assert.throws(() => validateDurableProjection(h));
+  assert.equal(h.records[0].minted, null);
+  assert.equal(join(h, [receipt]).derived_session_id, null);
+  assert.equal(join(h).durable_evidence.kind, 'followup');
+  const native = foldCallEvidence([]);
+  native.minted.set(call, new Set([id(3)]));
+  assert.equal(join(h, [], { callEvidence: native }).derived_fetched, 0);
+  importDurableHistory(source, { searchLog });
+  importDurableHistory(incomplete, opts);
+  assert.equal(readCodexBindings(searchLog).history.complete, true);
+});
+
+test('repeat queries in a turn only distinguish a unique exact project scope', () => {
+  const scoped = { ...search, project: 'demo', call_id: call + '2' };
+  const items = [item, { ...item, id: get.id, arguments: { query, project: 'demo' } }];
+  const sample = snapshot(thread(3, ...items));
+  const guesses = rows => projectDurableHistory(sample, rows).records.map(r => r.candidate);
+  assert.deepEqual(guesses([scoped, search]), [call, scoped.call_id]);
+  assert.deepEqual(guesses([scoped, search, { ...search, call_id: call + '3' }]), [null, scoped.call_id]);
+});

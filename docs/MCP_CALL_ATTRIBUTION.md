@@ -53,6 +53,15 @@ without `--dry-run` to atomically replace the private `.carto/codex-durable.json
 all-time backfill above to refresh the report. Check `codex_durable` for
 the snapshot date, receipts, matches and read errors.
 
+If only item-page reads fail, an explicit `observationsOnly: true` option
+on the refresh or projection allows a diagnostic import. For a compact
+projection also pass `--observations-only` to the importer. This writes
+`.carto/codex-durable-observations.json` separately. A complete snapshot
+always takes priority. Check `codex_durable.complete` and
+`missing_item_pages` independently of the local transcript scan. Diagnostics
+can show candidates and follow-ups but never assign a caller or credit a mark.
+Other collection errors still block import.
+
 An original response header can prove a mint (`codex_durable_result`).
 A unique host tool ID on a successful Codex MCP receipt can also tie a
 logged search to the same successful durable tool in its turn

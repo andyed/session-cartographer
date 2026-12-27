@@ -587,6 +587,7 @@ async function main(argv) {
   const durable = target.filter(c => c.durable_evidence);
   const byKind = kind => durable.filter(c => c.durable_evidence.kind === kind).length;
   const durableStats = {
+    complete: codexBindings.history?.complete ?? null, missing_item_pages: codexBindings.history?.missing_item_pages ?? 0,
     as_of: codexBindings.history?.as_of ?? null, threads: codexBindings.history?.threads ?? 0, errors: codexBindings.errors,
     recovered_by_header: one.filter(c => c.session_derivation === 'codex_durable_result').length,
     recovered_by_invocation: one.filter(c => c.session_derivation === 'codex_durable_invocation').length,
