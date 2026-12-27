@@ -28,7 +28,7 @@ import { classify, shortModel } from '../shared/flowmap/classify.js';
 import { starterOf, wakeLabel } from '../shared/flowmap/kinds.js';
 import { STATIONS, setupFrom } from '../shared/flowmap/setup.js';
 import { describeCodexItem, describeHook, describePrompt, describeTool, describeUsage, promptText, runsScript } from './flowmap-detail.js';
-import { AGY_RESULT_TYPES, stripAntigravityUserEnvelope, unwrapAntigravityArgs } from './transcript-evidence.js';
+import { AGY_RESULT_TYPES, isCursorEntry, stripCursorUserEnvelope, stripAntigravityUserEnvelope, unwrapAntigravityArgs } from './transcript-evidence.js';
 
 /**
  * lot-map files a shell line under Memory by the words of its first command: `grep -n x scripts/cartographer-feed.sh`
@@ -597,11 +597,58 @@ export function antigravityActions(transcriptPath, setup) {
   };
 }
 
-// ─── One session, either provider ───────────────────────────────────────────
+// Grok and Cursor JSONL contain ordered requests, without a reliable clock
+// or results. The map engine uses milliseconds. One tick per action gives
+// the scrubber discrete steps without inventing observed times or durations.
+function cursorActions(file, setup) {
+  const actions = [];
+  let index = 0;
+  for (const row of rows(file)) {
+    const uuid = 'cursor-record-' + index++;
+    if (!isCursorEntry(row) || !Array.isArray(row.message.content)) continue;
+    if (row.role === 'user') {
+      const text = stripCursorUserEnvelope(promptText(row.message.content));
+      // The host also writes its tool catalogue in a user-role row.
+      if (text && !text.startsWith('<available_subagent_types>')) {
+        actions.push(arrival(text, setup, (actions.length + 1) * 1000, uuid));
+      }
+      continue;
+    }
+    for (const [block, part] of row.message.content.entries()) {
+      if (part?.type !== 'tool_use' || typeof part.name !== 'string') continue;
+      const tool = part.name;
+      const args = part.input || {};
+      let name = tool;
+      let input = { ...args, file_path: args.file_path ?? args.path, pattern: args.pattern ?? args.glob_pattern };
+      if (tool === 'Shell') name = 'Bash';
+      if (tool === 'StrReplace') name = 'Edit';
+      if (tool === 'CreateAgent') name = 'Agent';
+      if (tool === 'CallDynamicTool' && typeof args.namespace === 'string' && typeof args.toolName === 'string') {
+        name = 'mcp__' + args.namespace + '__' + args.toolName;
+        input = typeof args.arguments === 'object' && args.arguments ? args.arguments : {};
+      }
+      const { station, label } = classifyCall(name, input, setup);
+      const tick = (actions.length + 1) * 1000;
+      const action = { station, label: describePrompt(label), from: 'core', startedAt: tick, endedAt: tick,
+        status: 'unknown', tool, uuid, block };
+      if (name === 'Write') action.detail = 'write requested';
+      else if (['Bash', 'Read', 'Edit', 'Glob', 'Grep'].includes(name)) {
+        enrich(action, describeTool(name, input, {}, station));
+        if (action.detail) action.detail = describePrompt(action.detail);
+      }
+      actions.push(action);
+    }
+  }
+  return { actions, sessionId: basename(file, '.jsonl'), sequence: true };
+}
+
+// ─── One session ────────────────────────────────────────────────────────────
 
 /** A Codex rollout opens with a `session_meta` row; an Antigravity log carries `step_index`; a Claude transcript has neither. */
 export function providerOfTranscript(path) {
   for (const row of rows(path)) {
+    if (!row || row.type === 'turn_ended') continue;
+    if (isCursorEntry(row)) return 'cursor';
     if (row.step_index !== undefined && AGY_STEP_TYPES.has(row.type)) return 'antigravity';
     return row.type === 'session_meta' || row.payload !== undefined ? 'codex' : 'claude';
   }
@@ -621,12 +668,15 @@ export function sessionFlowmap(transcriptPath) {
     ? codexActions(transcriptPath, setup)
     : provider === 'antigravity'
       ? antigravityActions(transcriptPath, setup)
-      : claudeActions(transcriptPath, setup);
+      : provider === 'cursor'
+        ? cursorActions(transcriptPath, setup)
+        : claudeActions(transcriptPath, setup);
   const { actions } = read;
   const totals = tally(actions);
   const last = actions.reduce((max, a) => Math.max(max, a.endedAt ?? a.startedAt), 0);
   return {
     provider,
+    ...(read.sequence ? { sequence: true } : {}),
     model: read.model ?? null,
     span: actions.length === 0 ? null : { first: actions[0].startedAt, last },
     // Stations the session used at all. The map leaves the others undrawn.

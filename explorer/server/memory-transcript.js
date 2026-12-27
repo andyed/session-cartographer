@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { serialize } from 'node:v8';
 import { transcriptRoots, isAllowedTranscriptPath } from './transcripts.js';
-import { AGY_RESULT_TYPES, stripAntigravityUserEnvelope, unwrapAntigravityArgs } from './transcript-evidence.js';
+import { AGY_RESULT_TYPES, isCursorEntry, stripCursorUserEnvelope, stripAntigravityUserEnvelope, unwrapAntigravityArgs } from './transcript-evidence.js';
 import { epochMsFromTimestamp } from './event-time.js';
 import { COMPRESSED_UNREADABLE, canReadZstd, isCompressedTranscript, readTranscriptBuffer } from '../../scripts/transcript-file.js';
 
@@ -109,6 +109,13 @@ function consume(state, row) {
     const pathId = antigravityConversationId(state.filePath);
     state.identity = pathId ? pathId === state.expected : (!state.filePath || state.filePath.includes(state.expected));
   }
+  if (!state.provider && isCursorEntry(row)) {
+    // These rows have no session_id. Require the complete composer path.
+    const parent = path.dirname(state.filePath);
+    state.provider = 'cursor';
+    state.identity = path.basename(state.filePath) === state.expected + '.jsonl'
+      && path.basename(parent) === state.expected && path.basename(path.dirname(parent)) === 'agent-transcripts';
+  }
   if (row.sessionId === state.expected && !state.provider) { state.provider = 'claude'; state.identity = true; }
   if (!state.identity || (state.provider === 'claude' && row.sessionId && row.sessionId !== state.expected)) return;
   if (row.type === 'turn_context' && p.cwd) state.cwd = p.cwd;
@@ -117,9 +124,12 @@ function consume(state, row) {
     ? (row.type === 'response_item' && p.type === 'message' && p.role === 'user' ? messageText(p.content) : row.type === 'event_msg' && p.type === 'user_message' ? p.message : '')
     : state.provider === 'antigravity'
       ? (row.type === 'USER_INPUT' ? stripAntigravityUserEnvelope(row.content) : '')
-      : row.type === 'user' ? messageText(row.message?.content) : '';
+      : state.provider === 'cursor'
+        ? (row.role === 'user' ? stripCursorUserEnvelope(messageText(row.message?.content)) : '')
+        : row.type === 'user' ? messageText(row.message?.content) : '';
   const prompt = meaningfulPrompt(user);
   if (prompt && state.prompts.length < 30 && !state.prompts.some((entry) => entry.text === prompt)) state.prompts.push({ t, text: prompt });
+  if (state.provider === 'cursor') return; // No observed usage or tool outcomes in role/message rows.
   if (state.provider === 'codex') {
     if (row.type === 'event_msg' && p.type === 'token_count' && Number.isFinite(t)) {
       const total = usage(p.info?.total_token_usage, 'codex');

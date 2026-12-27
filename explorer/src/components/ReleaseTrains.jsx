@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { safeArtifactLink } from './memory-artifact.js';
 import { fetchTrains } from '../api';
 import { HUE, NEUTRAL } from '../lib/palette.js';
 import {
@@ -129,7 +130,7 @@ function ScenarioStrip({ gate }) {
         <span className="ml-3">Playtests</span> <span className="font-medium text-gray-100">{c.passed + c.failed}/{c.total}</span>
         <span className="text-muted"> done{c.running ? ` · ${c.running} running` : ''}{c.retried ? ` · ${c.retried} passed on a retry` : ''}{c.skipped ? ` · ${c.skipped} skipped` : ''}</span>
         {c.failed > 0 && <span className="ml-2" style={{ color: HUE.red }}>{c.failed} failed</span>}
-        {gate.cancelled && <span className="ml-2" style={{ color: HUE.orange }}>cancelled after a unit failure</span>}
+        {gate.cancelled && <span className="ml-2" style={{ color: HUE.orange }}>cancelled</span>}
       </p>
       <ul className="flex flex-wrap gap-1" aria-label="Playtest scenarios">
         {gate.scenarios.map((s) => (
@@ -195,21 +196,21 @@ function WithChecks({ checks }) {
   );
 }
 
-/**
- * May production take what staging serves? The full gate runs after staging
- * and answers only that. Absent for a train that keeps no full-gate jobs.
- */
+/** Display recorded gate outcomes separately from current promotion checks. */
 function ProductionGate({ s, now }) {
   const job = s.staging.fullGate;
   const others = (s.fullGates || []).filter((j) => j.commit !== s.staging.commit);
-  if (!job && !others.length) return null;
+  if (!job && !others.length && !s.staging.gateMissing) return null;
   const stopped = job && (job.state === 'running' || job.state === 'waiting') && job.alive === false;
   const color = !job ? NEUTRAL : job.state === 'passed' ? HUE.green : job.state === 'failed' ? HUE.red : stopped ? HUE.orange : NEUTRAL;
   const failure = fullGateFailure(job);
   const earlier = job?.covers?.length || 0;
   return (
     <section aria-label="Production gate" data-full-gate={job?.state || 'none'} className="space-y-2 rounded border border-gray-800 bg-gray-900/40 p-3">
-      {job && <p className="text-sm font-medium" style={{ color }}>{fullGateHeadline(job, now)}</p>}
+      {s.staging.gateMissing && <p className="text-sm" style={{ color: HUE.orange }}>Full gate unavailable for {short(s.staging.commit)}. Check the submission.</p>}
+      {job && <p className="text-sm font-medium" style={{ color }}>{s.production?.commit === job.commit
+        ? `Production already serves ${short(job.commit)}. Recorded full gate: ${job.state || 'unknown'}.`
+        : fullGateHeadline(job, now)}</p>}
       {failure && <p className="text-xs" style={{ color: HUE.red }}>{failure}</p>}
       {job?.state === 'running' && !stopped && <ScenarioStrip gate={job.gate} />}
       {job && (job.attempt > 1 || earlier > 0) && (
@@ -222,6 +223,7 @@ function ProductionGate({ s, now }) {
           {others.map((j) => (
             <li key={j.commit} className="text-xs text-gray-200">
               <span className="font-mono text-gray-100">{short(j.commit)}</span> full gate <Badge state={j.alive === false ? 'stopped' : j.state}>{j.alive === false ? 'stopped' : j.state}</Badge>
+              {j.state === 'running' && j.alive && <ScenarioStrip gate={j.gate} />}
               {j.retry && <span className="text-muted"> retry</span>}
             </li>
           ))}
@@ -272,18 +274,16 @@ function EntryRow({ repo, entry, now, children }) {
 function HistoryRow({ row }) {
   const ev = row.evidence;
   let detail = null;
-  if (ev?.kind === 'receipt') {
+  if (row.fullGate?.state === 'failed') {
+    detail = fullGateFailure(row.fullGate);
+  } else if (ev?.kind === 'receipt') {
     detail = `${ev.unit?.pass ?? '?'} unit pass · ${ev.playtest?.scenarios ?? '?'} scenarios, ${ev.playtest?.checks ?? '?'} checks${ev.playtest?.retried?.length ? ` · retried ${ev.playtest.retried.join(', ')}` : ''}`;
   } else if (ev?.kind === 'failure') {
-    const parts = [];
-    if (ev.unit?.state === 'failed') parts.push(ev.unit.fail != null ? `${ev.unit.fail} unit fail` : `unit ${ev.unit.reason || 'failed'}`);
-    if (ev.failedScenarios.length) parts.push(`failed: ${ev.failedScenarios.join(', ')}`);
-    if (ev.skippedScenarios) parts.push(`${ev.skippedScenarios} skipped`);
-    detail = parts.join(' · ') || 'no failing scenario recorded';
+    detail = fullGateFailure({ state: 'failed', evidence: ev }) || 'no failing scenario recorded';
   } else if (ev?.kind === 'aborted') {
     detail = ev.reason || 'stopped before recording a result';
   }
-  const detailColor = row.state === 'failed' ? HUE.red : row.state === 'stopped' ? HUE.orange : NEUTRAL;
+  const detailColor = row.state === 'failed' || row.fullGate?.state === 'failed' ? HUE.red : row.state === 'stopped' ? HUE.orange : NEUTRAL;
   return (
     <tr className="border-t border-gray-800 align-top">
       <td className="py-1.5 pr-3"><Badge state={row.state} /></td>
@@ -333,8 +333,9 @@ function Numbers({ s, now }) {
   const trainGate = s.train?.active && s.train.gate?.found ? s.train.gate : null;
   // Since the full gate moved after staging, the gate with live progress is
   // usually the one deciding production, not the train's.
-  const fullGate = !trainGate && s.staging.fullGate?.gate?.found ? s.staging.fullGate.gate : null;
-  const gate = trainGate || fullGate;
+  const fullGate = !trainGate && (s.staging.fullGate?.gate?.found
+    ? s.staging.fullGate : s.fullGates?.find((j) => j.gate?.found));
+  const gate = trainGate || fullGate?.gate;
   const left = s.train?.active && s.typical && Number.isFinite(s.train.elapsedMs) ? s.typical.medianMs - s.train.elapsedMs : null;
   const prodAge = s.production?.at ? now - Date.parse(s.production.at) : null;
   const oldestAge = s.oldestWaiting?.at ? now - Date.parse(s.oldestWaiting.at) : null;
@@ -352,7 +353,7 @@ function Numbers({ s, now }) {
           sub={`production ${short(s.production.commit)}${Number.isFinite(prodAge) ? ` · ${formatDuration(prodAge)} old` : ''}`} />
       )}
       {gate && (
-        <Tile label={fullGate ? 'Full gate' : 'This gate'} value={`${gate.counts.passed + gate.counts.failed}/${gate.counts.total}`}
+        <Tile label={fullGate ? `Full gate · ${short(fullGate.commit)}` : 'This gate'} value={`${gate.counts.passed + gate.counts.failed}/${gate.counts.total}`}
           color={gate.counts.failed || gate.unit.state === 'failed' ? HUE.red : undefined}
           sub={trainGate && Number.isFinite(left) ? (left > 0 ? `a median train ends in ${formatDuration(left)}` : `${formatDuration(-left)} past the median train`) : 'scenarios done'} />
       )}
@@ -382,6 +383,8 @@ function Car({ entry }) {
 /** The whole line at a glance: what waits, what is being gated, what staging and production serve. */
 function Track({ s, now }) {
   const t = s.train;
+  const last = t || s.history?.[0];
+  const stagingUrl = safeArtifactLink(s.staging.url);
   const stale = s.health?.code === 'stale';
   const stagedAge = s.staging.stagedAt ? now - Date.parse(s.staging.stagedAt) : null;
   const prodAge = s.production?.at ? now - Date.parse(s.production.at) : null;
@@ -399,19 +402,20 @@ function Track({ s, now }) {
             <WithChecks checks={t.withChecks} />
             <ScenarioStrip gate={t.gate} />
           </div>
-        ) : t ? (
+        ) : last ? (
           <div className="space-y-1">
             <p className="text-sm text-gray-200">
-              Last train <Badge state={t.state} /> <span className="text-muted">{formatAgo(t.endedAt, now)}</span>
+              Last train <Badge state={last.interrupted ? 'stopped' : last.state} /> <span className="text-muted">{formatAgo(last.endedAt || last.at, now)}</span>
             </p>
-            <WithChecks checks={t.withChecks} />
+            <WithChecks checks={t?.withChecks} />
           </div>
         ) : <p className="text-sm text-muted">No train has run.</p>}
       </Stop>
-      <Stop title="Staging">
+      <Stop title={s.staging.disputed ? 'Staging (check build)' : 'Staging'}>
+        {s.staging.disputed && <p className="text-xs" style={{ color: HUE.orange }}>Records disagree</p>}
         <p className="font-mono text-sm text-gray-100">{short(s.staging.commit) || '—'}</p>
         {Number.isFinite(stagedAge) && <p className="text-xs" style={{ color: stale ? HUE.red : NEUTRAL }} title={s.staging.stagedAt}>{formatDuration(stagedAge)} old</p>}
-        {s.staging.url && <a className="inline-flex min-h-11 items-center text-xs text-link hover:underline" href={s.staging.url} target="_blank" rel="noreferrer">open staging</a>}
+        {stagingUrl && <a className="inline-flex min-h-11 items-center text-xs text-link hover:underline" href={stagingUrl} target="_blank" rel="noreferrer">open staging</a>}
       </Stop>
       {s.production && (
         <Stop title="Production">
@@ -448,6 +452,7 @@ function HeldGroup({ repo, group, now }) {
 
 function TrainState({ s, now }) {
   const t = s.train;
+  const stagingUrl = safeArtifactLink(s.staging.url);
   return (
     <div className="space-y-6">
       <HealthBanner health={s.health} />
@@ -504,7 +509,7 @@ function TrainState({ s, now }) {
       <div className="flex flex-wrap items-center gap-x-4 text-xs text-muted">
         {s.conductor && <span>conductor {s.conductor.pid} <Badge state={s.conductor.alive ? 'passed' : 'pending'}>{s.conductor.alive ? 'running' : 'not running'}</Badge></span>}
         {t?.candidate && <span className="font-mono">{t.candidate}</span>}
-        {s.staging.url && <a className="inline-flex min-h-11 items-center text-link hover:underline" href={new URL('build.json', s.staging.url).href} target="_blank" rel="noreferrer">build.json</a>}
+        {stagingUrl && <a className="inline-flex min-h-11 items-center text-link hover:underline" href={new URL('build.json', stagingUrl).href} target="_blank" rel="noreferrer">build.json</a>}
         {t?.log?.length > 0 && (
           <details className="w-full">
             <summary className="inline-flex min-h-11 cursor-pointer items-center">train.log</summary>
@@ -530,56 +535,63 @@ function useTabVerdict(isActive, repo, health) {
   }, [isActive, repo, health?.level]);
 }
 
+// Clear obsolete results on failure or navigation. A cancelled request must
+// never resurrect an old polling loop, including after a StrictMode cleanup.
+export function useTrainPoll(active, repo = '') {
+  const [result, setResult] = useState(null);
+  useEffect(() => {
+    setResult(null);
+    if (!active) return undefined;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer;
+    const load = async () => {
+      let delay = POLL_IDLE_MS;
+      try {
+        const data = await fetchTrains({ repo, signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) });
+        if (signal.aborted) return;
+        if (repo && data.repo !== repo) throw new Error('Train response names another repository');
+        setResult({ repo, data });
+        if (data.train?.active || data.staging?.fullGate?.pending || data.fullGates?.length) delay = POLL_ACTIVE_MS;
+      } catch (error) {
+        if (signal.aborted) return;
+        setResult({ repo, error: error.message || 'Train status unavailable' });
+      }
+      timer = setTimeout(load, delay);
+    };
+    load();
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [active, repo]);
+  return active && result?.repo === repo ? result : {};
+}
+
 export default function ReleaseTrains({ isActive }) {
-  const [repo, setRepo] = useState(() => readTrainsRepo(window.location.search));
-  const [index, setIndex] = useState(null);
-  const [state, setState] = useState(null);
-  const [error, setError] = useState('');
+  const [selection, setSelection] = useState(() => readTrainsRepo(window.location.search));
+  const { data: index, error: indexError } = useTrainPoll(isActive);
+  const repo = selection || (index?.trains?.length === 1 ? index.trains[0].repo : '');
+  const { data: state, error: detailError } = useTrainPoll(isActive && Boolean(repo), repo);
+  const error = detailError || indexError;
   const [now, setNow] = useState(Date.now());
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    const onPop = () => setRepo(readTrainsRepo(window.location.search));
+    const onPop = () => setSelection(readTrainsRepo(window.location.search));
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
   useEffect(() => {
-    if (!isActive) return undefined;
-    const controller = new AbortController();
-    fetchTrains({ signal: controller.signal }).then((data) => {
-      setIndex(data);
-      // One train and no repo named: open it rather than a list of one.
-      if (!repo && data.trains?.length === 1) setRepo(data.trains[0].repo);
-    }).catch((e) => { if (e.name !== 'AbortError') setError(e.message); });
-    return () => controller.abort();
-  }, [isActive, repo]);
-
-  useEffect(() => {
     if (!isActive || !repo) return undefined;
-    let timer = null;
-    let controller = null;
-    const load = () => {
-      controller = new AbortController();
-      fetchTrains({ repo, signal: controller.signal }).then((data) => {
-        setState(data); setError(''); setNow(Date.now());
-        timer = setTimeout(load, data.train?.active || data.staging?.fullGate?.pending ? POLL_ACTIVE_MS : POLL_IDLE_MS);
-      }).catch((e) => {
-        if (e.name === 'AbortError') return;
-        setError(e.message);
-        timer = setTimeout(load, POLL_IDLE_MS);
-      });
-    };
-    load();
-    // Elapsed time moves between polls.
+    setNow(Date.now());
     const tick = setInterval(() => setNow(Date.now()), 1000);
-    return () => { clearTimeout(timer); clearInterval(tick); controller?.abort(); };
+    return () => clearInterval(tick);
   }, [isActive, repo]);
 
   const choose = useCallback((name) => {
-    setRepo(name); setState(null);
+    if (name === repo) return;
+    setSelection(name);
     window.history.pushState({ tab: 'trains' }, '', trainsHref(name, BASE));
-  }, []);
+  }, [repo]);
 
   const copyLink = useCallback(() => {
     const href = new URL(trainsHref(repo, BASE), window.location.origin).href;
@@ -590,7 +602,7 @@ export default function ReleaseTrains({ isActive }) {
 
   // Keep the elapsed figure live between polls.
   const live = state?.train?.active && Number.isFinite(state.train.elapsedMs)
-    ? { ...state, train: { ...state.train, elapsedMs: state.train.elapsedMs + (now - Date.parse(state.generatedAt)) } }
+    ? { ...state, train: { ...state.train, elapsedMs: state.train.elapsedMs + Math.max(0, now - Date.parse(state.generatedAt)) } }
     : state;
 
   return (

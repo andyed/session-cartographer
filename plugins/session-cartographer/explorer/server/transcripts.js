@@ -1,6 +1,8 @@
-import { join, resolve, sep } from 'path';
+import { defaultAntigravityRoots as antigravityBrainRoots } from '../../scripts/antigravity-source.js';
+import { cursorTranscriptRoots, listCursorTranscripts } from '../../scripts/cursor-source.js';
+import { basename, join, resolve, sep } from 'path';
 import { homedir } from 'os';
-import { existsSync, readdirSync, statSync } from 'fs';
+import { existsSync, readdirSync } from 'fs';
 import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
@@ -9,21 +11,15 @@ import { listCodexRollouts } from '../../scripts/codex-call-evidence.js';
 import { isCompressedTranscript, readTranscriptText } from '../../scripts/transcript-file.js';
 
 const CURSOR_SOURCE = resolve(fileURLToPath(import.meta.url), '..', '..', '..', 'scripts', 'cursor-source.js');
-const CURSOR_SQLITE_PREFIX = 'cursor-sqlite:';
+const AGY_SOURCE = fileURLToPath(new URL('../../scripts/antigravity-source.js', import.meta.url));
 
 export function isCursorSqliteLocator(value) {
   return typeof value === 'string' && /^cursor-sqlite:[0-9a-fA-F-]{8,}$/.test(value);
 }
 
-function antigravityBrainRoots(env = process.env, home = homedir()) {
-  if (env.CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR) {
-    return [resolve(env.CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR)];
-  }
-  return [
-    resolve(`${home}/.gemini/antigravity/brain`),
-    resolve(`${home}/.gemini/antigravity-ide/brain`),
-    resolve(`${home}/.gemini/antigravity-cli/brain`),
-  ];
+export function isSqliteLocator(value) {
+  return isCursorSqliteLocator(value)
+    || (typeof value === 'string' && /^antigravity-sqlite:[a-zA-Z0-9][a-zA-Z0-9._-]{0,255}$/.test(value));
 }
 
 export function transcriptRoots(env = process.env, home = homedir()) {
@@ -34,10 +30,7 @@ export function transcriptRoots(env = process.env, home = homedir()) {
     // root, isAllowedTranscriptPath() rejects every archived transcript.
     resolve(env.CARTOGRAPHER_CODEX_ARCHIVED_DIR || `${home}/.codex/archived_sessions`),
     ...antigravityBrainRoots(env, home),
-    resolve(env.CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR || `${home}/.cursor/projects`),
-    ...(env.CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR
-      ? []
-      : [resolve(env.CARTOGRAPHER_GROK_TRANSCRIPTS_DIR || `${home}/.grok/agent-host-daemon/projects`)]),
+    ...cursorTranscriptRoots(env, home).map(root => resolve(root)),
   ];
 }
 
@@ -93,6 +86,18 @@ function noiseSummary(content, noiseType) {
  * "empty".
  */
 export function readTranscriptEntries(file) {
+  if (isSqliteLocator(file) && file.startsWith('antigravity-sqlite:')) {
+    // FTS groups bodies by chunk, without individual step times. Keep the
+    // source visible and never assign a chunk's edit time to a message.
+    const output = execFileSync(process.execPath, [AGY_SOURCE, '--show', file, '--json'], {
+      encoding: 'utf8', timeout: 10_000, maxBuffer: 32 * 1024 * 1024,
+    });
+    const { conversationId, turns } = JSON.parse(output);
+    return turns.flatMap(({ chunk_index, user_body, agent_body }) =>
+      [['USER_INPUT', user_body], ['PLANNER_RESPONSE', agent_body]].flatMap(([type, body]) =>
+        body ? [{ type, sessionId: conversationId, step_index: 'fts-' + chunk_index + '-' + type,
+          content: '[SQLite history · chunk ' + chunk_index + ']\n' + body }] : []));
+  }
   if (isCursorSqliteLocator(file)) {
     // The SQLite store is not a transcript file. Reconstruct role/message
     // rows in a child process so the Explorer main thread never opens
@@ -204,7 +209,7 @@ export function resolveTranscriptPath(needle, { cache = resolutionCache, now = D
   if (!isResolvableNeedle(needle)) return '';
 
   const cached = cache.get(needle);
-  if (cached && (isCursorSqliteLocator(cached.path) || (cached.path ? existsSync(cached.path) : cached.until > now()))) {
+  if (cached && (isSqliteLocator(cached.path) || (cached.path ? existsSync(cached.path) : cached.until > now()))) {
     return cached.path;
   }
 
@@ -222,7 +227,7 @@ export function resolveTranscriptPath(needle, { cache = resolutionCache, now = D
       // find joins its root and the file with `/`, which a Windows root
       // (C:\…\archived_sessions) leaves half-converted. A sqlite locator is
       // not a filesystem path: resolve() would prefix the cwd and break open.
-      if (path && !isCursorSqliteLocator(path)) path = resolve(path);
+      if (path && !isSqliteLocator(path)) path = resolve(path);
     } catch {
       path = ''; // exit 1 is "not found", not a failure worth surfacing
     }
@@ -303,35 +308,9 @@ let cursorIndexCache = null;
 export function cursorSessionIndex({ env = process.env, home = homedir(), now = Date.now, force = false } = {}) {
   if (!force && cursorIndexCache && cursorIndexCache.until > now()) return cursorIndexCache.map;
 
-  const roots = env.CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR
-    ? [resolve(env.CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR)]
-    : [
-      resolve(`${home}/.cursor/projects`),
-      resolve(env.CARTOGRAPHER_GROK_TRANSCRIPTS_DIR || `${home}/.grok/agent-host-daemon/projects`),
-    ];
-  const map = new Map();
-  for (const root of roots) {
-    let projects;
-    try { projects = readdirSync(root, { withFileTypes: true }); } catch { continue; }
-    for (const project of projects) {
-      if (!project.isDirectory()) continue;
-      const transcripts = join(root, project.name, 'agent-transcripts');
-      let sessions;
-      try { sessions = readdirSync(transcripts, { withFileTypes: true }); } catch { continue; }
-      for (const session of sessions) {
-        if (!session.isDirectory()) continue;
-        const candidate = join(transcripts, session.name, `${session.name}.jsonl`);
-        if (!existsSync(candidate)) continue;
-        const prev = map.get(session.name);
-        if (prev) {
-          try {
-            if (statSync(candidate).mtimeMs < statSync(prev).mtimeMs) continue;
-          } catch { continue; }
-        }
-        map.set(session.name, candidate);
-      }
-    }
-  }
+  const [cursor, grok] = cursorTranscriptRoots(env, home);
+  const roots = { ...env, CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR: cursor, CARTOGRAPHER_GROK_TRANSCRIPTS_DIR: grok };
+  const map = new Map(listCursorTranscripts(null, roots).map(file => [basename(file, '.jsonl'), resolve(file)]));
 
   cursorIndexCache = { map, until: now() + INDEX_TTL_MS };
   return map;

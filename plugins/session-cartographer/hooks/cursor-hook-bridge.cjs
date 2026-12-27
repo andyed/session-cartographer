@@ -64,7 +64,7 @@ function rawEventName(payload) {
 
 function resolveSessionId(payload, env = process.env) {
   const p = (payload && typeof payload === 'object') ? payload : {};
-  return firstResolved(p.session_id, p.conversation_id, env.CARTOGRAPHER_SESSION_ID);
+  return firstResolved(p.session_id, p.conversation_id, env.CARTOGRAPHER_SESSION_ID, env.CURSOR_CONVERSATION_ID);
 }
 
 function defaultResponse(eventName, sessionId) {
@@ -151,7 +151,7 @@ function translateInput(cursorPayload, env = process.env) {
       ? cur.workspaceRoots[0]
       : '');
   const rawEvent = rawEventName(cur);
-  const sessionId = resolveSessionId(cur);
+  const sessionId = resolveSessionId(cur, env);
   const toolInput = (cur.tool_input && typeof cur.tool_input === 'object') ? cur.tool_input : {};
   const rawToolName = firstString(cur.tool_name, cur.toolName);
 
@@ -309,6 +309,7 @@ function dedupKey(translated) {
 }
 
 function alreadyLogged(translated, stateDir) {
+  if (!isResolved(translated.session_id)) return { skip: false, commit() {} };
   const keys = [];
   const id = firstString(translated.tool_use_id);
   if (id) keys.push('id:' + id);
@@ -316,19 +317,21 @@ function alreadyLogged(translated, stateDir) {
   if (pathOrBash) keys.push(pathOrBash);
   if (!keys.length) return { skip: false, commit() {} };
   const dir = path.join(stateDir, 'cursor-dedup');
-  const files = keys.map((key) => path.join(dir, crypto.createHash('sha256').update(key).digest('hex').slice(0, 32)));
-  try {
-    for (const file of files) {
+  const files = keys.map((key) => path.join(dir, crypto.createHash('sha256')
+    .update(JSON.stringify([translated.session_id, key])).digest('hex').slice(0, 32)));
+  for (const file of files) {
+    try {
       const age = Date.now() - fs.statSync(file).mtimeMs;
       if (age >= 0 && age < DEDUP_TTL_MS) return { skip: true, commit() {} };
-    }
-  } catch {}
+    } catch {} // An unseen tool id can still have a matching afterShellExecution.
+  }
   return {
     skip: false,
     commit() {
       try {
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-        keys.forEach((key, i) => { fs.writeFileSync(files[i], key, { mode: 0o600 }); });
+        // The digest and mtime suffice. The key can contain a full command.
+        for (const file of files) fs.writeFileSync(file, '', { mode: 0o600 });
         pruneDedupDir(dir);
       } catch {}
     },
@@ -464,6 +467,12 @@ async function main(args = process.argv.slice(2), opts = {}) {
       emit(defaultResponse(eventName, sessionId));
       return 0;
     }
+  }
+
+  // Match the shell logger's opt-in before inspecting files or writing markers.
+  if (name === 'log-tool-use.sh' && env.CARTOGRAPHER_LOG_TOOL_USE !== 'true') {
+    emit(defaultResponse(eventName, sessionId));
+    return 0;
   }
 
   const stateDir = opts.stateDir || defaultStateDir(env);

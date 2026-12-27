@@ -41,7 +41,9 @@ export function createTrainsHandler({ root, env = process.env, readState = readT
       if (!wanted) {
         // The index: every repo with a train, and a one-line state for each.
         const trains = await Promise.all(known.map(async ({ repo, path: repoPath }) => {
-          const s = await readState(repoPath);
+          let s;
+          try { s = await readState(repoPath); } catch (error) { console.error('[trains]', repo, error.message); }
+          if (!s) return { repo, state: 'unavailable', health: { level: 'amber', code: 'unavailable' } };
           return {
             repo,
             state: s?.train?.active ? s.train.state : 'idle',

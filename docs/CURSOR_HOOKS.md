@@ -17,7 +17,7 @@ session milestones. `~/.cursor/hooks.json` was absent. Cursor can load Claude
 Code plugin hooks; that is the likely path for those Write rows. The first native Cursor payload is still the fixture until a live event
 proves a field. Do not invent field names the live payload does not carry.
 
-## What already works, and what does not
+## Historical baseline
 
 | Surface | 2026-12-19 state |
 |---|---|
@@ -122,8 +122,16 @@ Cartographer's own recall text.
 
 Hot hooks append to the five searched logs through `cartographer_append` and
 call `index-event.sh`. They do not open `state.vscdb`. One jq parse. No
-Python. Catch-up on another agent's `sessionStart` still runs
-`retro-index.sh --provider cursor` for composers the hooks missed.
+Python. With automatic catch-up enabled, startup on another host also queues
+Cursor/Grok and Antigravity when their transcript roots are present. Workers
+share a lock, drain waiting requests and use separate provider cooldowns.
+`CARTOGRAPHER_AUTO_CATCHUP=0` disables that startup work. An explicit
+`catch-up-transcripts.sh --provider cursor` stays scoped.
+
+Tool logging requires `CARTOGRAPHER_LOG_TOOL_USE=true` before the bridge
+checks edit paths or writes duplicate markers. These are empty files named by
+a session-scoped digest. A missing tool id marker still allows the alternate
+command or file signature to match.
 
 ## Notes
 
@@ -142,13 +150,14 @@ prints them for the model and moves them to `delivered/`. Cursor's
 
 ## Model and usage
 
-`model` on the hook payload is the composer model for that event. Persist it
-on the indexed turn when `index-event.sh` learns an optional `model` field.
-Until then the adapter can emit it and Qdrant will drop it.
+`model` on the hook payload is the composer model for that event. The transcript
+indexer retains the adapter's `model` and `requested_model` separately.
+Only the latter describes a Grok daemon request. See CURSOR_HISTORY.md
+for the sources and fallback rules.
 
 Token counts stay off `summary`. Write them only when the payload or a later
-read-only SQLite catch-up has finite non-zero `inputTokens` and
-`outputTokens`. Empty usage is a recorded gap, not a zero. Explorer session
+read-only SQLite catch-up has finite nonnegative `inputTokens` and
+`outputTokens` with at least one positive value. Empty usage is a recorded gap, not a zero. Explorer session
 card totals are this slice only after the indexed turn actually carries the
 numbers.
 

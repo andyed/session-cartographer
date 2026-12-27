@@ -135,7 +135,7 @@ UNCLAIMED — tracked files changed in the window that no logged session edited
   js/config/flag-registry.js   changed 18m ago · mentioned by codex 01a107bc (no events logged) (189×, transcript 1m ago)
 ```
 
-- **SILENT** lists Codex transcripts written in the window whose session has no
+- **SILENT** lists Codex and Antigravity transcripts written in the window whose session has no
   events, and checks that `~/.codex/config.toml` trusts the hook file the
   installed Codex plugin declares. An untrusted hook file is the usual cause:
   Codex records trust per hook file and definition hash and skips the rest
@@ -146,7 +146,9 @@ UNCLAIMED — tracked files changed in the window that no logged session edited
   sub-thread (`guardian_review`, a spawned agent): it fires no hooks of its own
   and its parent's hooks did log, so it is counted under the parent rather than
   listed as a session the log missed. A parent marked `(not logged)` is the one
-  to look at.
+  to look at. Antigravity groups silent children by their recorded parent in
+  its conversation database. Children with logged edits stay on the roster
+  so their file collisions remain visible.
 - **UNCLAIMED** lists tracked files in the project's repo (`--project`, else
   the cwd's repo) changed inside the window with no logged edit. Evidence, best
   first: a logged command that named the file just before it changed (an edit

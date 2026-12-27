@@ -55,15 +55,10 @@ CLAUDE_TRANSCRIPTS="${CARTOGRAPHER_CLAUDE_TRANSCRIPTS_DIR:-${CARTOGRAPHER_TRANSC
 CODEX_TRANSCRIPTS="${CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR:-$HOME/.codex/sessions}"
 # Codex archives sessions rather than deleting them; index that root too.
 CODEX_ARCHIVED="${CARTOGRAPHER_CODEX_ARCHIVED_DIR:-$HOME/.codex/archived_sessions}"
-CURSOR_TRANSCRIPTS="${CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR:-$HOME/.cursor/projects}"
-if [ -n "${CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR:-}" ]; then
-  GROK_TRANSCRIPTS=""
-else
-  GROK_TRANSCRIPTS="${CARTOGRAPHER_GROK_TRANSCRIPTS_DIR:-$HOME/.grok/agent-host-daemon/projects}"
-fi
 ANTIGRAVITY_DIRS=()
 if [ -n "${CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR:-}" ]; then
-  IFS=':' read -r -a _ag_parts <<< "$CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR"
+  case "${OSTYPE:-}" in msys*|cygwin*) _ag_sep=';' ;; *) _ag_sep=':' ;; esac
+  IFS="$_ag_sep" read -r -a _ag_parts <<< "$CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR"
   for _ag_dir in "${_ag_parts[@]}"; do
     [ -n "$_ag_dir" ] && ANTIGRAVITY_DIRS+=("$_ag_dir")
   done
@@ -227,17 +222,12 @@ discover_transcripts() {
         done
     fi
     if [ "$PROVIDER_FILTER" = "all" ] || [ "$PROVIDER_FILTER" = "cursor" ]; then
-        for _cursor_root in "$CURSOR_TRANSCRIPTS" "$GROK_TRANSCRIPTS"; do
-            [ -n "$_cursor_root" ] && [ -d "$_cursor_root" ] || continue
-            find "$_cursor_root" -mindepth 4 -maxdepth 4 -path "*/agent-transcripts/*/*.jsonl" -type f "${FIND_ARGS[@]}" -print 2>/dev/null | \
-            while IFS= read -r path; do printf 'cursor\t%s\n' "$path"; done
-        done
-        # Composers that never wrote JSONL still live in state.vscdb. JSONL
-        # wins when both exist, so this walk only emits cursor-sqlite: ids.
-        node "$CURSOR_SOURCE" --sqlite-only 2>/dev/null | \
+        # One discovery owner selects the newest copy before a deterministic
+        # event id is upserted. Report list failures across process substitution.
+        node "$CURSOR_SOURCE" --list --limit-days "$LIMIT_DAYS" 2>/dev/null | \
         while IFS= read -r locator; do
             [ -n "$locator" ] && printf 'cursor\t%s\n' "$locator"
-        done
+        done || { echo "Cursor discovery failed" >&2; echo cursor >> "$FAILED_FILE"; }
     fi
 }
 
@@ -376,7 +366,10 @@ while IFS=$'\t' read -r provider transcript; do
     # Cursor adds SQLite lastUpdatedAt and bubble count so a JSONL reindex
     # picks up model and timestamps without waiting for the file mtime.
     if [ "$provider" = "cursor" ]; then
-        progress_key="$provider $session_id $transcript_mtime ${cursor_updated:-0} ${cursor_bubbles:-0} $project_dir"
+        # Refresh checkpoints written before single-source discovery. A
+        # different selected path can carry the same whole-second mtime.
+        selected=$(printf '%s' "$transcript" | cksum | awk '{print $1}')
+        progress_key="$provider $session_id $transcript_mtime ${cursor_updated:-0} ${cursor_bubbles:-0} $project_dir v2:$selected"
     else
         progress_key="$provider $session_id $transcript_mtime $project_dir"
     fi
@@ -401,9 +394,14 @@ while IFS=$'\t' read -r provider transcript; do
     # recorded path in either spelling.
     emit_turns() {
         if [ "$provider" = "cursor" ]; then
-            node "$CURSOR_SOURCE" --turns "$transcript" --project "$project_dir"
+            node "$CURSOR_SOURCE" --turns "$transcript" --project "$project_dir" --strict
         else
-            transcript_rows "$transcript" | awk -f "$turn_grouper" \
+            # The AGY grouper extracts fields rather than parsing JSON. Reject
+            # a damaged row before any prefix can be indexed as a complete log.
+            if [ "$provider" = antigravity ]; then
+                node "$SCRIPT_DIR/antigravity-source.js" --validate "$transcript" || return 1
+            fi
+            transcript_rows "$transcript" | CARTO_AGY_TRANSCRIPT="$transcript" awk -f "$turn_grouper" \
                 -v sid="$session_id" -v proj="$project_dir" -v tpath="$transcript"
         fi
     }
@@ -418,6 +416,13 @@ while IFS=$'\t' read -r provider transcript; do
         fi
     done
 
+    # pipefail covers an adapter which died before writing its first turn,
+    # or after writing only a prefix. Indexer failures are counted above.
+    if [ "$?" -ne 0 ]; then
+        echo "Warning: transcript extraction failed: $provider $session_id" >&2
+        echo "$provider $session_id" >> "$FAILED_FILE"
+        continue
+    fi
     if [ -s "$SESSION_FAILED_FILE" ]; then
         echo "Warning: indexing failed for one or more turns; session left uncheckpointed: $session_id" >&2
         continue

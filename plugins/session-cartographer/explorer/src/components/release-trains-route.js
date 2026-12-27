@@ -71,7 +71,12 @@ export const HEALTH_WORD = { red: 'not shipping', amber: 'needs attention', gree
 export function healthHeadline(h) {
   if (!h) return '';
   switch (h.code) {
-    case 'stuck': return `${plural(h.queued, 'branch')} queued and no train is running`;
+    case 'unavailable': return 'Train status unavailable';
+    case 'no-history': return 'No train result recorded yet';
+    case 'staging-disputed': return 'Staging records disagree. Check the deployed build';
+    case 'full-gate-missing': return 'No full gate result or pending job found for staging';
+    case 'worker-stopped': return 'The full gate worker stopped with a newer job queued';
+    case 'stuck': return !h.queued ? 'The train stopped before finishing' : `${plural(h.queued, 'branch')} queued and no train is running`;
     case 'stale': return `Nothing has reached staging for ${formatDuration(h.sinceStagedMs)}`;
     case 'failing': return `The last ${h.misses} trains did not stage`;
     case 'last-missed': return h.active ? 'The last train did not stage; another is out' : 'The last train did not stage';
@@ -80,7 +85,11 @@ export function healthHeadline(h) {
     case 'held': return `${plural(h.held, 'branch')} held`;
     case 'duplicates': return `${plural(h.duplicates, 'branch')} queued twice`;
     case 'moving': return h.active ? 'A train is out; the last one staged' : 'Branches are queued; the last train staged';
-    default: return 'Nothing waiting; the last train staged';
+    case 'idle':
+      if (h.fullGate === 'queued' || h.fullGate === 'waiting') return 'The last train staged. Its full gate is waiting';
+      if (h.fullGate === 'running') return 'The last train staged. Its full gate is running';
+      return 'Nothing waiting; the last train staged';
+    default: return 'Train status unavailable';
   }
 }
 
@@ -135,11 +144,7 @@ export function trainStateLabel(state) {
   }
 }
 
-/**
- * May production take what staging serves? One sentence from the full-gate
- * job for that commit (`staging.fullGate` in the contract). The full gate runs
- * after staging and decides only this.
- */
+/** Describe the recorded job. Only the producer can authorize promotion. */
 export function fullGateHeadline(job, now = Date.now()) {
   if (!job) return '';
   const sha = short(job.commit);
@@ -147,7 +152,7 @@ export function fullGateHeadline(job, now = Date.now()) {
   const stopped = (job.state === 'running' || job.state === 'waiting') && job.alive === false;
   if (stopped) return `Production may not take ${sha}: its full gate stopped without a result`;
   switch (job.state) {
-    case 'passed': return `Production may take ${sha}: the full gate passed${ago}`;
+    case 'passed': return `Full gate passed for ${sha}${ago}. ${job.evidence?.kind === 'receipt' ? 'Verify the current tree receipt before promotion.' : 'No matching commit receipt found. Production eligibility is unverified.'}`;
     case 'failed': return `Production may not take ${sha}: the full gate failed${ago}`;
     case 'running': return `Production waits for ${sha}: the full gate is running`;
     case 'waiting': case 'queued': return `Production waits for ${sha}: the full gate has not started`;
@@ -163,6 +168,9 @@ export function fullGateFailure(job) {
   const parts = [];
   if (ev?.unit?.state === 'failed') parts.push(ev.unit.fail != null ? `${ev.unit.fail} unit fail` : `unit ${ev.unit.reason || 'failed'}`);
   if (ev?.failedScenarios?.length) parts.push(`failed: ${ev.failedScenarios.join(', ')}`);
+  if (ev?.timedOut?.length) parts.push(`timed out: ${ev.timedOut.join(', ')}`);
+  if (ev?.unstable?.length) parts.push(`inconsistent: ${ev.unstable.join(', ')}`);
+  if (ev?.inconclusive?.length) parts.push(`inconclusive: ${ev.inconclusive.join(', ')}`);
   if (ev?.skippedScenarios) parts.push(`${ev.skippedScenarios} skipped`);
   return parts.join(' · ') || job.detail || '';
 }

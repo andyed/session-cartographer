@@ -228,7 +228,7 @@ describe('retro-index.sh --provider cursor', () => {
     assert.doesNotMatch(docs[0].summary, /secret\/token/);
     const progress = readFileSync(progressFile, 'utf8').trim().split('\n');
     assert.equal(progress.length, 1);
-    assert.match(progress[0], new RegExp(`^cursor ${SESSION} \\d+ 0 0 unknown$`));
+    assert.match(progress[0], new RegExp(`^cursor ${SESSION} \\d+ 0 0 unknown v2:\\d+$`));
 
     const skip = spawnSync('bash', [RETRO, '--provider', 'cursor'], {
       encoding: 'utf8',

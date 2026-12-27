@@ -141,7 +141,7 @@ function translateInput(agyPayload) {
       out.hook_event_name = 'PreToolUse';
       break;
     case 'PostToolUse':
-      out.hook_event_name = (hasError && out.tool_name === 'Bash') ? 'PostToolUseFailure' : 'PostToolUse';
+      out.hook_event_name = hasError ? 'PostToolUseFailure' : 'PostToolUse';
       if (hasError) out.error = agy.error;
       break;
     case 'Stop':

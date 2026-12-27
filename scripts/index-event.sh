@@ -192,6 +192,8 @@ record_rejection() {
   if [ -n "$row" ]; then cartographer_append "$REJECT_LOG" "$row" 2>/dev/null || true; fi
 }
 
+# Optional turn metadata never participates in the embedding text.
+TURN_META='{}'
 # Parse args or read from stdin
 if [ "$1" = "--event-id" ]; then
   # Arg mode
@@ -238,6 +240,17 @@ else
   PARENT_EVENT_ID=$(printf '%s' "$INPUT" | jq -r '.parent_event_id // empty')
   PROMPT_INTENT=$(printf '%s' "$INPUT" | jq -r '.prompt_intent // empty')
   PROVIDER=$(printf '%s' "$INPUT" | jq -r '.provider // empty')
+  if [ "$PROVIDER" = cursor ] && [ "$SOURCE" = transcript ]; then
+    TURN_META=$(printf '%s' "$INPUT" | jq -c '
+      ({model, requested_model} | with_entries(select(.value | type == "string" and length > 0 and length < 128)))
+      + (if (.timestamp_source | IN("file_mtime", "bubble", "envelope", "composer")) then {timestamp_source} else {} end)
+      + (if ([.input_tokens, .output_tokens] | all(type == "number" and isfinite and . >= 0 and . == floor) and any(. > 0))
+         then {input_tokens, output_tokens} else {} end)') || TURN_META='{}'
+  elif [ "$PROVIDER" = antigravity ] && [ "$SOURCE" = transcript ]; then
+    TURN_META=$(printf '%s' "$INPUT" | jq -c '
+      if (.excerpt | type == "boolean") and (.chunk_index | type == "number" and isfinite and . >= 0 and . == floor)
+      then {excerpt, chunk_index} else {} end') || TURN_META='{}'
+  fi
   TRANSCRIPT_PATH=$(printf '%s' "$INPUT" | jq -r '.transcript_path // empty')
   DEEPLINK=$(printf '%s' "$INPUT" | jq -r '.deeplink // empty')
   CANONICAL=$(printf '%s' "$INPUT" | jq -r 'if has("canonical") then (.canonical | tostring) else "" end')
@@ -372,6 +385,7 @@ PAYLOAD=$( { printf '%s\n' "$VECTOR"; printf '%s' "$TEXT" | jq -Rs .; } | jq -n 
   --arg cwd "$CWD" \
   --arg sess "$SESSION" \
   --arg provider "${PROVIDER:-}" \
+  --argjson turn_meta "$TURN_META" \
   --arg transcript_path "${TRANSCRIPT_PATH:-}" \
   --arg deeplink "${DEEPLINK:-}" \
   --arg canonical "${CANONICAL:-}" \
@@ -382,7 +396,7 @@ PAYLOAD=$( { printf '%s\n' "$VECTOR"; printf '%s' "$TEXT" | jq -Rs .; } | jq -n 
   --argjson salience "${SALIENCE:-0.5}" \
   --arg parent_id "${PARENT_EVENT_ID:-}" \
   --arg intent "${PROMPT_INTENT:-}" \
-  'input as $vec | input as $summ | {points: [{id: ($id | tonumber), vector: $vec, payload: ({event_id: $eid, source: $src, timestamp: $ts, project: $proj, cwd: $cwd, summary: $summ, session: $sess, salience: $salience} + (if $provider != "" then {provider: $provider} else {} end) + (if $transcript_path != "" then {transcript_path: $transcript_path} else {} end) + (if $deeplink != "" then {deeplink: $deeplink} else {} end) + (if $canonical != "" then {canonical: ($canonical == "true")} else {} end) + (if $noise_class != "" then {noise_class: $noise_class} else {} end) + (if $derived_from != null then {derived_from: $derived_from} else {} end) + (if $summary_hash != "" then {summary_hash: $summary_hash} else {} end) + (if $compaction_trigger != "" then {compaction_trigger: $compaction_trigger} else {} end) + (if $parent_id != "" then {parent_event_id: $parent_id} else {} end) + (if $intent != "" then {prompt_intent: $intent} else {} end))}]}') \
+  'input as $vec | input as $summ | {points: [{id: ($id | tonumber), vector: $vec, payload: ({event_id: $eid, source: $src, timestamp: $ts, project: $proj, cwd: $cwd, summary: $summ, session: $sess, salience: $salience} + $turn_meta + (if $provider != "" then {provider: $provider} else {} end) + (if $transcript_path != "" then {transcript_path: $transcript_path} else {} end) + (if $deeplink != "" then {deeplink: $deeplink} else {} end) + (if $canonical != "" then {canonical: ($canonical == "true")} else {} end) + (if $noise_class != "" then {noise_class: $noise_class} else {} end) + (if $derived_from != null then {derived_from: $derived_from} else {} end) + (if $summary_hash != "" then {summary_hash: $summary_hash} else {} end) + (if $compaction_trigger != "" then {compaction_trigger: $compaction_trigger} else {} end) + (if $parent_id != "" then {parent_event_id: $parent_id} else {} end) + (if $intent != "" then {prompt_intent: $intent} else {} end))}]}') \
   && [ -n "$PAYLOAD" ] || { fail_index "upsert_request_invalid"; exit $?; }
 
 printf '%s' "$PAYLOAD" | qdrant_curl -sf "${CURL_CALL[@]}" "$QDRANT_URL/collections/$COLLECTION/points?wait=true" \

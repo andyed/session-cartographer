@@ -1,12 +1,6 @@
-import { useEffect, useState } from 'react';
-import { fetchTrains } from '../api';
 import { NEUTRAL } from '../lib/palette.js';
-import { HEALTH_HUE } from './ReleaseTrains.jsx';
+import { HEALTH_HUE, useTrainPoll } from './ReleaseTrains.jsx';
 import { HEALTH_WORD, healthHeadline, worstHealth } from './release-trains-route.js';
-
-// The index reads a few small files per repository; a minute is often enough
-// for a signal whose red threshold is two hours.
-const POLL_MS = 60_000;
 
 /**
  * The release train's verdict, on every Explorer page: a dot in the level's
@@ -14,20 +8,8 @@ const POLL_MS = 60_000;
  * a corpus without one sees no change. With several trains it shows the worst.
  */
 export default function TrainsStatusLink({ current, onOpen }) {
-  const [trains, setTrains] = useState(null);
-  useEffect(() => {
-    let timer = null;
-    let controller = null;
-    const load = () => {
-      controller = new AbortController();
-      fetchTrains({ signal: controller.signal })
-        .then((data) => setTrains(data.trains || []))
-        .catch(() => {})
-        .finally(() => { timer = setTimeout(load, POLL_MS); });
-    };
-    load();
-    return () => { clearTimeout(timer); controller?.abort(); };
-  }, []);
+  const { data } = useTrainPoll(true);
+  const trains = data?.trains;
   const worst = worstHealth(trains);
   if (!trains?.length || !worst) return null;
   const level = worst.health.level;

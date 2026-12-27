@@ -30,6 +30,8 @@ import { isResolved } from './sentinels.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const PROVIDER = 'antigravity';
 const DEFAULT_TURN_BODY_MAX = 1200;
+const FTS_PREFIX = 'antigravity-sqlite:';
+const validId = id => typeof id === 'string' && isResolved(id) && /^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/.test(id);
 const GATE_OFF = '2.0';
 
 // Load node:sqlite once cleanly, suppressing the expected Node 22 ExperimentalWarning.
@@ -278,7 +280,9 @@ function cleanText(raw) {
 
 function clip(text, max) {
   const s = String(text ?? '');
-  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+  if (s.length <= max) return s;
+  if (max <= 1) return s.slice(0, max);
+  return s.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '') + '…';
 }
 
 function unquoteArg(val) {
@@ -472,22 +476,27 @@ export function inferAntigravityProject(
 }
 
 function readFtsChunks(db, conversationId) {
-  if (!tableExists(db, 'conversations_fts')) return [];
-  try {
-    return db.prepare(`
-      SELECT conversation_id, chunk_index, chunk_first_step, chunk_last_step,
-             last_modified_time, last_step_created_at, title, workspace, project,
-             user_body, agent_body
-        FROM conversations_fts
-       WHERE conversation_id = ?
-       ORDER BY chunk_index ASC
-    `).all(conversationId);
-  } catch {
-    return [];
-  }
+  return db.prepare(`
+    SELECT chunk_index, last_modified_time, last_step_created_at, project, user_body, agent_body
+      FROM conversations_fts
+     WHERE conversation_id = ?
+     ORDER BY chunk_index ASC
+  `).all(conversationId);
 }
 
-export function buildFtsTurns(conversationId, chunks, { project = 'unknown', timestamp = '', bodyMax = DEFAULT_TURN_BODY_MAX } = {}) {
+// FTS stores chunks of conversation, not ordered prompt/reply pairs. Keep
+// evidence from both speakers when the index has room for only an excerpt.
+function chunkSummary(user, agent, max) {
+  if (!user || !agent) return clip(user || agent, max);
+  const budget = Math.max(2, max - 1);
+  const userBudget = Math.min(user.length, Math.max(Math.floor(budget / 2), budget - agent.length));
+  return [clip(user, userBudget), clip(agent, budget - userBudget)].join(' ');
+}
+
+export function buildFtsTurns(conversationId, chunks, {
+  project = 'unknown', timestamp = '', bodyMax = DEFAULT_TURN_BODY_MAX, includeBodies = false,
+} = {}) {
+  if (!validId(conversationId)) return [];
   let fallbackTs = timestamp;
   for (const c of chunks) {
     if (!fallbackTs) {
@@ -498,8 +507,10 @@ export function buildFtsTurns(conversationId, chunks, { project = 'unknown', tim
   let idx = 0;
   for (const c of chunks) {
     if (Number(c.chunk_index) < 0) continue;
-    const parts = [cleanText(c.user_body), cleanText(c.agent_body)].filter(Boolean);
-    if (!parts.length) continue;
+    const user = cleanText(c.user_body);
+    const agent = cleanText(c.agent_body);
+    if (!user && !agent) continue;
+    const summary = chunkSummary(user, agent, bodyMax);
     idx += 1;
     const ts = normalizeTimestamp(c.last_step_created_at) || normalizeTimestamp(c.last_modified_time) || fallbackTs;
     turns.push({
@@ -508,8 +519,11 @@ export function buildFtsTurns(conversationId, chunks, { project = 'unknown', tim
       project,
       type: 'transcript',
       provider: PROVIDER,
-      summary: clip(parts.join(' '), bodyMax),
-      transcript_path: '',
+      summary,
+      excerpt: summary !== [user, agent].filter(Boolean).join(' '),
+      chunk_index: Number(c.chunk_index),
+      ...(includeBodies ? { user_body: user, agent_body: agent } : {}),
+      transcript_path: FTS_PREFIX + conversationId,
       session: conversationId,
       turn_idx: idx,
     });
@@ -523,11 +537,10 @@ function readJsonlTurns(transcriptPath, conversationId, project, bodyMax) {
     '-f', awkScript,
     '-v', `sid=${conversationId}`,
     '-v', `proj=${project}`,
-    '-v', `tpath=${transcriptPath}`,
     transcriptPath,
   ], {
     encoding: 'utf8',
-    env: { ...process.env, LC_ALL: 'C', TURN_BODY_MAX: String(bodyMax) },
+    env: { ...process.env, LC_ALL: 'C', CARTO_AGY_TRANSCRIPT: transcriptPath, TURN_BODY_MAX: String(bodyMax) },
     maxBuffer: 64 * 1024 * 1024,
   });
   if (res.status !== 0) return [];
@@ -549,7 +562,9 @@ function loadProgressSet(progressFile) {
 }
 
 function indexTurn(doc, { indexer, env = process.env }) {
-  const res = spawnSync(indexer, [], {
+  // Windows cannot spawn a shell script by its shebang.
+  const shell = process.platform === 'win32' && indexer.endsWith('.sh');
+  const res = spawnSync(shell ? 'bash' : indexer, shell ? [indexer.replaceAll('\\', '/')] : [], {
     input: JSON.stringify(doc),
     encoding: 'utf8',
     env: { ...env, PE_GATE_REJECT: env.PE_GATE_REJECT || GATE_OFF },
@@ -590,26 +605,28 @@ export function backfillPreJsonl({
   };
 
   const db = openDbReadOnly(dbPath);
-  if (!db) return receipt;
+  if (!db) return { ...receipt, error: 'Cannot open the Antigravity database read-only.' };
 
   const stateDir = path.join(devRoot, '.carto');
   const progressFile = path.join(stateDir, 'antigravity-sqlite-progress');
   const progressSet = fresh ? new Set() : loadProgressSet(progressFile);
-  if (write) {
-    fs.mkdirSync(stateDir, { recursive: true });
-    if (fresh) fs.writeFileSync(progressFile, '');
-  }
-
   const cutoffMs = sinceDays > 0 ? Date.now() - sinceDays * 86400e3 : 0;
   const resolveGitDir = makeGitProjectResolver();
   const nonProjects = nonProjectNames(env, devRoot);
   const metaMap = readConversationMeta(dbPath, { env, workspaceRoot: devRoot, resolveGitDir });
 
   try {
-    if (!tableExists(db, 'conversations_fts')) return receipt;
+    // Distinguish a readable empty store from an unavailable or incompatible
+    // one. Check the columns before any fresh run can clear old checkpoints.
+    db.prepare(`SELECT conversation_id, chunk_index, last_modified_time, last_step_created_at,
+                project, user_body, agent_body FROM conversations_fts LIMIT 0`).all();
     const ftsIds = db.prepare('SELECT DISTINCT conversation_id FROM conversations_fts ORDER BY conversation_id').all()
       .map((r) => String(r.conversation_id || '').trim())
-      .filter((cid) => isResolved(cid));
+      .filter(validId);
+    if (write) {
+      fs.mkdirSync(stateDir, { recursive: true });
+      if (fresh) fs.writeFileSync(progressFile, '');
+    }
 
     for (const cid of ftsIds) {
       receipt.conversations_seen += 1;
@@ -639,7 +656,9 @@ export function backfillPreJsonl({
       if (!project) project = 'unknown';
 
       const sig = String(tsMs || meta?.stepCount || chunks.length);
-      const progressKey = `antigravity-sqlite ${cid} ${sig} ${project}`;
+      // Upgrade older user-only excerpts and missing locators in place on
+      // the next explicit backfill, preserving event ids across the upgrade.
+      const progressKey = `antigravity-sqlite ${cid} ${sig} ${project} v2:${bodyMax}`;
       if (!fresh && progressSet.has(progressKey)) {
         receipt.skipped_checkpointed += 1;
         continue;
@@ -673,6 +692,8 @@ export function backfillPreJsonl({
         receipt.conversations_backfilled += 1;
       }
     }
+  } catch (error) {
+    receipt.error = `Cannot complete Antigravity backfill: ${error.message}`;
   } finally {
     db.close();
   }
@@ -687,10 +708,13 @@ export function showConversation(
     roots = defaultAntigravityRoots(),
     workspaceRoot = process.env.CARTOGRAPHER_DEV_DIR || path.join(os.homedir(), 'Documents', 'dev'),
     env = process.env,
-    bodyMax = 50000,
+    bodyMax,
   } = {},
 ) {
-  const transcriptPath = findAntigravityTranscript(conversationId, { roots });
+  const sqliteOnly = String(conversationId).startsWith(FTS_PREFIX);
+  if (sqliteOnly) conversationId = conversationId.slice(FTS_PREFIX.length);
+  if (!validId(conversationId)) return null;
+  const transcriptPath = sqliteOnly ? null : findAntigravityTranscript(conversationId, { roots });
   const metaMap = readConversationMeta(dbPath, { env, workspaceRoot });
   const meta = metaMap.get(conversationId) || null;
   const project = inferAntigravityProject(conversationId, transcriptPath || '', {
@@ -698,7 +722,7 @@ export function showConversation(
   });
 
   if (transcriptPath) {
-    const turns = readJsonlTurns(transcriptPath, conversationId, project, bodyMax);
+    const turns = readJsonlTurns(transcriptPath, conversationId, project, bodyMax ?? 50000);
     return { source: 'jsonl', conversationId, title: meta?.title || conversationId, project, transcriptPath, turns };
   }
 
@@ -710,12 +734,36 @@ export function showConversation(
     const turns = buildFtsTurns(conversationId, chunks, {
       project,
       timestamp: meta?.lastModifiedTime || '',
-      bodyMax,
+      bodyMax: bodyMax ?? Infinity,
+      includeBodies: true,
     });
     if (!turns.length) return null;
-    return { source: 'sqlite_fts', conversationId, title: meta?.title || conversationId, project, transcriptPath: '', turns };
+    return { source: 'sqlite_fts', conversationId, title: meta?.title || conversationId, project, transcriptPath: FTS_PREFIX + conversationId, turns };
+  } catch {
+    return null;
   } finally {
     db.close();
+  }
+}
+
+// A partial last row is normal while the host writes. Retry later instead
+// of permanently checkpointing a successfully parsed prefix.
+async function validateTranscript(file) {
+  const { createInterface } = await import('node:readline');
+  const input = fs.createReadStream(file, { encoding: 'utf8' });
+  let seen = false;
+  try {
+    for await (const line of createInterface({ input, crlfDelay: Infinity })) {
+      if (!line.trim()) continue;
+      const row = JSON.parse(line);
+      if (!row || typeof row.type !== 'string') return 1;
+      seen = true;
+    }
+    return seen ? 0 : 1;
+  } catch {
+    return 1;
+  } finally {
+    input.destroy();
   }
 }
 
@@ -726,6 +774,8 @@ export function main(argv = process.argv.slice(2)) {
     options: {
       project: { type: 'string' },
       show: { type: 'string' },
+      resolve: { type: 'string' },
+      validate: { type: 'string' },
       backfill: { type: 'boolean', default: false },
       write: { type: 'boolean', default: false },
       fresh: { type: 'boolean', default: false },
@@ -741,7 +791,9 @@ export function main(argv = process.argv.slice(2)) {
     process.stdout.write([
       'Usage:',
       '  antigravity-source.js --project <conversation-id> [transcript-path]',
-      '  antigravity-source.js --show <conversation-id> [--json]',
+      '  antigravity-source.js --show <conversation-id|antigravity-sqlite:id> [--json]',
+      '  antigravity-source.js --validate <transcript-path>',
+      '  antigravity-source.js --resolve antigravity-sqlite:<id>',
       '  antigravity-source.js --backfill [--write] [--since-days N] [--limit N] [--fresh] [--json]',
       '',
     ].join('\n'));
@@ -752,6 +804,8 @@ export function main(argv = process.argv.slice(2)) {
   const devRoot = path.resolve(process.env.CARTOGRAPHER_DEV_DIR || path.join(os.homedir(), 'Documents', 'dev'));
   const roots = defaultAntigravityRoots();
 
+  if (values.validate !== undefined) return validateTranscript(values.validate);
+
   if (values.project !== undefined) {
     const transcriptPath = positionals[0] || '';
     const project = inferAntigravityProject(values.project, transcriptPath, {
@@ -760,6 +814,23 @@ export function main(argv = process.argv.slice(2)) {
     });
     process.stdout.write(`${project}\n`);
     return 0;
+  }
+
+  if (values.resolve !== undefined) {
+    if (!values.resolve.startsWith(FTS_PREFIX)) return 1;
+    const id = values.resolve.slice(FTS_PREFIX.length);
+    if (!validId(id)) return 1;
+    const db = openDbReadOnly(dbPath);
+    if (!db) return 1;
+    try {
+      if (!buildFtsTurns(id, readFtsChunks(db, id)).length) return 1;
+      process.stdout.write(values.resolve + '\n');
+      return 0;
+    } catch {
+      return 1;
+    } finally {
+      db.close();
+    }
   }
 
   if (values.show !== undefined) {
@@ -774,7 +845,8 @@ export function main(argv = process.argv.slice(2)) {
     }
     process.stdout.write(`# ${shown.title} (antigravity/${shown.project}, source: ${shown.source})\n\n`);
     for (const t of shown.turns) {
-      process.stdout.write(`## Turn ${t.turn_idx} — ${t.timestamp || '?'}\n${t.summary}\n\n`);
+      const label = shown.source === 'sqlite_fts' ? `Chunk ${t.chunk_index}` : `Turn ${t.turn_idx}`;
+      process.stdout.write(`## ${label} — ${t.timestamp || '?'}\n${t.summary}\n\n`);
     }
     return 0;
   }
@@ -811,7 +883,8 @@ export function main(argv = process.argv.slice(2)) {
         + '\n',
       );
     }
-    return receipt.turns_failed > 0 ? 1 : 0;
+    if (receipt.error) process.stderr.write(`antigravity-source: ${receipt.error}\n`);
+    return receipt.error || receipt.turns_failed > 0 ? 1 : 0;
   }
 
   process.stderr.write('antigravity-source: specify --project, --show, or --backfill (see --help)\n');
@@ -821,5 +894,5 @@ export function main(argv = process.argv.slice(2)) {
 const invokedDirectly = process.argv[1]
   && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (invokedDirectly) {
-  process.exitCode = main();
+  Promise.resolve(main()).then(status => { process.exitCode = status; });
 }

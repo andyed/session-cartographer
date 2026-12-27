@@ -1081,6 +1081,8 @@ EOF
 
 case "$TOOL_NAME" in
   Edit|Write|apply_patch)
+    # A rejected edit names its intended target but supplies no evidence of a change.
+    [ "$HOOK_EVENT" = "PostToolUseFailure" ] && exit 0
     if [ "$TOOL_NAME" = "apply_patch" ]; then FILE_PATH=$PATCH_FILES; else FILE_PATH=$FILE_PATH_IN; fi
     [ -z "$FILE_PATH" ] && exit 0
     PRIMARY_FILE=${FILE_PATH%%,*}
