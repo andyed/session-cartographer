@@ -25,10 +25,16 @@ const STATUS_LABELS = {
   no_compatible_serve: 'no matching call',
 };
 const statusLabel = status => status ? STATUS_LABELS[status] || status : 'status not recorded';
-// A session read from the Codex transcript, not from the telemetry row.
+// A follow-up is evidence of later activity only. Never use its thread as the caller.
 const caller = call => call.provider || call.derived_provider;
 const callSession = call => call.session_id || call.derived_session_id || null;
 const isDerived = call => !call.session_id && Boolean(call.derived_session_id);
+const historySource = call => ({
+  codex_durable_invocation: 'Codex invocation ID',
+  codex_durable_result: 'Codex tool result',
+})[call.session_derivation];
+const markSource = call => historySource(call) ? 'Codex history' : 'transcript';
+const totalsSource = totals => totals.derived_from_history ? 'session records' : 'transcript';
 const isCallList = body => Array.isArray(body?.calls) && Boolean(body.totals) && Boolean(body.unplaced);
 const isCallDetail = body => Array.isArray(body?.rows) && Boolean(body.resolution);
 
@@ -94,10 +100,10 @@ function UsedMarker({ row }) {
   </span>;
 }
 
-function TranscriptUsedMarker({ row }) {
+function TranscriptUsedMarker({ row, source }) {
   if (row.used.length || !row.derived_used?.length) return null;
-  return <span className="rc-marker rc-used" title="The telemetry row carries no session. This session's transcript names the call and this result in mark_used.">
-    <span aria-hidden="true">✓ </span>marked used{row.rank !== null ? ` · rank ${row.rank}` : ''}<span className="rc-marker-note"> · per transcript</span>
+  return <span className="rc-marker rc-used" title="The session record names this call and result in mark_used.">
+    <span aria-hidden="true">✓ </span>marked used{row.rank !== null ? ` · rank ${row.rank}` : ''}<span className="rc-marker-note"> · per {source}</span>
   </span>;
 }
 
@@ -132,7 +138,7 @@ function ResultTime({ timestamp, callTime, rank }) {
   return <details className="rc-result-time"><summary aria-label={`Show exact time for rank ${rank ?? 'unknown'}: ${label}`} title={`${label} · ${exact}`}>{offset}</summary><time dateTime={new Date(timestamp).toISOString()} data-copy-content>{exact}</time></details>;
 }
 
-function ResultRow({ row, workspace, callTime, shared = {} }) {
+function ResultRow({ row, workspace, callTime, shared = {}, source }) {
   const range = episodeRange(row, callTime);
   const destination = episodeDestination(workspace, row.session_id, range);
   const Body = destination ? 'a' : 'div';
@@ -152,9 +158,9 @@ function ResultRow({ row, workspace, callTime, shared = {} }) {
       <div className="rc-markers">
         <ResultTime timestamp={row.event_timestamp} callTime={callTime} rank={row.rank} />
         <UsedMarker row={row} />
-        <TranscriptUsedMarker row={row} />
+        <TranscriptUsedMarker row={row} source={source} />
         {row.fetched.length > 0 && <span className="rc-marker rc-fetched" title="Redeemed with --get. Fetching is inspection, not a use mark.">fetched</span>}
-        {!row.fetched.length && row.derived_fetched?.length > 0 && <span className="rc-marker rc-fetched" title="Redeemed with get, per this session's transcript. Fetching is inspection, not a use mark.">fetched · per transcript</span>}
+        {!row.fetched.length && row.derived_fetched?.length > 0 && <span className="rc-marker rc-fetched" title="The session record names this call and result in get.">fetched · per {source}</span>}
         {row.session_id && !range && <span className="rc-meta">session {shortId(row.session_id)}</span>}
       </div>
     </div>
@@ -192,12 +198,25 @@ function CallResults({ call, workspace }) {
       {shared.source && <span data-shared-source={shared.source}>{shared.source}</span>}
     </div>}
     {Number.isFinite(call.timestamp) && rows.some(row => Number.isFinite(row.event_timestamp)) && <p className="rc-time-baseline rc-quiet">Time from search</p>}
-    {rows.length ? <ol aria-label={`Ranked results for “${call.query || call.call_id}”`}>{rows.map(row => <ResultRow key={row.event_id} row={row} workspace={workspace} callTime={call.timestamp} shared={shared} />)}</ol>
+    {rows.length ? <ol aria-label={`Ranked results for “${call.query || call.call_id}”`}>{rows.map(row => <ResultRow key={row.event_id} row={row} workspace={workspace} callTime={call.timestamp} shared={shared} source={markSource(detail.body.call || call)} />)}</ol>
       : <p className="rc-quiet">This call returned no results.</p>}
     {resolution.unresolved > 0 && <p className="rc-quiet">{plural(resolution.unresolved, 'result')} no longer resolve{resolution.unresolved === 1 ? 's' : ''} to a recorded event{resolution.index_status === 'unavailable' ? '; the semantic index did not answer' : resolution.index_status === 'disabled' ? '; the semantic index is off' : ''}. They stay listed at their served rank.</p>}
     <StrayMarks marks={stray} workspace={workspace} />
     </>}
   </section>;
+}
+
+function CallEvidence({ call }) {
+  if (isDerived(call)) return <span data-session-derivation={call.session_derivation} title={`Session ${call.derived_session_id}`}>
+    session from {historySource(call) || 'transcript'}
+  </span>;
+  const evidence = call.durable_evidence;
+  if (callSession(call) || !evidence) return null;
+  const { kind, fetched, used, thread_id: thread } = evidence;
+  return <span className="rc-warn-text" data-durable-evidence={kind} title={thread ? `Follow-up thread ${thread}` : undefined}>
+    {kind === 'followup' ? `Codex follow-up · ${plural(fetched, 'fetch', 'fetches')} · ${plural(used, 'use mark')}`
+      : kind === 'conflict' ? 'Conflicting Codex records' : 'Possible Codex history match'} · caller unconfirmed
+  </span>;
 }
 
 function CallRow({ call, workspace, expanded, onToggle, showAgent = true }) {
@@ -210,14 +229,14 @@ function CallRow({ call, workspace, expanded, onToggle, showAgent = true }) {
         <time dateTime={call.timestamp ? new Date(call.timestamp).toISOString() : undefined}>{call.timestamp ? stamp(call.timestamp) : 'time not recorded'}</time>
         <span>{call.purpose || 'purpose not recorded'}</span>
         {call.backend && <span>{call.backend}</span>}
-        {isDerived(call) && <span data-session-derivation={call.session_derivation} title={`The telemetry row carries no session. The session record for ${call.derived_session_id} holds this call.`}>session from transcript</span>}
+        <CallEvidence call={call} />
       </span>
       <span className="rc-call-counts">
         <span>{plural(call.served, 'result')}</span>
         <span className={call.used ? 'rc-used-count' : undefined}>{call.used} marked used{deep ? ` · deepest rank ${deep}` : ''}</span>
-        {call.derived_used > 0 && <span className="rc-used-count">{call.derived_used} marked used per transcript</span>}
+        {call.derived_used > 0 && <span className="rc-used-count">{call.derived_used} marked used per {markSource(call)}</span>}
         {call.fetched > 0 && <span>{call.fetched} fetched</span>}
-        {call.derived_fetched > 0 && <span>{call.derived_fetched} fetched per transcript</span>}
+        {call.derived_fetched > 0 && <span>{call.derived_fetched} fetched per {markSource(call)}</span>}
         {call.stray_marks > 0 && <span className="rc-warn-text">{plural(call.stray_marks, 'stray mark')}</span>}
       </span>
     </button>
@@ -253,9 +272,10 @@ export function SessionRecall({ workspace, session }) {
   const [expanded, toggle] = useExpanded(workspace);
   const recall = useRecall(isDemoMode ? null : `/api/memory/recall?${new URLSearchParams({ session: session.id })}`, `${session.id}:${refresh}`, isCallList);
   if (isDemoMode) return null;
-  const body = recall.body;
+  const body = recall.body?.session && recall.body.session !== session.id ? null : recall.body;
+  const related = body?.unconfirmed;
   const scanning = body?.transcript_attribution?.status === 'scanning';
-  if (!recall.error && (!body || (!body.calls.length && !body.unplaced.total && !scanning && body.transcript_attribution?.status !== 'incomplete'))) return null;
+  if (!recall.error && (!body || (!body.calls.length && !related?.total && !body.unplaced.total && !scanning && body.transcript_attribution?.status !== 'incomplete'))) return null;
   return <section className="rc-session" aria-label="Recall">
     <div className="rc-session-head"><h2>Recall</h2>{body?.totals.calls > 0 && <span>{plural(body.totals.calls, 'search', 'searches')}</span>}</div>
     {recall.loading && !body && <p className="rc-quiet" role="status">Reading recall telemetry…</p>}
@@ -263,8 +283,14 @@ export function SessionRecall({ workspace, session }) {
     {body && <>
       {body.transcript_attribution?.status === 'incomplete' && <p className="rc-quiet" role="status">Some session records could not be read. Only logged identities are shown.</p>}
       {scanning && <p className="rc-quiet" role="status">Session records are still being read. <button className="fw-link" onClick={() => setRefresh(n => n + 1)}>Read again</button></p>}
-      {body.totals.calls > 0 && <p className="rc-quiet">{body.totals.served} results served · {body.totals.used} marked used{body.totals.derived_used ? ` · ${body.totals.derived_used} marked used per transcript` : ''}{body.totals.fetched ? ` · ${body.totals.fetched} fetched` : ''}</p>}
+      {body.totals.calls > 0 && <p className="rc-quiet">{body.totals.served} results served · {body.totals.used} marked used{body.totals.derived_used ? ` · ${body.totals.derived_used} marked used per ${totalsSource(body.totals)}` : ''}{body.totals.fetched ? ` · ${body.totals.fetched} fetched` : ''}</p>}
       {body.totals.calls > 0 && <ul className="rc-calls">{body.calls.map(call => <CallRow key={call.call_id} call={call} workspace={workspace} expanded={expanded === call.call_id} onToggle={() => toggle(call.call_id)} />)}</ul>}
+      {related?.total > 0 && <section className="rc-group" aria-label="Unconfirmed calls">
+        <header className="rc-group-head"><h3>Unconfirmed calls</h3><span className="rc-quiet">{related.total}</span></header>
+        <p className="rc-quiet">This session named these calls in later fetches or use marks. The caller remains unknown, so session totals exclude them.</p>
+        <ul className="rc-calls">{related.calls.map(call => <CallRow key={call.call_id} call={call} workspace={workspace} expanded={expanded === call.call_id} onToggle={() => toggle(call.call_id)} />)}</ul>
+        {related.truncated > 0 && <p className="rc-quiet">Showing the latest {related.calls.length}.</p>}
+      </section>}
       <UnplacedMarks unplaced={body.unplaced} workspace={workspace} scope="made in this session" />
     </>}
   </section>;
@@ -317,7 +343,7 @@ export default function MemoryRecall({ workspace, onSession, hrefForSession, vie
     {!isDemoMode && recall.loading && !body && <p className="rc-quiet" role="status">Reading recall telemetry…</p>}
     {body && <>
       <p className="rc-totals" role="status">
-        {plural(body.totals.calls, 'call')} · {body.totals.attributed + (body.totals.derived || 0)} attributed to {plural(body.totals.sessions, 'session')}{body.totals.derived > 0 && `, ${body.totals.derived} from transcripts`} · <strong>{body.totals.unattributed} unattributed</strong> · {body.totals.served} results served · {body.totals.used} marked used{body.totals.derived_used > 0 && ` · ${body.totals.derived_used} marked used per transcript`}
+        {plural(body.totals.calls, 'call')} · {body.totals.attributed + (body.totals.derived || 0)} attributed to {plural(body.totals.sessions, 'session')}{body.totals.derived > 0 && `, ${body.totals.derived} from ${body.totals.derived_from_history ? 'session records' : 'transcripts'}`} · <strong>{body.totals.unattributed} unattributed</strong> · {body.totals.served} results served · {body.totals.used} marked used{body.totals.derived_used > 0 && ` · ${body.totals.derived_used} marked used per ${totalsSource(body.totals)}`}
         {body.unplaced.total > 0 && ` · ${plural(body.unplaced.total, 'mark')} with no call`}
       </p>
       {body.transcript_attribution?.status === 'incomplete' && <p className="fw-notice" role="status">Some session records could not be read. Only logged identities are shown.</p>}

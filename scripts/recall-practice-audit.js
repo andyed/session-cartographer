@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { buildRecallIndex, recordSession, timestampMs } from './recall-join.js';
+import { readCodexBindings } from './codex-bindings.js';
 import { readEvidenceCache } from './call-evidence-cache.js';
 import { listCallEvidenceTranscripts, scanCallEvidenceTranscript, foldCallEvidence } from './codex-call-evidence.js';
 
@@ -40,13 +41,13 @@ export function readAuditLog(file, required = true) {
 }
 
 export function buildPracticeAudit({ servedRows = [], accessRows = [], searchCallRows = [],
-  promptRows = [], callEvidence = null, since, until, sample = 3, seed = 'practice-v1' }) {
+  promptRows = [], callEvidence = null, codexBindings = null, since, until, sample = 3, seed = 'practice-v1' }) {
   if (!Number.isFinite(since) || !Number.isFinite(until) || since >= until) throw new Error('Expected since < until');
   if (!Number.isInteger(sample) || sample < 0 || sample > 100) throw new Error('sample must be an integer from 0 to 100');
   const inWindow = (row) => at(row) !== null && at(row) >= since && at(row) < until;
   // Do not let a later use make an earlier frozen window look more successful.
   const index = buildRecallIndex({ servedRows: servedRows.filter(inWindow),
-    accessRows: accessRows.filter(inWindow), searchCallRows: searchCallRows.filter(inWindow), callEvidence });
+    accessRows: accessRows.filter(inWindow), searchCallRows: searchCallRows.filter(inWindow), callEvidence, codexBindings });
   const calls = [...index.calls.values()].filter((call) => PURPOSES.has(call.purpose));
   const providers = {};
   const sessions = new Map();
@@ -226,6 +227,9 @@ export async function main(argv, env = process.env) {
       rolloutReceipts.push(item);
     }
     evidence = foldCallEvidence(scans);
+    inputs.codexBindings = readCodexBindings(files.searchCallRows);
+    if (inputs.codexBindings.errors.length) throw new Error('Unreadable Codex companion log');
+    sources.codexBindings = { as_of: inputs.codexBindings.history?.as_of ?? null, sha256: hash(JSON.stringify(inputs.codexBindings)) };
   }
   let report = buildPracticeAudit({ ...inputs, callEvidence: evidence, since, until,
     sample: Number(options.sample ?? 3), seed: options.seed ?? 'practice-v1' });
@@ -237,7 +241,7 @@ export async function main(argv, env = process.env) {
     log_snapshots_sha256: hash(JSON.stringify(sources)),
     // Version manifest, not a claim to hash every transcript's contents.
     transcript_versions_sha256: hash(JSON.stringify(rolloutReceipts)),
-    source_sha256: Object.fromEntries(['recall-practice-audit.js', 'recall-join.js', 'codex-call-evidence.js', 'cursor-call-evidence.js', 'call-evidence-cache.js', 'transcript-file.js']
+    source_sha256: Object.fromEntries(['recall-practice-audit.js', 'recall-join.js', 'codex-call-evidence.js', 'cursor-call-evidence.js', 'call-evidence-cache.js', 'codex-bindings.js', 'codex-durable-history.js', 'mcp-invocation.js', 'transcript-file.js']
       .map((name) => [name, hash(fs.readFileSync(new URL(name, import.meta.url)))])),
   };
   if (options.baseline) {

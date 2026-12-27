@@ -39,6 +39,7 @@
  * Readers that pass no evidence see the recorded join unchanged.
  */
 import { readFileSync } from 'node:fs';
+import { bindCodex } from './codex-bindings.js';
 import { isResolved } from './sentinels.js';
 
 export const USED_SOURCE = 'result_used';
@@ -216,7 +217,7 @@ export function deriveCallSessions(calls, evidence, searchCallRows = []) {
     }
     if (sessions.length === 1 && (!derivations || derivations.size <= 1)) {
       const method = evidence.derivations?.get(call.call_id) ?? evidence.derivation;
-      const provider = { codex_rollout: 'codex', antigravity_transcript: 'antigravity', cursor_agent_store: 'cursor' }[method];
+      const provider = { codex_rollout: 'codex', codex_durable_result: 'codex', codex_durable_invocation: 'codex', antigravity_transcript: 'antigravity', cursor_agent_store: 'cursor' }[method];
       if (isResolved(call.provider) && provider && call.provider !== provider) continue;
       if (!isResolved(call.provider) && provider) call.derived_provider = provider;
       call.derived_session_id = String(sessions[0]);
@@ -253,7 +254,7 @@ function derivedMarkRow(row, calls, servedRowByPair, evidence) {
  * searchCallRows add zero-result calls and fill fields the served rows lack;
  * they never override what the served rows recorded.
  */
-export function buildRecallIndex({ servedRows = [], accessRows = [], searchCallRows = [], callEvidence = null } = {}) {
+export function buildRecallIndex({ servedRows = [], accessRows = [], searchCallRows = [], callEvidence = null, codexBindings = null } = {}) {
   const { rows: served, keys: servedKeys } = exactServedPairs(servedRows);
   const { byPair } = indexExactAccesses(accessRows);
   const calls = new Map();
@@ -287,6 +288,8 @@ export function buildRecallIndex({ servedRows = [], accessRows = [], searchCallR
   }
 
   if (callEvidence?.unreadable?.length) callEvidence = null;
+  const durable = bindCodex({ calls, searchCallRows, accessRows, bindings: codexBindings, evidence: callEvidence, namedKey });
+  callEvidence = durable.evidence;
   if (callEvidence) deriveCallSessions(calls, callEvidence, searchCallRows);
 
   const unplaced = [];
@@ -311,7 +314,7 @@ export function buildRecallIndex({ servedRows = [], accessRows = [], searchCallR
     call.rows.sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || a.event_id.localeCompare(b.event_id));
     Object.assign(call, summarizeCall(call));
   }
-  return { calls, unplaced };
+  return { calls, unplaced, durableCandidates: durable.candidates };
 }
 
 /** Counts shown beside a call. `used` counts results, not marks: two touches of one row are one use. */

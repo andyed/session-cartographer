@@ -250,6 +250,35 @@ Handshakes observed with `CARTOGRAPHER_MCP_TRACE`:
   2026-07-28). On this server's `-32601` it falls back to `initialize` at
   `2025-11-25`, with `clientInfo {name: "claude-code"}`.
 
+## Codex invocation receipts
+
+For clients identified as Codex at initialization, the server appends one
+private receipt when `recall`, `orient`, `get` or `mark_used` finishes. The file
+is `.carto/mcp-invocations.jsonl` under the configured dev directory, or
+beside `CARTOGRAPHER_SEARCH_CALL_LOG` when set. A non-file search sink such
+as `/dev/null` disables receipts. A write failure leaves the tool response
+unchanged. An interrupted process can leave a search without a receipt.
+
+Each version 1 row carries the UTC start `timestamp`, `provider`, `tool`,
+a fresh random `invocation_id` and a `status` of `success`, `error` or
+`cancelled`. Completion order may differ from request order. A successful
+request alone does not establish ownership or use of a result.
+
+- `call_id` is minted by a search. A fetch or mark can instead carry a
+  `requested_call_id` matching Cartographer's generated CLI or MCP format.
+- `session_id` and `session_source` (`request` or `initialize`) appear only
+  for an explicit host identity. Environment fallbacks stay out of receipts.
+- `tool_call_id` is optional. The server accepts an `exec-` UUID or a
+  `call_` token with 12–128 letters, digits, underscores or hyphens from
+  `params` or `params._meta`. Compatible keys are `toolCallId`, `tool_call_id`,
+  `callId` and `call_id`, optionally prefixed with `openai/` or `codex/`.
+  Invalid or conflicting values are omitted. A host may supply none.
+
+The local UUID cannot identify a Codex thread. The server never substitutes
+a JSON-RPC ID, progress token or model argument for a host token. Receipts
+omit queries, event lists, argument bodies, results and error text. They
+leave model output and the existing search, served and access logs unchanged.
+
 ## Known limitations
 
 - **Missing client identity.** Each tools/call has its own identity across

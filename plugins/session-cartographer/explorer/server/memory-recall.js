@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { firstResolved, isResolved } from '../../scripts/sentinels.js';
 import { qdrantFetch } from '../../scripts/qdrant-auth.js';
+import { bindingPaths, readCodexBindings } from '../../scripts/codex-bindings.js';
 import { buildRecallIndex, parseJsonl } from '../../scripts/recall-join.js';
 import { eventEpochMs } from './event-time.js';
 import { internalsSourcePaths } from './internals-aggregate.js';
@@ -54,14 +55,19 @@ export function createRecallSource({ paths = internalsSourcePaths() } = {}) {
   let recorded = null;
   let derived = null;
   return function load({ evidence = null } = {}) {
-    const key = [paths.served, paths.access, paths.searchCalls].map(fileIdentity).join('|');
+    const key = [paths.served, paths.access, paths.searchCalls, ...bindingPaths(paths.searchCalls)].map(fileIdentity).join('|');
     if (logs?.key !== key) {
       const served = parseJsonl(paths.served);
       const access = parseJsonl(paths.access);
       const searchCalls = parseJsonl(paths.searchCalls);
       const coverage = Object.fromEntries([['served', served], ['access', access], ['searchCalls', searchCalls]]
         .map(([name, parsed]) => [name, { rows: parsed.validRows, malformedRows: parsed.malformedRows, exists: fileIdentity(paths[name]) !== 'missing' }]));
-      logs = { key, rows: { servedRows: served.rows, accessRows: access.rows, searchCallRows: searchCalls.rows }, coverage };
+      const codexBindings = readCodexBindings(paths.searchCalls);
+      if (codexBindings.history || codexBindings.receipts.length || codexBindings.errors.length) {
+        coverage.codex = { as_of: codexBindings.history?.as_of ?? null, durable_threads: codexBindings.history?.threads ?? 0,
+          invocation_receipts: codexBindings.receipts.length, errors: codexBindings.errors };
+      }
+      logs = { key, rows: { codexBindings, servedRows: served.rows, accessRows: access.rows, searchCallRows: searchCalls.rows }, coverage };
       recorded = null;
       derived = null;
     }
@@ -92,10 +98,11 @@ export async function loadRecall(source, callEvidence, { from = null, through = 
   else if (from !== null || through !== null) {
     candidates = [...base.index.calls.values()].filter((call) => (from === null || call.timestamp >= from) && (through === null || call.timestamp <= through));
   } else {
-    // A session's whole life: only its own rollout says which calls are its.
+    // Session evidence only bounds the scan. The join decides ownership.
     const own = await callEvidence.sessionMinted(session);
     if (own && own.status !== 'complete') return { ...base, transcript_attribution: { status: own.status } };
-    candidates = (own?.minted || []).map((id) => base.index.calls.get(id));
+    const ids = [...(own?.minted || []), ...(base.index.durableCandidates?.get(session) || [])];
+    candidates = ids.map((id) => base.index.calls.get(id));
   }
   const times = candidates.filter(unattributed).map((call) => call.timestamp);
   if (!times.length) return { ...base, transcript_attribution: { status: 'not-needed' } };
@@ -105,6 +112,7 @@ export async function loadRecall(source, callEvidence, { from = null, through = 
 }
 
 function callSummary(call) {
+  const evidence = !call.session_id && !call.derived_session_id && call.durable_evidence;
   return {
     call_id: call.call_id,
     timestamp: call.timestamp,
@@ -113,6 +121,14 @@ function callSummary(call) {
     session_id: call.session_id,
     derived_session_id: call.derived_session_id,
     session_derivation: call.session_derivation,
+    ...(call.invocation_id ? { invocation_id: call.invocation_id } : {}),
+    ...(call.invocation_source ? { invocation_source: call.invocation_source } : {}),
+    ...(evidence ? { durable_evidence: {
+      kind: evidence.kind,
+      ...(evidence.kind === 'followup' && evidence.thread_id ? { thread_id: evidence.thread_id } : {}),
+      fetched: evidence.fetched,
+      used: evidence.used,
+    } } : {}),
     ...(call.replay_copies ? { replay_copies: call.replay_copies } : {}),
     provider: call.provider,
     ...(call.derived_provider ? { derived_provider: call.derived_provider } : {}),
@@ -129,6 +145,7 @@ function callSummary(call) {
 }
 
 const purposeKey = (call) => call.purpose || '(none)';
+const newestFirst = (a, b) => (b.timestamp ?? -Infinity) - (a.timestamp ?? -Infinity) || a.call_id.localeCompare(b.call_id);
 
 /**
  * Calls in a window, newest first. A call with no session is listed with
@@ -139,11 +156,24 @@ const purposeKey = (call) => call.purpose || '(none)';
  */
 export function listRecallCalls({ index, coverage, transcript_attribution: transcriptAttribution = { status: 'off' } }, { from = null, through = null, session = null, purpose = null, limit = RECALL_CALL_LIMIT } = {}) {
   const inWindow = (t) => (from === null || (t !== null && t >= from)) && (through === null || (t !== null && t <= through));
-  const selected = [...index.calls.values()].filter((call) => (session === null || call.session_id === session || call.derived_session_id === session) && inWindow(call.timestamp));
+  const selected = [];
+  const followups = [];
+  for (const call of index.calls.values()) {
+    if (!inWindow(call.timestamp)) continue;
+    if (session === null || call.session_id === session || call.derived_session_id === session) {
+      selected.push(call);
+    } else if (!call.session_id && !call.derived_session_id && call.durable_evidence?.kind === 'followup'
+      && call.durable_evidence.thread_id === session && (!purpose || purposeKey(call) === purpose)) {
+      // A later fetch or use names the call, but cannot establish who ran it.
+      // Keep these rows outside session totals, facets and the owned call limit.
+      followups.push(call);
+    }
+  }
+  followups.sort(newestFirst);
   const purposes = {};
   for (const call of selected) purposes[purposeKey(call)] = (purposes[purposeKey(call)] || 0) + 1;
   const calls = (purpose ? selected.filter((call) => purposeKey(call) === purpose) : selected)
-    .sort((a, b) => (b.timestamp ?? -Infinity) - (a.timestamp ?? -Infinity) || a.call_id.localeCompare(b.call_id));
+    .sort(newestFirst);
   const attributed = calls.filter((call) => call.session_id !== null);
   const derived = calls.filter((call) => call.session_id === null && call.derived_session_id !== null);
   const sum = (field) => calls.reduce((total, call) => total + call[field], 0);
@@ -166,6 +196,7 @@ export function listRecallCalls({ index, coverage, transcript_attribution: trans
       calls: calls.length,
       attributed: attributed.length,
       derived: derived.length,
+      derived_from_history: derived.filter((call) => ['codex_durable_invocation', 'codex_durable_result'].includes(call.session_derivation)).length,
       unattributed: calls.length - attributed.length - derived.length,
       // Minted in more than one rollout: left unattributed, and counted here.
       derivation_conflicts: calls.filter((call) => call.derivation_conflict > 0).length,
@@ -179,6 +210,11 @@ export function listRecallCalls({ index, coverage, transcript_attribution: trans
     },
     calls: calls.slice(0, limit).map(callSummary),
     truncated: Math.max(0, calls.length - limit),
+    ...(session !== null ? { unconfirmed: {
+      total: followups.length,
+      calls: followups.slice(0, limit).map(callSummary),
+      truncated: Math.max(0, followups.length - limit),
+    } } : {}),
     unplaced: { total: marks.length, by_status: byStatus, marks: marks.slice(0, UNPLACED_LIMIT) },
     transcript_attribution: transcriptAttribution,
     coverage,

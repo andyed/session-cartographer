@@ -53,6 +53,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { CURSOR_CALL_DERIVATION, listCursorEvidenceTranscripts, scanCursorEvidence } from './cursor-call-evidence.js';
+import { readCodexBindings } from './codex-bindings.js';
 import { evidenceCachePath, readEvidenceCache, saveEvidenceCache } from './call-evidence-cache.js';
 import { isResolved } from './sentinels.js';
 import { canReadZstd, isCompressedTranscript, transcriptStream } from './transcript-file.js';
@@ -560,10 +561,14 @@ async function main(argv) {
   if (days !== 'all' && (!Number.isFinite(days) || days <= 0)) throw new Error('--days must be a positive number or "all"');
   const session = opt('session');
   const dev = process.env.CARTOGRAPHER_DEV_DIR || path.join(os.homedir(), 'Documents', 'dev');
+  const searchLog = process.env.CARTOGRAPHER_SEARCH_CALL_LOG || path.join(dev, '.carto', 'search-calls.jsonl');
+  const codexBindings = readCodexBindings(searchLog);
+  if (backfill && codexBindings.errors.length) throw new Error('Unreadable Codex companion log. Cache unchanged.');
   const logs = {
+    codexBindings,
     servedRows: parseJsonl(process.env.CARTOGRAPHER_SERVED_LOG || path.join(dev, 'served-log.jsonl')).rows,
     accessRows: parseJsonl(process.env.CARTOGRAPHER_ACCESS_LEDGER || path.join(dev, 'access-ledger.jsonl')).rows,
-    searchCallRows: parseJsonl(process.env.CARTOGRAPHER_SEARCH_CALL_LOG || path.join(dev, '.carto', 'search-calls.jsonl')).rows,
+    searchCallRows: parseJsonl(searchLog).rows,
   };
   const from = days === 'all' ? null : Date.now() - days * 24 * 60 * 60 * 1000;
   const files = listCallEvidenceTranscripts({ since: from });
@@ -579,6 +584,15 @@ async function main(argv) {
   const target = [...derived.calls.values()].filter((call) => inWindow(call) && call.purpose === 'mcp' && call.session_id === null);
   const one = target.filter((call) => call.derived_session_id !== null);
   const codexOne = one.filter((call) => call.session_derivation === CALL_DERIVATION);
+  const durable = target.filter(c => c.durable_evidence);
+  const byKind = kind => durable.filter(c => c.durable_evidence.kind === kind).length;
+  const durableStats = {
+    as_of: codexBindings.history?.as_of ?? null, threads: codexBindings.history?.threads ?? 0, errors: codexBindings.errors,
+    recovered_by_header: one.filter(c => c.session_derivation === 'codex_durable_result').length,
+    recovered_by_invocation: one.filter(c => c.session_derivation === 'codex_durable_invocation').length,
+    unconfirmed_followups: byKind('followup'), query_candidates: byKind('candidate'), conflicts: byKind('conflict'),
+    receipts: codexBindings.receipts.filter(r => inWindow({ timestamp: Date.parse(r.timestamp) })).length,
+  };
   const agyOne = one.filter((call) => call.session_derivation === ANTIGRAVITY_CALL_DERIVATION);
   const cursorOne = one.filter((call) => call.session_derivation === CURSOR_CALL_DERIVATION);
   const many = target.filter((call) => call.derivation_conflict > 0);
@@ -588,6 +602,7 @@ async function main(argv) {
   const agyUnreadable = evidence.unreadable.filter((u) => u.derivation === ANTIGRAVITY_CALL_DERIVATION).length;
   const report = {
     window_days: days,
+    codex_durable: durableStats,
     cache_hits: cache.size,
     ...(backfill ? { backfill: saveEvidenceCache(files, scans, derived.calls) } : {}),
     rollouts: {
@@ -604,7 +619,7 @@ async function main(argv) {
       unreadable: evidence.unreadable.filter(u => u.derivation === CURSOR_CALL_DERIVATION).length,
     },
     transcripts_scanned: evidence.rollouts,
-    complete: !evidence.unreadable.length,
+    complete: !evidence.unreadable.length && !codexBindings.errors.length,
     by_provider: Object.fromEntries(['codex', 'cursor', 'antigravity'].map(provider => {
       const calls = [...derived.calls.values()].filter(c => inWindow(c) && c.provider === provider && c.purpose === 'mcp');
       const recorded = calls.filter(c => c.session_id).length;
@@ -650,6 +665,9 @@ async function main(argv) {
     return;
   }
   if (!report.complete) console.log('Incomplete scan. No transcript attribution applied.');
+  if (durableStats.threads || durableStats.receipts || durableStats.errors.length) {
+    console.log('Codex durable history:', JSON.stringify(durableStats));
+  }
   if (report.backfill) console.log('Backfill saved ' + report.backfill.derived_calls + ' derived calls in ' + evidenceCachePath());
   const windowLabel = days === 'all' ? 'all time' : `last ${days} days`;
   console.log(`mcp recall calls, ${windowLabel}: ${report.mcp_calls}; recorded without a session: ${report.no_session}`);
