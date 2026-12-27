@@ -70,14 +70,14 @@ whatever it calls them.
 ```sh
 git push -u origin <branch>
 scripts/train.sh ready -m "<what it changes>"   # queue the branch; starts a train if none is out
-scripts/train.sh wait                           # exit 0 when staged, exit 1 when held, with the reason
+scripts/train.sh wait                           # exit 0 when staged or docs landed, exit 1 when held
 scripts/train.sh status                         # what staging serves, what is riding, queued and held
 ```
 
 | Command | What it does |
 |---|---|
 | `ready [<branch>] [-m "<note>"] [--with a,b]` | Queues a pushed branch and starts a conductor when none is running. `--with` names the test files or playtest scenarios that cover the change; the train runs them before it stages. A branch already on staging, or already riding at that commit, queues nothing. |
-| `wait [<branch>]` | Blocks until the branch is staged (exit 0) or held (exit 1). |
+| `wait [<branch>]` | Returns 0 for a staged branch or a docs-only landing on main. A docs landing leaves staging unchanged. Returns 1 for a held branch. |
 | `status [--json]` | Staging's commit, the running train and its state, riders, the queue, held branches and why. |
 | `drop <branch>` | Takes a branch off the queue or the held list. |
 | `run` | Runs trains in the foreground until the queue is empty. `ready` normally does this for you. |

@@ -403,7 +403,7 @@ test('state carries the verdict, production, held groups, the split fields and q
   assert.equal(s.queue.filter((e) => e.alsoRiding).length, 1);
   assert.equal(s.health.duplicates, 1);
   assert.equal(s.oldestWaiting.branch, 'retune/b');
-  assert.ok(s.recent.ended >= s.recent.staged);
+  assert.deepEqual([s.recent.ended, s.recent.staged], [1, 1]);
   // Still read-only: the train's folder holds what it held.
   assert.equal(fs.readdirSync(T).sort().join(','), before);
 });
@@ -512,7 +512,12 @@ test('full gate: passed is green, and a failure on a commit production already s
   const passed = stagedFixture(t, { state: 'passed', reason: '', pid: null });
   const s = await readTrainState(passed.repo, { now: AT, tempRoots: [passed.tmp] });
   assert.deepEqual([s.staging.fullGate.state, s.health.level, s.health.code], ['passed', 'green', 'idle']);
-  assert.equal(fullGateHeadline(s.staging.fullGate, AT), `Production may take ${SHA.c.slice(0, 8)}: the full gate passed 2 min ago`);
+  assert.equal(s.staging.fullGate.evidence, null);
+  assert.match(fullGateHeadline(s.staging.fullGate, AT), /Production eligibility is unverified/);
+  write(path.join(passed.R, 'treeC.json'), { tree: 'treeC', commit: SHA.c });
+  const withReceipt = await readTrainState(passed.repo, { now: AT, tempRoots: [passed.tmp] });
+  assert.match(fullGateHeadline(withReceipt.staging.fullGate, AT), /Verify the current tree receipt/);
+  assert.doesNotMatch(fullGateHeadline(withReceipt.staging.fullGate, AT), /Production may take/);
   assert.equal(fullGateFailure(s.staging.fullGate), '');
 
   const served = stagedFixture(t);
@@ -557,6 +562,7 @@ test('a merging train does not borrow the gate lock of a full gate running for a
   const { repo, T, R, tmp } = stagedFixture(t, { state: 'running', reason: '', pid: process.pid });
   write(path.join(R, '.active-gate'), `${process.pid} ${SHA.c.slice(0, 8)} 2026-12-23T12:02:00Z mav-${SHA.c.slice(0, 8)}-77-Fg02\n`);
   write(path.join(tmp, 'mav-gate.Fg02', 'plan'), 'bigfu\n3\nbigfu\nski\n');
+  write(path.join(T, 'conductor'), `${process.pid} 2026-12-23T12:55:00Z\n`);
   // train.sh opens a train with state merging and an empty commit, then staging.
   write(path.join(T, 'current.json'), { branch: 'release/train-20261223-125500', state: 'merging', conductor: 'f'.repeat(40), startedAt: '2026-12-23T12:55:00Z', reason: '', endedAt: '', commit: '' });
   write(path.join(T, 'riding', 'fix__b.json'), { branch: 'fix/b', head: '7'.repeat(40), at: '2026-12-23T12:54:00Z', with: 'title', stageTries: 1 });
@@ -633,4 +639,96 @@ test('--with log lines, job reasons and job shapes parse; missing ones stay empt
   assert.equal(fullGateHeadline(null), '');
   assert.match(fullGateHeadline({ commit: SHA.b, state: 'superseded' }), /a later staged commit covers it$/);
   assert.match(fullGateHeadline({ commit: SHA.b, state: 'waiting', alive: true }), /has not started$/);
+});
+
+test('a busy day and the last staged commit survive the 40-row display cap', async (t) => {
+  const { repo, T, tmp } = fixture(t);
+  const results = Array.from({ length: 48 }, (_, i) => ({
+    state: i < 7 ? 'staged' : 'failed', commit: '3'.repeat(40),
+    at: new Date(AT - (48 - i) * 60_000).toISOString(), candidate: 'run-' + i,
+  }));
+  write(path.join(T, 'history.jsonl'), ['null', '[]', '{malformed', ...results.map(r => JSON.stringify(r))].join('\n'));
+  write(path.join(T, 'train.log'), '');
+  const s = await readTrainState(repo, { now: AT, tempRoots: [tmp] });
+  assert.deepEqual([s.recent.ended, s.recent.staged], [48, 7]);
+  assert.deepEqual([s.history.length, s.stats.staged, s.health.misses], [40, 0, 41]);
+  assert.equal(s.staging.commit, '3'.repeat(40));
+  assert.equal(s.staging.candidate, 'run-6');
+  assert.equal(s.staging.source, 'history');
+});
+
+test('dead conductor and a removed PID file both defeat unfinished current.json', async (t) => {
+  const { repo, T, tmp } = fixture(t);
+  write(path.join(T, 'conductor'), String(DEAD_PID));
+  const read = () => readTrainState(repo, { now: AT, tempRoots: [tmp] });
+  const dead = await read();
+  assert.deepEqual([dead.train.active, dead.train.interrupted, dead.train.gate, dead.health.code], [false, true, null, 'stuck']);
+  assert.equal(dead.history[0].state, 'stopped');
+  fs.unlinkSync(path.join(T, 'conductor'));
+  fs.renameSync(path.join(T, 'riding', 'fix__a.json'), path.join(T, 'queue', 'fix__a.json'));
+  const cleaned = await read();
+  assert.deepEqual([cleaned.train.active, cleaned.queue.length, cleaned.health.code], [false, 3, 'stuck']);
+  assert.equal(health({ history: [] }).code, 'no-history');
+});
+
+test('a newer staging deployment cannot inherit the previous commit’s passing job', async (t) => {
+  const { repo, T, tmp } = stagedFixture(t, { state: 'passed' });
+  fs.appendFileSync(path.join(repo, '.git', 'release-log.jsonl'), JSON.stringify({ target: 'staging', commit: SHA.d, at: '2026-12-23T12:50:00Z' }) + '\n');
+  fs.appendFileSync(path.join(T, 'train.log'), `staged ${SHA.d.slice(0, 8)} -> https://example.test/surf/\n`);
+  write(path.join(T, 'full-gate', SHA.d + '.json'), { commit: SHA.d, state: 'failed' });
+  const s = await readTrainState(repo, { now: AT, tempRoots: [tmp] });
+  assert.deepEqual([s.staging.source, s.staging.commit, s.staging.candidate], ['release-log', SHA.d, null]);
+  assert.deepEqual([s.staging.fullGate.state, s.staging.disputed, s.health.code], ['failed', true, 'staging-disputed']);
+  assert.equal(s.history[0].fullGate.state, 'passed');
+});
+
+test('a missing submission and an orphaned older worker are visible', async (t) => {
+  const { repo, T, tmp } = stagedFixture(t);
+  const read = () => readTrainState(repo, { now: AT, tempRoots: [tmp] });
+  fs.unlinkSync(path.join(T, 'full-gate', SHA.c + '.json'));
+  assert.equal((await read()).health.code, 'full-gate-missing');
+  write(path.join(T, 'full-gate', SHA.c + '.json'), { commit: SHA.c, state: 'queued' });
+  write(path.join(T, 'full-gate', SHA.b + '.json'), { commit: SHA.b, state: 'running', pid: DEAD_PID });
+  const s = await read();
+  assert.equal(s.health.code, 'worker-stopped');
+  assert.equal(s.staging.fullGate.state, 'queued');
+});
+
+test('retained classifications override scenario exits in both staged and historical gates', async (t) => {
+  const { repo, R, tmp } = stagedFixture(t);
+  const failure = path.join(R, 'failed-' + SHA.c.slice(0, 8));
+  write(path.join(failure, 'scenarios.tsv'), 'a\t2\t1\tbigfu\nb\t2\t0\tbigfu\nc\t2\t1\tbigfu\nd\t2\t1\tbigfu\n');
+  write(path.join(failure, 'no-result.txt'), 'a\nb\n');
+  write(path.join(failure, 'unstable.txt'), 'a\n');
+  write(path.join(failure, 'timed-out.txt'), 'c\n');
+  const s = await readTrainState(repo, { now: AT, tempRoots: [tmp] });
+  const job = s.staging.fullGate;
+  assert.deepEqual(s.health.fullGateFailed, ['d']);
+  assert.deepEqual(s.history[0].fullGate.evidence, job.evidence);
+  assert.equal(s.history[0].state, 'staged');
+  assert.equal(fullGateFailure(job), 'failed: d · timed out: c · inconsistent: a · inconclusive: b');
+});
+
+test('unresolved sessions never become links and a new head is a distinct rider', async (t) => {
+  const { repo, T, tmp } = fixture(t);
+  write(path.join(T, 'queue', 'fix__a.json'), { branch: 'fix/a', head: SHA.d, session: 'unknown' });
+  const s = await readTrainState(repo, { now: AT, tempRoots: [tmp] });
+  assert.equal(s.queue.find(r => r.head === SHA.d).session, null);
+  assert.equal(s.health.duplicates, 0);
+  const job = normalizeFullGate({ commit: SHA.a, riders: [{ branch: 'fix/a', session: 'UNKNOWN' }] });
+  assert.equal(job.riders[0].session, null);
+});
+
+test('one unavailable train does not suppress healthy peers from the index', async () => {
+  const handler = createTrainsHandler({
+    discover: () => ['broken', 'surf'].map(repo => ({ repo, path: repo })),
+    readState: async repo => repo === 'broken' ? null : { queue: [], held: [], health: health() },
+  });
+  let body;
+  await handler({ method: 'GET', url: '/api/trains', headers: { host: '127.0.0.1:2527' } }, {
+    writeHead(status) { assert.equal(status, 200); },
+    end(raw) { body = JSON.parse(raw); },
+  });
+  assert.deepEqual(body.trains.map(r => [r.repo, r.health.code]), [['broken', 'unavailable'], ['surf', 'idle']]);
+  assert.equal(worstHealth(body.trains).repo, 'broken');
 });

@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { isResolved } from '../../scripts/sentinels.js';
 import { loadProjectRoadmap } from '../../scripts/roadmap-source.js';
 
 const execFileAsync = promisify(execFile);
@@ -50,6 +51,7 @@ const members = (value) => (Array.isArray(value) ? value.map(str) : str(value).s
 // `ready --with a,b`: the tests a session named for its branch, comma-separated.
 const withList = (value) => [...new Set((Array.isArray(value) ? value.map(str) : str(value).split(/[,\s]+/)).filter(Boolean))];
 const SESSION_ID = /^[\w-]{1,256}$/;
+const sessionId = (id) => typeof id === 'string' && isResolved(id) && SESSION_ID.test(id) ? id : null;
 
 /** Repositories under `root` whose main checkout holds a train directory. */
 export function discoverTrainRepos(root) {
@@ -90,7 +92,7 @@ export function normalizeEntry(raw, bucket) {
     branch: str(raw.branch),
     head: str(raw.head) || null,
     note: str(raw.note) || null,
-    session: SESSION_ID.test(str(raw.session)) ? str(raw.session) : null,
+    session: sessionId(raw.session),
     at: str(raw.at) || null,
     // Tests the session named with `ready --with`; the train runs every
     // rider's before it stages. Empty on trains that have no such option.
@@ -136,7 +138,9 @@ function logSection(logText, candidate) {
   if (candidate) {
     for (let i = lines.length - 1; i >= 0; i -= 1) if (lines[i].startsWith(`== ${candidate}`)) { start = i; break; }
   }
-  return start >= 0 ? lines.slice(start) : [];
+  if (start < 0) return [];
+  const next = lines.findIndex((line, i) => i > start && line.startsWith('== '));
+  return lines.slice(start, next < 0 ? undefined : next);
 }
 
 /** What staging serves, from the last `staged <sha> -> <url>` line. */
@@ -145,7 +149,10 @@ function stagingFromLog(logText) {
   const re = /^staged ([0-9a-f]{7,40}) -> (https?:\/\/\S+)/gm;
   let m; let last = null;
   while ((m = re.exec(logText))) last = m;
-  return last ? { url: last[2], loggedCommit: last[1] } : { url: null };
+  if (!last) return { url: null };
+  // Do not hand a malformed log URL to the view's build.json link.
+  try { return { url: new URL(last[2]).href, loggedCommit: last[1] }; }
+  catch { return { url: null, loggedCommit: last[1] }; }
 }
 
 function tempRoots() {
@@ -184,7 +191,7 @@ export function liveGate(section, { roots, group } = {}) {
   if (!dir) return { found: false, localFallbacks };
   const plan = (readText(path.join(dir, 'plan')) || '').split('\n').map((s) => s.trim()).filter(Boolean);
   const playHost = plan[0] || null;
-  const scenarios = plan.slice(3);
+  const scenarios = plan.slice(3).filter((name) => /^[\w.-]+$/.test(name));
   const results = [];
   for (const name of scenarios) {
     const row = readText(path.join(dir, `sc-${name}.tsv`));
@@ -321,7 +328,7 @@ function fullGateIndex(trainDir) {
   try { files = fs.readdirSync(dir).filter((f) => /^[0-9a-f]{40}\.json$/.test(f)); } catch {}
   for (const f of files) {
     const raw = readJson(path.join(dir, f));
-    if (raw && typeof raw === 'object' && str(raw.commit)) byCommit.set(str(raw.commit), raw);
+    if (raw?.commit === f.slice(0, -5)) byCommit.set(raw.commit, raw);
   }
   if (fullGateCache.size > 64) fullGateCache.clear();
   fullGateCache.set(dir, { mtime, byCommit });
@@ -336,7 +343,7 @@ export function fullGateDetail(reason) {
     .replace(/\b([0-9a-f]{8})[0-9a-f]{32}\b/g, '$1') || null;
 }
 
-const gateRider = (r) => ({ branch: str(r?.branch), session: SESSION_ID.test(str(r?.session)) ? str(r.session) : null, with: withList(r?.with) });
+const gateRider = (r) => ({ branch: str(r?.branch), session: sessionId(r?.session), with: withList(r?.with) });
 
 /** One job as the contract carries it. Liveness and progress are read fresh. */
 export function normalizeFullGate(raw, { receiptsDir, roots } = {}) {
@@ -346,7 +353,7 @@ export function normalizeFullGate(raw, { receiptsDir, roots } = {}) {
   const pending = FULL_GATE_PENDING.has(state);
   // The worker records its pid while it waits or runs; a pid that is gone
   // means the job stopped without a result and nothing will finish it.
-  const alive = state === 'waiting' || state === 'running' ? pidAlive(raw.pid) : null;
+  const alive = state === 'waiting' || state === 'running' ? pidAlive(raw.pid) === true : null;
   const job = {
     commit,
     candidate: str(raw.branch) || null,
@@ -396,16 +403,24 @@ function receiptIndex(receiptsDir) {
 }
 
 function evidenceFor(receiptsDir, commit, state) {
-  if (!commit) return null;
+  if (!/^[0-9a-f]{7,40}$/.test(commit)) return null;
   if (state === 'failed') {
     const dir = path.join(receiptsDir, `failed-${commit.slice(0, 8)}`);
     if (!isDir(dir)) return null;
     const rows = (readText(path.join(dir, 'scenarios.tsv')) || '').split('\n').filter(Boolean).map((r) => parseScenarioRow(r));
+    // The producer classifies retries separately. Even an exit-zero retry
+    // can be inconclusive when it did not recheck the original assertion.
+    const classified = (file) => members(readText(path.join(dir, file)));
+    const timedOut = classified('timed-out.txt');
+    const unstable = classified('unstable.txt');
+    const inconclusive = classified('no-result.txt').filter((n) => !unstable.includes(n) && !timedOut.includes(n));
+    const uncertain = new Set([...timedOut, ...unstable, ...inconclusive]);
     return {
       kind: 'failure',
+      timedOut, unstable, inconclusive,
       dir,
       unit: unitSummary(readText(path.join(dir, 'unit.log')), { finished: true }),
-      failedScenarios: rows.filter((r) => r.state === 'failed').map((r) => r.name),
+      failedScenarios: rows.filter((r) => r.state === 'failed' && !uncertain.has(r.name)).map((r) => r.name),
       skippedScenarios: rows.filter((r) => r.state === 'skipped').length,
       scenarioCount: rows.length,
     };
@@ -472,7 +487,7 @@ function abortedTrainsFromLog(logText, recorded, activeCandidate) {
   return out;
 }
 
-function history(trainDir, receiptsDir, logText = '', activeCandidate = '') {
+function history(trainDir, logText = '', activeCandidate = '') {
   const text = readText(path.join(trainDir, 'history.jsonl')) || '';
   const rows = [];
   const recorded = new Set();
@@ -480,6 +495,7 @@ function history(trainDir, receiptsDir, logText = '', activeCandidate = '') {
     if (!line.trim()) continue;
     try {
       const parsed = JSON.parse(line);
+      if (!parsed || typeof parsed.state !== 'string' || !parsed.state) continue;
       rows.push(parsed);
       if (parsed?.candidate) recorded.add(str(parsed.candidate));
     } catch {}
@@ -496,13 +512,12 @@ function history(trainDir, receiptsDir, logText = '', activeCandidate = '') {
       startedAt: startedMs ? new Date(startedMs).toISOString() : null,
       durationMs: startedMs && endedMs && endedMs >= startedMs ? endedMs - startedMs : null,
       members: members(r.members),
-      evidence: evidenceFor(receiptsDir, str(r.commit), state),
+      evidence: null,
       _sortMs: endedMs ?? startedMs ?? 0,
     };
   });
   const merged = [...mapped, ...abortedTrainsFromLog(logText, recorded, activeCandidate)]
-    .sort((a, b) => b._sortMs - a._sortMs)
-    .slice(0, HISTORY_LIMIT);
+    .sort((a, b) => b._sortMs - a._sortMs);
   for (const r of merged) delete r._sortMs;
   return merged;
 }
@@ -583,13 +598,18 @@ function resolveRoadmapLocales(repoPath, items) {
 /** gate.sh's lock: `<pid> <short sha> <started> <run group>`, while a gate runs. */
 function activeGateGroup(receiptsDir, commit) {
   const [pid, sha, , group] = (readText(path.join(receiptsDir, '.active-gate')) || '').trim().split(/\s+/);
-  if (!group || !pidAlive(pid)) return null;
-  if (commit && sha && !commit.startsWith(sha) && !sha.startsWith(commit.slice(0, 7))) return null;
+  if (!group || !pidAlive(pid) || !group.startsWith(`mav-${sha}-`)) return null;
+  if (!sha || !commit || !(commit.startsWith(sha) || sha.startsWith(commit))) return null;
   return group;
 }
 
 /** What production serves, from the repo's release log (`.git/release-log.jsonl`). */
 export function productionFromLog(text) {
+  return deployments(text).production;
+}
+
+function deployments(text) {
+  let staging = null;
   let prod = null;
   let stagingSince = 0;
   for (const line of str(text).split('\n')) {
@@ -597,9 +617,12 @@ export function productionFromLog(text) {
     let row = null;
     try { row = JSON.parse(line); } catch { continue; }
     if (row?.target === 'prod' && row.commit) { prod = { commit: str(row.commit), at: str(row.at) || null }; stagingSince = 0; }
-    else if (row?.target === 'staging' && prod) stagingSince += 1;
+    else if (row?.target === 'staging') {
+      if (prod) stagingSince += 1;
+      if (/^[0-9a-f]{7,40}$/.test(row.commit)) staging = { commit: str(row.commit), at: str(row.at) || null };
+    }
   }
-  return prod ? { ...prod, stagingDeploysSince: stagingSince } : null;
+  return { staging, production: prod ? { ...prod, stagingDeploysSince: stagingSince } : null };
 }
 
 /**
@@ -655,14 +678,14 @@ export function groupHeld(held) {
  * it), branches are held, or a branch is queued twice.
  */
 export function computeHealth({ now, staging, production, train, conductor, queue, riding, held, history: past }) {
-  const active = Boolean(train?.active);
+  const active = Boolean(train?.active && conductor?.alive);
   let misses = 0;
   for (const r of past) { if (r.state === 'staged') break; misses += 1; }
   const stagedMs = ms(staging?.stagedAt);
   const sinceStagedMs = stagedMs === null ? null : Math.max(0, now - stagedMs);
   const waiting = queue.length + riding.length + held.length;
   const duplicates = queue.filter((e) => e.alsoRiding).length;
-  const stuck = queue.length > 0 && !active && !conductor?.alive;
+  const stuck = !conductor?.alive && (queue.length + riding.length > 0 || train?.interrupted || train?.active);
   const stale = waiting > 0 && sinceStagedMs !== null && sinceStagedMs > STALE_STAGING_MS;
   // The full gate on what staging serves. Failed, or waiting/running under a
   // worker that is gone, means production cannot take the commit until
@@ -675,11 +698,15 @@ export function computeHealth({ now, staging, production, train, conductor, queu
   if (stuck) { level = 'red'; code = 'stuck'; }
   else if (stale) { level = 'red'; code = 'stale'; }
   else if (misses >= 2) { level = 'red'; code = 'failing'; }
+  else if (staging?.disputed) { level = 'amber'; code = 'staging-disputed'; }
   else if (misses === 1) { level = 'amber'; code = 'last-missed'; }
   else if (gateBlocks && fullGate.state === 'failed') { level = 'amber'; code = 'full-gate-failed'; }
   else if (gateBlocks) { level = 'amber'; code = 'full-gate-stopped'; }
+  else if (staging?.gateMissing && production?.commit !== staging.commit) { level = 'amber'; code = 'full-gate-missing'; }
+  else if (staging?.workerStopped) { level = 'amber'; code = 'worker-stopped'; }
   else if (held.length) { level = 'amber'; code = 'held'; }
   else if (duplicates) { level = 'amber'; code = 'duplicates'; }
+  else if (!past.length) { level = 'amber'; code = 'no-history'; }
   return {
     level, code, sinceStagedMs, misses,
     recentStates: past.slice(0, 5).map((r) => r.state),
@@ -705,31 +732,60 @@ export async function readTrainState(repoPath, { now = Date.now(), tempRoots: ro
 
   const currentEndedMs = current && typeof current === 'object' ? ms(current.endedAt) : null;
   const currentState = current && typeof current === 'object' ? str(current.state) : '';
-  const currentActive = Boolean(current?.branch) && !currentEndedMs && !['staged', 'failed', 'idle'].includes(currentState);
+  const unfinished = Boolean(current?.branch) && currentEndedMs === null &&
+    !['staged', 'failed', 'idle', 'stopped', 'blocked', 'empty'].includes(currentState);
+  // A killed conductor can leave current.json untouched. Its cleanup can
+  // also remove the PID file while returning the riders to the queue.
+  const interrupted = unfinished && !conductor?.alive;
+  const currentActive = unfinished && !interrupted;
 
   const queue = entries(trainDir, 'queue');
   const riding = entries(trainDir, 'riding');
   const held = entries(trainDir, 'held');
   const done = entries(trainDir, 'done').slice(0, 20);
-  const past = history(trainDir, receiptsDir, logText, currentActive ? str(current.branch) : '');
+  const all = history(trainDir, logText, currentActive ? str(current.branch) : '');
+  const past = all.slice(0, HISTORY_LIMIT);
   const typical = typicalDuration(past);
 
-  // What staging serves: the last staged train. train.log names the URL.
-  const lastStaged = past.find((r) => r.state === 'staged') || null;
-  const staging = { ...stagingFromLog(logText), commit: lastStaged?.commit || null, candidate: lastStaged?.candidate || null, stagedAt: lastStaged?.at || null };
+  // The deploy log is written before enqueue/finish and also records deploys
+  // outside a train. A no-op train can finish without deploying anything.
+  const { staging: deployed, production } = deployments(readText(path.join(repoPath, '.git', 'release-log.jsonl')));
+  const lastStaged = all.find((r) => r.state === 'staged');
+  const logged = stagingFromLog(logText);
+  const commit = deployed?.commit || lastStaged?.commit || null;
+  const matched = commit && all.find((r) => r.state === 'staged' && r.commit === commit);
+  const staging = {
+    ...logged, commit, candidate: matched?.candidate || null,
+    stagedAt: deployed?.at || matched?.at || null,
+    source: deployed ? 'release-log' : matched ? 'history' : null,
+    disputed: Boolean((logged.loggedCommit && !commit?.startsWith(logged.loggedCommit))
+      || (lastStaged && deployed && deployed.commit !== lastStaged.commit)),
+  };
 
   // The full gate, per staged commit. A train with no `full-gate/` directory
   // has none: every field below is then null or empty.
   const jobs = fullGateIndex(trainDir);
   const gateOptions = { receiptsDir, roots };
   staging.fullGate = normalizeFullGate(jobs.get(staging.commit), gateOptions);
+  staging.gateMissing = Boolean(commit && !staging.fullGate?.state &&
+    (jobs.size || (current?.commit === commit && /(?:gate submitted|gate submission failed)/.test(current.reason))));
   for (const r of past) {
+    // Only the bounded detail rows need to open evidence. A successful
+    // staging run and a failed subsequent full gate are independent results.
+    r.evidence ??= evidenceFor(receiptsDir, r.commit, r.state);
     const job = r.state === 'staged' ? jobs.get(r.commit) : null;
-    r.fullGate = job ? { state: str(job.state) || null, updatedAt: str(job.updatedAt) || null, attempt: Number(job.attempt) || null } : null;
+    r.fullGate = job ? {
+      state: str(job.state) || null, updatedAt: str(job.updatedAt) || null, attempt: Number(job.attempt) || null,
+      detail: fullGateDetail(job.reason),
+      evidence: job.state === 'failed' ? evidenceFor(receiptsDir, r.commit, 'failed') : null,
+    } : null;
   }
   const fullGates = [...jobs.values()].filter((j) => FULL_GATE_PENDING.has(str(j.state)))
     .sort((a, b) => (ms(a.queuedAt) ?? 0) - (ms(b.queuedAt) ?? 0))
     .map((j) => (str(j.commit) === staging.commit ? staging.fullGate : normalizeFullGate(j, gateOptions)));
+
+  staging.workerStopped = Boolean(staging.fullGate?.state === 'queued' && fullGates.some((j) => j.alive === false)
+    && !fullGates.some((j) => j.alive === true));
 
   let train = null;
   if (current && typeof current === 'object' && current.branch) {
@@ -741,13 +797,13 @@ export async function readTrainState(repoPath, { now = Date.now(), tempRoots: ro
     train = {
       candidate: str(current.branch),
       state,
-      active,
+      active, interrupted,
       commit: str(current.commit) || null,
       startedAt: startedMs ? new Date(startedMs).toISOString() : null,
       endedAt: str(current.endedAt) || null,
       reason: str(current.reason) || null,
       members: members(current.members),
-      elapsedMs: startedMs ? (endedMs || now) - startedMs : null,
+      elapsedMs: startedMs && !interrupted ? (endedMs || now) - startedMs : null,
       // The gate lock is this train's only when it names this train's commit.
       // A train that is merging has no commit yet, and the lock then belongs
       // to a full gate running for an earlier staged commit.
@@ -758,9 +814,8 @@ export async function readTrainState(repoPath, { now = Date.now(), tempRoots: ro
   }
 
   // A branch queued again while it rides the train that is out.
-  for (const e of queue) e.alsoRiding = riding.some((r) => r.branch === e.branch);
-  const production = productionFromLog(readText(path.join(repoPath, '.git', 'release-log.jsonl')));
-  const ended = past.filter((r) => { const t = ms(r.at) ?? ms(r.startedAt); return t !== null && now - t <= RECENT_WINDOW_MS; });
+  for (const e of queue) e.alsoRiding = riding.some((r) => r.branch === e.branch && e.head && r.head === e.head);
+  const ended = all.filter((r) => { const t = ms(r.at); return t !== null && t <= now && now - t <= RECENT_WINDOW_MS; });
   const waitingEntries = [...queue, ...riding, ...held].filter((e) => ms(e.at) !== null).sort((a, b) => ms(a.at) - ms(b.at));
 
   const base = staging.commit;
@@ -774,7 +829,7 @@ export async function readTrainState(repoPath, { now = Date.now(), tempRoots: ro
     repo,
     repoPath,
     generatedAt: new Date(now).toISOString(),
-    health: computeHealth({ now, staging, production, train, conductor, queue, riding, held, history: past }),
+    health: computeHealth({ now, staging, production, train, conductor, queue, riding, held, history: all }),
     staging,
     production,
     conductor,

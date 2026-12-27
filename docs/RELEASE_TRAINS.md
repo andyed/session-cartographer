@@ -10,8 +10,8 @@ train is shipping, and what is in the way when it is not.
 A release train is a queue that several agent sessions push branches into. One
 process merges the ready branches, checks them once, deploys the result to
 staging and lands it on the main branch. A train may run a longer gate after
-staging that decides whether production may take the staged commit; the page
-shows that gate's result beside what staging serves.
+staging. The page shows that job's result beside the latest recorded deploy.
+Only the repository's promotion checks can confirm current eligibility.
 [RELEASE_TRAIN_GUIDE.md](RELEASE_TRAIN_GUIDE.md) covers the pattern, who needs
 one and how to build one.
 
@@ -20,7 +20,7 @@ one and how to build one.
 - **The person running several agent sessions on one repository.** Five
   sessions each report on their own branch; none of them reports on the queue.
   The page answers the questions that person has: did my change reach staging,
-  may production take it, is anything stuck, which branch is held and whose
+  did its full gate pass, is anything stuck, which branch is held and whose
   session is it. It opens on
   one sentence and a colour, so a glance is enough when the train is healthy.
 - **An agent that has just queued a branch, or is asked how the train is
@@ -60,8 +60,9 @@ script owns it.**
   only writer. Its files under `.git/release-train/` and `.git/gate-receipts/`
   are the record. Cartographer reads them and never writes there.
 - Cartographer is the session and event layer, and a train is live operational
-  state made of sessions' work: each queue entry names the session that readied
-  it, and the view links that session's Memory thread. So the view is a
+  state made of sessions' work. Where the queue entry names the session that
+  readied it, the view links that session's Memory thread. Missing IDs and
+  `unknown` render without a link. So the view is a
   Cartographer route, `/trains`, on the Explorer (127.0.0.1:2527).
 - Roadmaip is the plan: intent, phases, items. A train is delivery evidence,
   which the roadmaip spec keeps out of authored state. The two meet through the
@@ -81,9 +82,9 @@ while the view is open.
 
 | Level | Meaning | Causes, worst first |
 |---|---|---|
-| red, "not shipping" | Nothing is getting through | Branches queued and no train running; staging unchanged for two hours while branches wait; the last two or more trains did not stage |
-| amber, "needs attention" | Moving, but something needs a person | The last train did not stage; the full gate failed, or stopped without a result, on the commit staging serves; branches are held; a branch is queued while it already rides |
-| green, "shipping" | The last train staged and nothing is held | |
+| red, "not shipping" | Work is stuck | Missing or dead conductor with unfinished work, staging unchanged for two hours while branches wait, or at least two consecutive trains missed staging |
+| amber, "needs attention" | Check the evidence | Conflicting staging records, a missed train, missing or failed jobs, a stopped worker, held branches, a duplicate branch and head, or no usable history |
+| green, "shipping" | The last train staged and nothing is held | Production still has its own checks |
 
 The full gate turns the verdict amber and never red: staging still takes
 fixes while production waits. It stops counting once production serves that
@@ -93,7 +94,7 @@ not a fault.
 Under the verdict: four numbers (trains staged of those that ended in 24 hours,
 the oldest branch waiting, staging deploys since production, the running gate's
 progress), then one line from queue to gate to staging to production, then one
-sentence on whether production may take what staging serves, then held
+sentence on the recorded full gate, then held
 branches grouped by cause, then the branches that finished: staged by a train,
 or landed on the main branch as docs only. `computeHealth` and `groupHeld` in
 `explorer/server/release-trains.js` own the rules; the sentences are written in
@@ -129,8 +130,9 @@ one renders as absent, not as an error.
                     (merging | staging | gating | staged | failed | blocked | stopped |
                     empty | "waiting for 15:00 PT to push and stage" | …),
                     startedAt, endedAt, reason, commit, members (space-separated).
-                    A train with no endedAt and a state other than staged, failed
-                    or idle is out now. `commit` is empty while it merges.
+                    An unfinished train needs a live conductor PID. If the PID
+                    is missing or dead, interrupted is true and active is false.
+                    `commit` is empty while it merges.
   queue/*.json      readied branches, one file each
   riding/*.json     branches on the train gating now
   held/*.json       branches held after a failed train or a red check
@@ -143,7 +145,8 @@ one renders as absent, not as an error.
                     `staged <sha> -> <url>` names the staging URL
   conductor         "<pid> <since>"
 .git/release-log.jsonl   one row per deploy: target (staging | prod | …), commit, at.
-                    Production's commit and age come from the last prod row.
+                    The last staging and prod rows identify the recorded deploys.
+                    The last staged train supplies staging when no deploy is logged.
 .git/gate-receipts/
   .active-gate      "<pid> <short sha> <started> <run group>" while a gate runs
   <tree>.json       a passing gate: tree, commit, gatedAt, unit{pass,fail,seconds},
@@ -168,8 +171,8 @@ them:
 | `stageTries` | How often the staging checks (build, smoke check, `--with` tests) could not run for it |
 | `check`, `checkReason`, `checkLog`, `checkedAt`, `checkPid` | A check run on the branch before it boards (`running \| pass \| fail \| error \| skipped`). Mavericks no longer runs one. |
 
-`alsoRiding` is the reader's own: a queued branch that already rides the train
-that is out.
+`alsoRiding` requires the same branch and head on the train and in the queue.
+A newer head can legitimately queue while the previous head rides.
 
 The page reads none of the other folders a train may keep beside these.
 Mavericks' train also writes `bin/`, `checks/`, `with-logs/` and
@@ -183,8 +186,11 @@ instead.
 Since 2026-12-22 mavericks' train stages after a build, a browser smoke check
 and each rider's `--with` tests. A separate worker
 (`scripts/train-full-gate.py`) then runs the whole gate on the staged commit.
-Its result holds no branch and fails no train. It decides one thing: whether
-production may take that commit.
+Its result holds no branch and fails no train. A passing job records what
+happened then. A later rerun can withdraw the tree receipt, and another
+commit may share the same tree. Cartographer neither runs the producer's
+promotion checks nor certifies a release. Verify the current tree receipt
+and production ancestry through the repository's promotion workflow.
 
 `full-gate/<commit>.json` is named by the full 40-character commit:
 
@@ -218,8 +224,12 @@ line in its `train.log` section: `--with checks: unit <files>; scenarios
 <names>`, `scenario <name>: exit <n>`, `unit: ℹ pass N ℹ fail N (exit <n>)`,
 and `--with failed: …` or `--with could not run: …`.
 
-`scenarios.tsv` rows are `name  attempts  exit  host`; exit `0` passed, `skip`
-was cancelled by the fail-fast gate after a unit failure, anything else failed.
+`scenarios.tsv` rows are `name  attempts  exit  host`. Exit `0` indicates a
+pass, and `skip` indicates early cancellation. Other exits indicate failures
+unless the producer lists the scenario in `timed-out.txt`, `unstable.txt` or
+`no-result.txt`. Those files also flag inconclusive retries with a zero exit.
+The view keeps those classifications separate from confirmed failures, both
+on the current job and in history.
 
 ### Live gate progress
 
@@ -234,6 +244,7 @@ finished scenario, `claimed-*` markers for running ones, `unit.log`
 directory is not on this machine the view says so and waits for the receipt.
 A train is given the lock's progress only when the lock names that train's
 commit, so a train that is still merging does not show the full gate's.
+If a newer job is queued, the running job's progress retains its own SHA.
 
 ## Contract: `carto.release-train/1`
 
@@ -241,23 +252,25 @@ commit, so a train that is still merging does not show the full gate's.
 
 `GET /api/trains?repo=<name>` → one repository's state; 404 with `known` for an
 unknown repo. Both refuse a foreign Host, Origin or cross-site fetch, as every
-UI-host route does.
+UI-host route does. The index marks an unreadable repository as
+`unavailable` and continues to list the others.
 
 ```jsonc
 {
   "contract": "carto.release-train/1",
   "repo": "mavericks", "repoPath": "…", "generatedAt": "ISO",
   "health":    { "level": "red|amber|green",
-                 "code": "stuck|stale|failing|last-missed|full-gate-failed|full-gate-stopped|held|duplicates|moving|idle",
+                 "code": "stuck|stale|failing|staging-disputed|last-missed|full-gate-failed|full-gate-stopped|full-gate-missing|worker-stopped|held|duplicates|no-history|moving|idle",
                  "sinceStagedMs", "misses", "recentStates": [], "lastFailed": ["scenario"],
                  "queued", "riding", "held", "duplicates", "active", "staleAfterMs",
                  "fullGate": "<staging.fullGate.state>" | null, "fullGateFailed": ["scenario"] },
-  "staging":   { "url", "commit", "candidate", "stagedAt", "loggedCommit",    // last staged train
-                 "fullGate": FullGate | null },                               // may production take it?
+  "staging":   { "url", "commit", "candidate", "stagedAt", "loggedCommit",
+                 "source": "release-log|history" | null, "disputed", "gateMissing", "workerStopped",
+                 "fullGate": FullGate | null },
   "production": { "commit", "at", "stagingDeploysSince" } | null,              // from release-log.jsonl
   "conductor": { "pid", "since", "alive" } | null,                           // alive: signal-0 probe
   "train": {                                                                  // current.json, or null
-    "candidate", "state", "active", "commit", "startedAt", "endedAt", "reason",
+    "candidate", "state", "active", "interrupted", "commit", "startedAt", "endedAt", "reason",
     "members": ["branch"], "elapsedMs",
     "gate": null | { "found": false, "localFallbacks": [] } | {
       "found": true, "playHost", "lanes", "unitHost", "cancelled", "localFallbacks": ["scenario"],
@@ -277,8 +290,8 @@ UI-host route does.
   "oldestWaiting": { "branch", "at", "bucket" } | null,
   "recent": { "windowMs", "ended", "staged" },
   "history": [{ "candidate", "commit", "state": "staged|failed|stopped", "at", "startedAt", "durationMs", "members",
-               "fullGate": null | { "state", "updatedAt", "attempt" },         // staged rows with a job
-               "evidence": null | { "kind": "receipt", … } | { "kind": "failure", "unit", "failedScenarios", "skippedScenarios", … } | { "kind": "aborted", "reason" } }],
+               "fullGate": null | { "state", "updatedAt", "attempt", "detail", "evidence" },         // staged rows with a job
+               "evidence": null | { "kind": "receipt", … } | { "kind": "failure", "unit", "failedScenarios", "skippedScenarios", "timedOut", "unstable", "inconclusive", … } | { "kind": "aborted", "reason" } }],
   "typical": { "n", "medianMs", "p25Ms", "p75Ms", "minMs", "maxMs" } | null,  // staged trains only
   "stats":   { "trains", "staged", "failed", "stopped", "blocked" }
 }
@@ -317,7 +330,13 @@ Derivations, so a reader knows what each number is:
 - `roadmapLocales` resolves each `Roadmap-Item` trailer against the repository's
   `roadmap.toml` and `roadmap.archive.toml` (mtime-cached, read-only), carrying
   1-based `startLine`/`endLine` and `file://…#Lstart-Lend` deeplinks.
-- History is newest first, capped at 40 rows.
+- History is newest first, capped at 40 rows. `stats` describes this table.
+  `recent` counts all recorded end times in the last 24 hours, before the cap.
+  A stopped log section with no recorded end does not enter that count.
+- `staging.disputed` flags disagreement between deploy and train records.
+  The reader uses the deploy log first and joins jobs by that commit.
+  Check the actual build when records disagree. A missing job after a
+  submission is reported separately from a train that never ran full gates.
 
 A breaking change to these fields bumps the contract to `/2`.
 
@@ -334,8 +353,9 @@ A breaking change to these fields bumps the contract to `/2`.
   sits beside the title, not in the nav, because a seventh nav item wraps the
   tabs at 360 px.
 - `explorer/src/components/ReleaseTrains.jsx`, `release-trains-route.js`: the
-  view, its address grammar and the verdict's wording. It polls every 10 s while a train gates and
-  every minute otherwise.
+  view, its address grammar and the verdict's wording. Details refresh every
+  10 seconds during an active train or pending gate and every minute otherwise.
+  The index refreshes every minute. Errors clear stale verdicts until recovery.
 - `tests/unit/release-trains.test.js`: a fixture train mid-gate, with and
   without the check fields; asserts the train's directory is unchanged after a
   read.
