@@ -1,22 +1,27 @@
 ---
-summary: "Exact read-time sessionless MCP attribution from Codex rollouts and Antigravity transcripts."
+summary: "Recover missing session identity from Codex, Grok and Antigravity tool results."
 read_when: ["Debugging missing MCP session attribution, fetched or used result marks"]
 ---
-# Attributing sessionless MCP recall calls from Codex and Antigravity transcripts
+# Attributing MCP recall calls without a recorded session
 
-Neither Codex nor Antigravity gives an MCP child a session id ([MCP.md](MCP.md)),
-so a recall made through `cartographer-mcp.js` under either client is recorded
-with `attribution_status: "no_session"`, and a `get` or `mark_used` against it is
-recorded with no `call_id`. Without transcript evidence, the Memory Desk lists
-those calls under Unattributed and their marks as stray.
+Cartographer uses the session supplied by the host when one is available.
+A shared MCP server may receive no identity. The search row then retains
+`attribution_status: "no_session"`. The ledger retains an explicit
+`requested_call_id` without claiming an exact join. See [MCP.md](MCP.md).
 
-Both providers write per-session transcripts that say who made each call: Codex
-rollouts under `~/.codex/sessions` and `~/.codex/archived_sessions`, and
-Antigravity JSONL transcripts under
-`~/.gemini/antigravity/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`
-(plus the `antigravity-ide` and `antigravity-cli` brain roots). The Recall view
-and abandonment probe read both at request time and report derived attribution
-beside the record. No log is changed.
+For a live window, Memory → Recall resolves those calls from native tool
+results. The source telemetry stays append-only. For an all-time backfill run
+`node scripts/codex-call-evidence.js --backfill --json`. To measure again
+without writing, use `--days all --json` or `--days 7 --json`.
+
+The explicit backfill replaces a private, disposable `.carto/call-evidence.json`
+(mode 0600) under the corpus root. It contains IDs, counts, fingerprints,
+a dated derived-call report and per-file scan data. It excludes queries,
+result text and absolute transcript paths. Readers check each current file
+version before reuse. They rescan changed or new files and disregard removed
+ones. Antigravity can spill output to other files and is scanned afresh.
+The dated report is never used to assign a live identity. A failed scan
+withholds derived attribution and leaves the last good cache intact.
 
 ## What was measured
 
@@ -58,7 +63,7 @@ Reproduce with `node scripts/codex-call-evidence.js --days 30` or `--days all`
 
 ## What counts as evidence
 
-Two provider transcript shapes are read, and nothing else:
+Only native tool records can establish identity.
 
 - **Codex rollouts.** Each MCP tool call leaves one `event_msg` /
   `item_completed` row with `item.type` `McpToolCall`, carrying the arguments
@@ -74,6 +79,18 @@ Two provider transcript shapes are read, and nothing else:
   from that confined step file. Non-MCP tools (`run_command`, `read_file`) and
   error steps are ignored so grepping or reading another transcript's recall
   header can never mint.
+
+- **Grok Build (Cursor provider).** A read-only scan of
+  `~/.grok/agent-host-daemon/sessions/<id>/session.sqlite` pairs native
+  `CallDynamicTool` requests and successful results by tool ID. The directory
+  can be overridden with `CARTOGRAPHER_GROK_SESSIONS_DIR`. Grok JSONL alone
+  omits results. Identical native request and result blobs can be inherited
+  by later sessions. To exclude a replay the blob IDs, tool ID, arguments
+  and result header must agree. The native manifest and metadata must
+  independently agree on session ID and creation time. Only one session
+  can have existed when the request began and every other copy must have
+  been created after the response. Two possible owners stay unresolved.
+  Time alone, a repeated query or a get referencing a call cannot assign it.
 
 Two facts are extracted from those MCP tool calls:
 
@@ -93,9 +110,9 @@ attributes the call.
 `callEvidence` to `buildRecallIndex`:
 
 - A call recorded without a session, minted in exactly one transcript, gets
-  `derived_session_id` and `session_derivation` (`"codex_rollout"` or
+  `derived_session_id` and `session_derivation` (`"codex_rollout"`, `"cursor_agent_store"` or
   `"antigravity_transcript"`). `session_id` stays `null`. A call minted in
-  several transcripts (within one provider or across both) gets neither and
+  several independent transcripts (within one provider or across providers) gets neither and
   carries `derivation_conflict`; one minted in none is unchanged. Both stay in
   the Unattributed group and in `totals.unattributed`.
 - A recorded session is never replaced.
@@ -112,7 +129,7 @@ transcript" and each derived mark as "per transcript".
 
 ## Cost and the "scanning" answer
 
-Codex rollouts and Antigravity transcripts are read on worker threads and
+Uncached rollouts, Grok stores and AGY transcripts are read on worker threads and
 remembered per file version (`explorer/server/call-evidence.js`). A request
 reads only files written at or after its earliest unattributed call. A request
 waits at most 4 s. Past that it is answered from the record with

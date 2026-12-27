@@ -16,6 +16,7 @@ const ROWS = [
   ['claude', 'Claude'],
   ['codex', 'Codex'],
   ['antigravity', 'Antigravity'],
+  ['cursor', 'Cursor / Grok'],
 ];
 const POLL_MS = 3000;
 const MAX_POLLS = 60;
@@ -83,10 +84,12 @@ export default function RecallOrigins({ windowValue }) {
   let body;
   if (error) {
     body = <p className="internals-empty">Recall origins are unavailable: {error.message}</p>;
+  } else if (data?.status === 'incomplete') {
+    body = <p className="internals-empty" role="status">Some session records could not be read. Refresh to retry attribution.</p>;
   } else if (!data || data.status === 'scanning') {
     // The scan reports pending files only between batches, so a count here
     // would sit at "all of them" until the batch lands. Name the work instead.
-    const what = data?.stage === 'codex_call_evidence' ? `${fmt(data.total)} Codex and Antigravity transcripts` : data?.total ? `${fmt(data.total)} transcripts` : 'transcripts';
+    const what = data?.stage === 'codex_call_evidence' ? `${fmt(data.total)} session records` : data?.total ? `${fmt(data.total)} transcripts` : 'transcripts';
     body = (
       <p className="internals-empty" role="status">
         <span className="internals-loader is-inline" aria-hidden="true" />

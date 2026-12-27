@@ -225,7 +225,7 @@ export function callTime(call) {
   return Number.isFinite(at) ? at : null;
 }
 
-const PROVIDERS = ['claude', 'codex', 'antigravity'];
+const PROVIDERS = ['claude', 'codex', 'antigravity', 'cursor'];
 export function providerBucket(value) {
   const key = String(value ?? '').trim().toLowerCase();
   return PROVIDERS.includes(key) ? key : 'other';

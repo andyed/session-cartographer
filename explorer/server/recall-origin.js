@@ -21,7 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { listAntigravityTranscripts, listCodexRollouts } from '../../scripts/codex-call-evidence.js';
-import { parseJsonl } from '../../scripts/recall-join.js';
+import { deriveCallSessions, parseJsonl } from '../../scripts/recall-join.js';
 import { callTime, foldRecallOrigins, hookLogPrompts, providerBucket } from '../../scripts/recall-origin.js';
 import { isResolved } from '../../scripts/sentinels.js';
 import { createCallEvidenceSource } from './call-evidence.js';
@@ -190,22 +190,21 @@ export function createRecallOriginSource({
       // Codex and Antigravity MCP calls carry no session; the transcript that
       // minted the id does.
       const sessionless = calls.filter((call) => !isResolved(call.session_id)
-        && ['codex', 'antigravity'].includes(providerBucket(call.provider)));
-      let minted = null;
+        && (['codex', 'antigravity', 'cursor'].includes(providerBucket(call.provider)) || (!isResolved(call.provider) && call.purpose === 'mcp')));
+      const owners = new Map(sessionless.filter(c => c.call_id).map(c => [c.call_id, { call_id: c.call_id, provider: c.provider }]));
       let evidenceStatus = 'not_needed';
       if (sessionless.length) {
         const evidence = await callEvidence.since(sinceMs - EVIDENCE_SLACK_MS);
         evidenceStatus = evidence.status;
+        if (evidence.status === 'incomplete') return { status: 'incomplete', unreadable: evidence.unreadable };
         if (evidence.status !== 'complete') {
           return { status: 'scanning', stage: 'codex_call_evidence', pending: evidence.pending, total: evidence.rollouts };
         }
-        minted = evidence.evidence.minted;
+        deriveCallSessions(owners, evidence.evidence, calls);
       }
       const sessionFor = (call) => {
         if (isResolved(call.session_id)) return String(call.session_id);
-        if (!minted || !call.call_id) return null;
-        const sessions = minted.get(String(call.call_id));
-        return sessions?.size === 1 ? [...sessions][0] : null;
+        return owners.get(call.call_id)?.derived_session_id || null;
       };
 
       // Transcripts for the sessions these calls belong to.
@@ -250,7 +249,11 @@ export function createRecallOriginSource({
         return (file && transcriptPrompts.get(file)) || hookPrompts.get(session) || null;
       };
 
-      const fold = foldRecallOrigins({ calls, sessionFor, promptsFor, sinceMs, nowMs });
+      const identified = calls.map(call => {
+        const derived = owners.get(call.call_id)?.derived_provider;
+        return derived ? { ...call, provider: derived } : call;
+      });
+      const fold = foldRecallOrigins({ calls: identified, sessionFor, promptsFor, sinceMs, nowMs });
       return {
         status: 'complete',
         window,

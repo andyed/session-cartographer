@@ -581,3 +581,46 @@ test('packaged plugin mirrors match canonical call-evidence, recall-join, and ab
     );
   }
 });
+
+test('foreign servers, failed calls and non-search headers cannot mint; string arguments keep their provenance', () => {
+  const row = JSON.parse(recall(A, 'test', 'call-safe'));
+  const run = patch => rolloutLineEvidence(JSON.stringify({ ...row,
+    payload: { ...row.payload, item: { ...row.payload.item, ...patch } } }));
+  assert.equal(run({ server: 'unrelated' }), null);
+  assert.equal(run({ status: 'failed' }), null);
+  assert.equal(run({ tool: 'get' }), null);
+  assert.equal(run({ arguments: JSON.stringify({ query: 'call-safe' }) }), null);
+  assert.equal(run({ arguments: JSON.stringify({ query: 'test' }) }).minted, 'call-safe');
+});
+
+test('explicit backfill cache excludes text and never supplies a changed or removed rollout', async () => {
+  const { readEvidenceCache, saveEvidenceCache } = await import('../../scripts/call-evidence-cache.js');
+  const file = path.join(fixtureRoot, 'private-cache.json');
+  const files = listFixture();
+  const scans = await Promise.all(files.map(f => scanRollout(f.file)));
+  const index = buildRecallIndex({ ...logs, callEvidence: foldCallEvidence(scans) });
+  saveEvidenceCache(files, scans, index.calls, file);
+  const contents = fs.readFileSync(file, 'utf8');
+  assert.doesNotMatch(contents, /reel renderer|carto-call-evidence-/);
+  assert.ok(JSON.parse(contents).derived.some(c => c.derived_session_id === A));
+  assert.equal(readEvidenceCache(files, file).size, files.length);
+  const [first] = files;
+  assert.equal(readEvidenceCache([{ ...first, ctimeMs: first.ctimeMs + 1 }], file).size, 0);
+  assert.equal(readEvidenceCache([], file).size, 0);
+  fs.writeFileSync(file, '{broken');
+  assert.equal(readEvidenceCache(files, file).size, 0);
+});
+
+test('a failed scan withholds all identities and retries after the listing expires', async () => {
+  let fail = true;
+  const source = createCallEvidenceSource({ list: listFixture, listTtlMs: -1,
+    scan: async files => Promise.all(files.map(f => fail && f.session_id === B
+      ? { ...f, readable: false, minted: [], named: [] } : scanRollout(f.file))) });
+  const early = await source.since(0);
+  assert.equal(early.status, 'incomplete');
+  assert.equal(early.evidence, null);
+  fail = false;
+  const done = await source.since(0);
+  assert.equal(done.status, 'complete');
+  assert.equal(done.evidence.minted.get('call-mcp-dup').size, 2);
+});

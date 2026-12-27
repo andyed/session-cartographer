@@ -43,7 +43,7 @@ const LIVE_IDENTITY_VARS = [
   'CLAUDE_CODE_SESSION_ID',
   'CODEX_SESSION_ID', 'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_AGENT',
   'CARTOGRAPHER_PROVIDER',
-  'CODEX_THREAD_ID',
+  'CODEX_THREAD_ID', 'CURSOR_CONVERSATION_ID',
   'CODEX_HOME',
   'HERMES_SESSION_ID',
 ];
@@ -252,6 +252,11 @@ test('a sentinel alone resolves to no session, not to a shared identity', () => 
 test('Claude and Codex sessions name the variable they came from', () => {
   const corpus = makeCorpus();
   try {
+    for (const [provider, source] of [['cursor', 'CURSOR_CONVERSATION_ID'], ['codex', 'CODEX_THREAD_ID'], ['antigravity', 'ANTIGRAVITY_CONVERSATION_ID']]) {
+      const session = freshSid(provider);
+      const result = search(corpus, 'call-attr-' + source, { [source]: session });
+      assertAttributed([...result.served, result.call], { session, provider, source });
+    }
     const claude = freshSid('claude');
     const codex = freshSid('codex');
     const a = search(corpus, 'call-attr-claude', { CLAUDE_CODE_SESSION_ID: claude });

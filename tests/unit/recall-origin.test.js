@@ -150,6 +150,8 @@ function corpus(t) {
     // Antigravity MCP: no session on the record; its transcript minted the id.
     { timestamp: iso(39), call_id: 'call-g1', purpose: 'mcp', provider: 'antigravity', session_id: '' },
     { timestamp: iso(14), call_id: 'call-g2', purpose: 'mcp', provider: 'antigravity', session_id: '' },
+    // A native Grok tool result proves the session even without prompt evidence.
+    { timestamp: iso(12), call_id: 'call-grok', purpose: 'mcp', provider: 'cursor', session_id: '' },
     // Another caller, and one call outside the 7-day window.
     { timestamp: iso(5), call_id: 'call-f1', purpose: 'feed', provider: 'feed', session_id: '' },
     { timestamp: new Date(now - 9 * 86400000).toISOString(), call_id: 'call-old', purpose: 'mcp', provider: 'claude', session_id: claudeSession },
@@ -161,6 +163,7 @@ function corpus(t) {
 
   const minted = new Map([
     ['call-x1', new Set([codexSession])],
+    ['call-grok', new Set(['grok-session'])],
     ['call-x2', new Set([codexSession, '01a00000-0000-7000-8000-000000000009'])],
     ['call-g1', new Set([agyTranscriptSession])],
     ['call-g2', new Set([agyTranscriptSession])],
@@ -196,15 +199,17 @@ test('origin source attributes every in-window call exactly once, per provider',
   assert.equal(snap.basis.antigravity.remember, 1);
   assert.equal(snap.basis.antigravity.slash_command, 1);
   assert.deepEqual(snap.totals.other, { asked: 0, agent: 0, hook: 0, unknown: 1 });
-  assert.deepEqual(snap.providers, ['claude', 'codex', 'antigravity', 'other']);
+  assert.equal(snap.totals.cursor.unknown, 1);
+  assert.equal(snap.basis.cursor.no_session, undefined);
+  assert.deepEqual(snap.providers, ['claude', 'codex', 'antigravity', 'cursor', 'other']);
 
   // Independent count: every in-window call lands in exactly one cell, and the
   // out-of-window call in none.
   const cells = Object.values(snap.totals).flatMap((origins) => Object.values(origins));
-  assert.equal(cells.reduce((sum, n) => sum + n, 0), 11);
-  assert.equal(snap.coverage.calls, 11);
+  assert.equal(cells.reduce((sum, n) => sum + n, 0), 12);
+  assert.equal(snap.coverage.calls, 12);
   const daily = snap.daily.flatMap((day) => Object.values(day.providers).flatMap((origins) => Object.values(origins)));
-  assert.equal(daily.reduce((sum, n) => sum + n, 0), 11);
+  assert.equal(daily.reduce((sum, n) => sum + n, 0), 12);
   assert.equal(snap.daily.at(-1).date, new Date(now).toISOString().slice(0, 10));
   assert.equal(snap.coverage.transcripts, 3);
   assert.ok(evidenceCalls[0] < now - 7 * 86400000, 'evidence is read from before the window opens');
@@ -228,7 +233,7 @@ test('origin source answers "scanning" rather than partial counts', async (t) =>
   let snap;
   for (let i = 0; i < 20 && snap?.status !== 'complete'; i++) snap = await source.snapshot('all');
   assert.equal(snap.status, 'complete');
-  assert.equal(snap.coverage.calls, 12);
+  assert.equal(snap.coverage.calls, 13);
 });
 
 test('origin source reports unreadable transcripts instead of dropping them', async (t) => {

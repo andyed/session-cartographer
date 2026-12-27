@@ -26,6 +26,7 @@ const STATUS_LABELS = {
 };
 const statusLabel = status => status ? STATUS_LABELS[status] || status : 'status not recorded';
 // A session read from the Codex transcript, not from the telemetry row.
+const caller = call => call.provider || call.derived_provider;
 const callSession = call => call.session_id || call.derived_session_id || null;
 const isDerived = call => !call.session_id && Boolean(call.derived_session_id);
 const isCallList = body => Array.isArray(body?.calls) && Boolean(body.totals) && Boolean(body.unplaced);
@@ -209,7 +210,7 @@ function CallRow({ call, workspace, expanded, onToggle, showAgent = true }) {
         <time dateTime={call.timestamp ? new Date(call.timestamp).toISOString() : undefined}>{call.timestamp ? stamp(call.timestamp) : 'time not recorded'}</time>
         <span>{call.purpose || 'purpose not recorded'}</span>
         {call.backend && <span>{call.backend}</span>}
-        {isDerived(call) && <span data-session-derivation={call.session_derivation} title={`The telemetry row carries no session. The Codex transcript of ${call.derived_session_id} holds this call.`}>session from transcript</span>}
+        {isDerived(call) && <span data-session-derivation={call.session_derivation} title={`The telemetry row carries no session. The session record for ${call.derived_session_id} holds this call.`}>session from transcript</span>}
       </span>
       <span className="rc-call-counts">
         <span>{plural(call.served, 'result')}</span>
@@ -220,7 +221,7 @@ function CallRow({ call, workspace, expanded, onToggle, showAgent = true }) {
         {call.stray_marks > 0 && <span className="rc-warn-text">{plural(call.stray_marks, 'stray mark')}</span>}
       </span>
     </button>
-    {showAgent && call.provider && <span className="rc-call-agent"><AgentBadge provider={call.provider} /></span>}
+    {showAgent && caller(call) && <span className="rc-call-agent"><AgentBadge provider={caller(call)} /></span>}
     {expanded && <div id={id}><CallResults call={call} workspace={workspace} /></div>}
   </li>;
 }
@@ -254,13 +255,14 @@ export function SessionRecall({ workspace, session }) {
   if (isDemoMode) return null;
   const body = recall.body;
   const scanning = body?.transcript_attribution?.status === 'scanning';
-  if (!recall.error && (!body || (!body.calls.length && !body.unplaced.total && !scanning))) return null;
+  if (!recall.error && (!body || (!body.calls.length && !body.unplaced.total && !scanning && body.transcript_attribution?.status !== 'incomplete'))) return null;
   return <section className="rc-session" aria-label="Recall">
     <div className="rc-session-head"><h2>Recall</h2>{body?.totals.calls > 0 && <span>{plural(body.totals.calls, 'search', 'searches')}</span>}</div>
     {recall.loading && !body && <p className="rc-quiet" role="status">Reading recall telemetry…</p>}
     {recall.error && <p role="alert">{recall.error} <button className="fw-link" onClick={() => setRefresh(n => n + 1)}>Retry</button></p>}
     {body && <>
-      {scanning && <p className="rc-quiet" role="status">Codex transcripts are still being read. <button className="fw-link" onClick={() => setRefresh(n => n + 1)}>Read again</button></p>}
+      {body.transcript_attribution?.status === 'incomplete' && <p className="rc-quiet" role="status">Some session records could not be read. Only logged identities are shown.</p>}
+      {scanning && <p className="rc-quiet" role="status">Session records are still being read. <button className="fw-link" onClick={() => setRefresh(n => n + 1)}>Read again</button></p>}
       {body.totals.calls > 0 && <p className="rc-quiet">{body.totals.served} results served · {body.totals.used} marked used{body.totals.derived_used ? ` · ${body.totals.derived_used} marked used per transcript` : ''}{body.totals.fetched ? ` · ${body.totals.fetched} fetched` : ''}</p>}
       {body.totals.calls > 0 && <ul className="rc-calls">{body.calls.map(call => <CallRow key={call.call_id} call={call} workspace={workspace} expanded={expanded === call.call_id} onToggle={() => toggle(call.call_id)} />)}</ul>}
       <UnplacedMarks unplaced={body.unplaced} workspace={workspace} scope="made in this session" />
@@ -318,7 +320,8 @@ export default function MemoryRecall({ workspace, onSession, hrefForSession, vie
         {plural(body.totals.calls, 'call')} · {body.totals.attributed + (body.totals.derived || 0)} attributed to {plural(body.totals.sessions, 'session')}{body.totals.derived > 0 && `, ${body.totals.derived} from transcripts`} · <strong>{body.totals.unattributed} unattributed</strong> · {body.totals.served} results served · {body.totals.used} marked used{body.totals.derived_used > 0 && ` · ${body.totals.derived_used} marked used per transcript`}
         {body.unplaced.total > 0 && ` · ${plural(body.unplaced.total, 'mark')} with no call`}
       </p>
-      {body.transcript_attribution?.status === 'scanning' && <p className="fw-notice" role="status">Codex transcripts are still being read. Refresh adds the sessions they name.</p>}
+      {body.transcript_attribution?.status === 'incomplete' && <p className="fw-notice" role="status">Some session records could not be read. Only logged identities are shown.</p>}
+      {body.transcript_attribution?.status === 'scanning' && <p className="fw-notice" role="status">Session records are still being read. Refresh adds the sessions they name.</p>}
       <UnplacedMarks unplaced={body.unplaced} workspace={workspace} scope="in this window" />
       {body.truncated > 0 && <p className="fw-notice" role="status">Showing the newest {body.calls.length} of {body.totals.calls} calls. Narrow the window to see the rest.</p>}
       {groups.map(group => {
@@ -327,7 +330,7 @@ export default function MemoryRecall({ workspace, onSession, hrefForSession, vie
           <header className="rc-group-head">
             {group.sessionId ? <>
               <h3>{session ? <a href={hrefForSession(session)} onClick={event => { if (plainLinkClick(event)) { event.preventDefault(); onSession(session); } }}>{session.title}</a> : `Session ${shortId(group.sessionId)}`}</h3>
-              {session?.provider ? <AgentBadge provider={session.provider} /> : group.calls[0].provider ? <AgentBadge provider={group.calls[0].provider} /> : null}
+              {session?.provider ? <AgentBadge provider={session.provider} /> : caller(group.calls[0]) ? <AgentBadge provider={caller(group.calls[0])} /> : null}
               {!session && <EpisodeLink workspace={workspace} sessionId={group.sessionId} range={episodeRange({}, group.latest)} label="Open session" />}
             </> : <h3>Unattributed</h3>}
             <span className="rc-quiet">{plural(group.calls.length, 'call')}</span>

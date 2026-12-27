@@ -19,9 +19,9 @@
  *   bypassed delta serving, the served log and the access ledger at once.
  *   facts and standup call their own read-only CLIs, which write nothing.
  *
- * - **A source of session identity.** Every child runs with this process's
- *   environment, so the script resolves the session chain exactly as it does
- *   for a Bash tool call. A session id is never a tool argument: a model that
+ * - **A source of session identity.** Each child receives only the identity
+ *   supplied by the host for this call, handshake or server environment.
+ *   A session id is never a tool argument: a model that
  *   could name the session would be able to attribute its marks to any session
  *   it had seen an id for. Measured 2026-10-15 on this machine, Claude Code
  *   gives every stdio MCP child CLAUDE_CODE_SESSION_ID (the id it was spawned
@@ -44,6 +44,7 @@
  *   costs ~590 and ~1,650. No client reads the JSON programmatically, so the
  *   text is the whole answer (docs/MCP.md, "What each client shows the model").
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -53,7 +54,10 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { isResolved } from './sentinels.js';
 import { renderText as renderFactsText } from './facts-render.js';
-import { sendNote, checkNoteText, pickRecipient, senderFromEnv, sentReport, topProject, TARGET_PATTERN } from './mailbox.js';
+import {
+  sendNote, checkNoteText, pickRecipient, senderFromEnv, sentReport, topProject,
+  TARGET_PATTERN, PROVIDER_BY_SOURCE, safeSessionId,
+} from './mailbox.js';
 import { renderExpandedRecall, EXPANDED_MAX_HITS } from './recall-presentation.js';
 import { planItemRead, planItemReadLine } from './plan-item-read.js';
 
@@ -112,9 +116,10 @@ const SUMMARY_CLIP = 180;
 
 const devDir = () => process.env.CARTOGRAPHER_DEV_DIR || path.join(os.homedir(), 'Documents', 'dev');
 
-let clientInfo = null;
-let handshakeSessionId = '';
-let requestSessionId = '';
+let handshake = {};
+// Each tools/call can outlive other calls or a new initialize on this stream.
+// Keep the same host identity for all its children and its post-await output.
+const requestEnv = new AsyncLocalStorage();
 let callSeq = 0;
 
 // ─── Small utilities ───
@@ -144,52 +149,71 @@ function sessionAttribution(env = process.env) {
   return { attribution_status: 'no_session', session_source: '' };
 }
 
-/**
- * The client names itself in `initialize`. That is a statement about which
- * agent is calling, not about which session, so it may fill the provider when
- * nothing else names one: under Codex and Hermes the child sees none of the
- * variables the script infers a provider from, and CARTOGRAPHER_SESSION_ID
- * names a session but no agent. Every row would otherwise read provider
- * "unknown". A session from CLAUDE_CODE_SESSION_ID or CODEX_SESSION_ID already
- * names its agent, and the script's inference from it is left alone.
- */
+// A client name identifies a provider, never a particular conversation.
 function providerFromClient(name) {
   const value = String(name || '').toLowerCase();
   if (value.includes('claude')) return 'claude';
   if (value.includes('codex')) return 'codex';
   if (value.includes('hermes')) return 'hermes';
   if (value.includes('antigravity') || value === 'agy' || value.startsWith('agy-') || value.startsWith('agy ')) return 'antigravity';
-  if (value.includes('cursor')) return 'cursor';
+  if (value.includes('cursor') || value.includes('grok')) return 'cursor';
   return '';
 }
 
-function firstResolvedSession(...values) {
-  for (const value of values) {
-    if (isResolved(value)) return String(value).trim();
+// Compatibility fields on the host envelope only. No recursive search:
+// nested arguments, request IDs, progress tokens and unrelated thread IDs
+// are not addresses. A supported spelling does not imply a client sends it.
+const SESSION_FIELDS = ['session_id', 'sessionId', 'conversation_id', 'conversationId'];
+const CODEX_THREAD_FIELDS = ['thread_id', 'threadId', 'openai/threadId', 'openai/thread_id',
+  'codex/threadId', 'codex/thread_id', 'codexThreadId', 'codex_thread_id'];
+
+function hostSession(params, provider) {
+  const fields = provider === 'codex' ? [...SESSION_FIELDS, ...CODEX_THREAD_FIELDS] : SESSION_FIELDS;
+  const ids = new Set();
+  let supplied = false;
+  for (const envelope of [params, params?._meta]) {
+    if (!envelope || typeof envelope !== 'object') continue;
+    for (const field of fields) {
+      if (!Object.hasOwn(envelope, field)) continue;
+      supplied = true;
+      const value = envelope[field];
+      if (!isResolved(value)) continue;
+      const id = typeof value === 'string' && safeSessionId(value);
+      if (!id) return '';
+      ids.add(id);
+    }
   }
-  return '';
+  // undefined permits fallback. An explicit unresolved or conflicting host
+  // identity must never silently borrow a handshake or parent identity.
+  if (!supplied) return undefined;
+  return ids.size === 1 ? [...ids][0] : '';
 }
 
-function sessionFromClientObject(obj) {
-  if (!obj || typeof obj !== 'object') return '';
-  return firstResolvedSession(obj.session_id, obj.conversation_id, sessionFromClientObject(obj._meta));
+function environmentForCall(params) {
+  const env = { ...process.env, CARTOGRAPHER_PURPOSE: PURPOSE };
+  const { provider, session } = handshake;
+  const hostId = hostSession(params, provider) ?? session;
+  // Shell-only IDs can outlive the invoking thread in a shared MCP server.
+  // In particular mailbox.js must see the same identity as search/standup.
+  delete env.CURSOR_CONVERSATION_ID;
+  delete env.CODEX_THREAD_ID;
+  if (provider) {
+    if (isResolved(env.CARTOGRAPHER_PROVIDER) && env.CARTOGRAPHER_PROVIDER !== provider) delete env.CARTOGRAPHER_SESSION_ID;
+    env.CARTOGRAPHER_PROVIDER = provider;
+    for (const [key, owner] of Object.entries(PROVIDER_BY_SOURCE)) {
+      if (owner !== provider) delete env[key];
+    }
+  }
+  if (hostId !== undefined) {
+    for (const key of SESSION_CHAIN) delete env[key];
+    if (hostId) env.CARTOGRAPHER_SESSION_ID = hostId;
+  }
+  return env;
 }
 
 function childEnv() {
-  const env = { ...process.env, CARTOGRAPHER_PURPOSE: PURPOSE };
-  // Cursor may put conversation_id on initialize or a tools/call _meta. Copy
-  // it onto CARTOGRAPHER_SESSION_ID — the existing wrapper slot — rather than
-  // adding CURSOR_CONVERSATION_ID to the process-wide chain.
-  if (!isResolved(env.CARTOGRAPHER_SESSION_ID)) {
-    const fromClient = firstResolvedSession(requestSessionId, handshakeSessionId);
-    if (fromClient) env.CARTOGRAPHER_SESSION_ID = fromClient;
-  }
-  const { session_source: source } = sessionAttribution(env);
-  if (!isResolved(env.CARTOGRAPHER_PROVIDER) && (source === '' || source === 'CARTOGRAPHER_SESSION_ID')) {
-    const provider = providerFromClient(clientInfo?.name);
-    if (provider) env.CARTOGRAPHER_PROVIDER = provider;
-  }
-  return env;
+  // Callers add their own per-child settings, e.g. recall presentation.
+  return { ...(requestEnv.getStore() || process.env), CARTOGRAPHER_PURPOSE: PURPOSE };
 }
 
 /**
@@ -659,7 +683,10 @@ function recordLines(record) {
     } else if (record.transcript_path_resolved) {
       lines.push(`  transcript: ${record.transcript_path_resolved} (archived; read this path, not the recorded one)`);
     } else {
-      lines.push(`  transcript: ${record.transcript_path}${record.transcript_path_status === 'missing' ? ' (MISSING on disk)' : ''}`);
+      // Without jq the CLI returns the original log row with no status.
+      const missing = record.transcript_path_status === 'missing'
+        || (!record.transcript_path_status && path.isAbsolute(locator) && !fs.existsSync(locator));
+      lines.push(`  transcript: ${record.transcript_path}${missing ? ' (MISSING on disk)' : ''}`);
     }
     // The line above says which path to read and whether it exists; printing
     // the recorded path again inside the record costs ~60 tokens and offers
@@ -696,8 +723,7 @@ async function toolGet(args, { signal }) {
 
 const ATTRIBUTION_MEANING = {
   explicit: 'attributed to the call',
-  no_session: 'recorded without a call_id: this server received no session id from its client, so a use cannot'
-    + ' be joined to the serve (expected under Codex and Hermes)',
+  no_session: 'recorded without a call_id: this server received no session id. A unique native tool result can still establish the session in Recall.',
   invalid_call: 'not attributed: that call_id did not serve this event in this session',
   prior_access: 'attributed through an earlier access',
   unique_serve: 'attributed to the only call that served it',
@@ -942,7 +968,7 @@ async function toolTell(args, { signal }) {
   try { roster = JSON.parse(result.stdout); } catch { return errorResult('tell: standup returned output that is not JSON.'); }
   const sessions = Array.isArray(roster?.sessions) ? roster.sessions : [];
 
-  const sender = senderFromEnv(env, { fallbackProvider: providerFromClient(clientInfo?.name) });
+  const sender = senderFromEnv(env);
   const self = sessions.find((s) => sender.id && String(s.id).toLowerCase() === sender.id.toLowerCase());
 
   let to;
@@ -1267,13 +1293,12 @@ async function callTool(id, params) {
   const controller = new AbortController();
   inflight.set(id, controller);
   try {
-    requestSessionId = sessionFromClientObject(params);
     const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
     // Refuse what the schema does not declare rather than ignore it. Clients do
     // not all validate, and the one argument this must never act on is a
     // session id: a model that could name the session could attribute marks to
     // any session whose id it had seen.
-    const unknown = Object.keys(args).filter((key) => !(key in tool.inputSchema.properties));
+    const unknown = Object.keys(args).filter((key) => !Object.hasOwn(tool.inputSchema.properties, key));
     if (unknown.length) {
       throw new ToolInputError(`${tool.name} does not take ${unknown.join(', ')}; it accepts `
         + `${Object.keys(tool.inputSchema.properties).join(', ')}.`);
@@ -1284,7 +1309,6 @@ async function callTool(id, params) {
     const text = error instanceof ToolInputError ? error.message : `${tool.name} failed: ${error.message}`;
     return { jsonrpc: '2.0', id, result: errorResult(text) };
   } finally {
-    requestSessionId = '';
     inflight.delete(id);
   }
 }
@@ -1316,8 +1340,8 @@ async function handle(message) {
   switch (method) {
     case 'initialize': {
       const requested = params?.protocolVersion;
-      clientInfo = params?.clientInfo && typeof params.clientInfo === 'object' ? params.clientInfo : null;
-      handshakeSessionId = sessionFromClientObject(params);
+      const provider = providerFromClient(params?.clientInfo?.name) || providerFromClient(params?.clientInfo?.title);
+      handshake = { provider, session: hostSession(params, provider) };
       return {
         jsonrpc: '2.0',
         id,
@@ -1335,7 +1359,7 @@ async function handle(message) {
       // One page: seven tools need no cursor.
       return { jsonrpc: '2.0', id, result: { tools: TOOLS.map(listedTool) } };
     case 'tools/call':
-      return callTool(id, params);
+      return requestEnv.run(environmentForCall(params), () => callTool(id, params));
     default:
       return rpcError(id, -32601, `Method not found: ${method}`);
   }

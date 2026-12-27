@@ -9,7 +9,8 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { buildRecallIndex, recordSession, timestampMs } from './recall-join.js';
-import { listCodexRollouts, scanRollout, foldCallEvidence } from './codex-call-evidence.js';
+import { readEvidenceCache } from './call-evidence-cache.js';
+import { listCallEvidenceTranscripts, scanCallEvidenceTranscript, foldCallEvidence } from './codex-call-evidence.js';
 
 const PURPOSES = new Set(['mcp', 'remember', 'focus']);
 const hash = (text) => createHash('sha256').update(text).digest('hex');
@@ -56,7 +57,7 @@ export function buildPracticeAudit({ servedRows = [], accessRows = [], searchCal
     return sessions.get(key);
   };
   for (const call of calls) {
-    const provider = call.provider || 'unknown';
+    const provider = call.derived_provider || call.provider || 'unknown';
     const p = providers[provider] ||= { calls: 0, empty_calls: 0, recorded_session_calls: 0,
       transcript_session_calls: 0, unresolved_session_calls: 0, conflicting_session_calls: 0,
       calls_with_recorded_fetch: 0, calls_with_transcript_fetch: 0,
@@ -218,8 +219,10 @@ export async function main(argv, env = process.env) {
   if (options.transcripts) {
     const scans = [];
     // Sequential streaming bounds memory and load on an already busy workstation.
-    for (const item of listCodexRollouts({ env, since })) {
-      scans.push(await scanRollout(item.file));
+    const files = listCallEvidenceTranscripts({ env, since });
+    const cache = readEvidenceCache(files, path.join(dev, '.carto', 'call-evidence.json'));
+    for (const item of files) {
+      scans.push(cache.get(item.file) ?? await scanCallEvidenceTranscript(item.file));
       rolloutReceipts.push(item);
     }
     evidence = foldCallEvidence(scans);
@@ -234,7 +237,7 @@ export async function main(argv, env = process.env) {
     log_snapshots_sha256: hash(JSON.stringify(sources)),
     // Version manifest, not a claim to hash every transcript's contents.
     transcript_versions_sha256: hash(JSON.stringify(rolloutReceipts)),
-    source_sha256: Object.fromEntries(['recall-practice-audit.js', 'recall-join.js', 'codex-call-evidence.js', 'transcript-file.js']
+    source_sha256: Object.fromEntries(['recall-practice-audit.js', 'recall-join.js', 'codex-call-evidence.js', 'cursor-call-evidence.js', 'call-evidence-cache.js', 'transcript-file.js']
       .map((name) => [name, hash(fs.readFileSync(new URL(name, import.meta.url)))])),
   };
   if (options.baseline) {

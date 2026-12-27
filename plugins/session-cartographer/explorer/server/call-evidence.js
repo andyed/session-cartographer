@@ -16,9 +16,10 @@
  * cannot be said while a rollout that could hold a second mint is unread, so
  * a partial scan attributes no call.
  *
- * Read-only: nothing here writes a log, and nothing is persisted.
+ * Read-only. Reuse unchanged Codex scans from an explicit attribution backfill.
  */
 import os from 'node:os';
+import { readEvidenceCache } from '../../scripts/call-evidence-cache.js';
 import { Worker } from 'node:worker_threads';
 import { foldCallEvidence, listCallEvidenceTranscripts } from '../../scripts/codex-call-evidence.js';
 
@@ -37,17 +38,20 @@ function runWorker(files) {
 
 /** Split by bytes across a few workers, as the image wall does: the machine is usually busy. */
 export async function scanRolloutsInWorkers(rollouts, { workers = Math.max(1, Math.min(3, os.availableParallelism() - 1)) } = {}) {
-  if (!rollouts.length) return [];
+  const cached = readEvidenceCache(rollouts);
+  rollouts = rollouts.filter(item => !cached.has(item.file));
+  if (!rollouts.length) return [...cached.values()];
   const shards = Array.from({ length: Math.min(workers, rollouts.length) }, () => ({ files: [], bytes: 0 }));
   for (const rollout of [...rollouts].sort((a, b) => b.size - a.size)) {
     const shard = shards.reduce((a, b) => (b.bytes < a.bytes ? b : a));
     shard.files.push(rollout.file);
     shard.bytes += rollout.size;
   }
-  return (await Promise.all(shards.map((shard) => runWorker(shard.files)))).flat();
+  const fresh = await Promise.all(shards.map((shard) => runWorker(shard.files)));
+  return [...cached.values(), ...fresh.flat()];
 }
 
-const identityOf = (rollout) => `${rollout.ino}:${rollout.size}:${rollout.mtimeMs}`;
+const identityOf = (rollout) => `${rollout.ino}:${rollout.size}:${rollout.mtimeMs}:${rollout.ctimeMs}`;
 
 export function createCallEvidenceSource({ list = listCallEvidenceTranscripts, scan = scanRolloutsInWorkers, budgetMs = CALL_EVIDENCE_BUDGET_MS, listTtlMs = LIST_TTL_MS } = {}) {
   const scans = new Map(); // file → { identity, scan }
@@ -61,7 +65,7 @@ export function createCallEvidenceSource({ list = listCallEvidenceTranscripts, s
     // A rollout archived or compressed since the last walk is read again at
     // its new path; drop the old one rather than let the cache grow.
     const present = new Set(files.map((rollout) => rollout.file));
-    for (const file of scans.keys()) if (!present.has(file)) { scans.delete(file); folded = null; }
+    for (const file of scans.keys()) if (!present.has(file) || !scans.get(file).scan.readable) { scans.delete(file); folded = null; }
     listing = { at: Date.now(), files };
     return files;
   }
@@ -116,6 +120,7 @@ export function createCallEvidenceSource({ list = listCallEvidenceTranscripts, s
       if (!(await settle(files))) return { status: 'scanning', evidence: null, rollouts: files.length, pending: unread(files).length };
       folded ||= foldCallEvidence([...scans.values()].map((entry) => entry.scan));
       const unreadable = files.filter((rollout) => !scans.get(rollout.file).scan.readable).length;
+      if (unreadable) return { status: 'incomplete', evidence: null, rollouts: files.length, pending: 0, unreadable };
       return { status: 'complete', evidence: folded, rollouts: files.length, pending: 0, unreadable };
     },
 
@@ -128,6 +133,7 @@ export function createCallEvidenceSource({ list = listCallEvidenceTranscripts, s
       const files = rollouts().filter((rollout) => rollout.session_id === sessionId);
       if (!files.length) return null;
       if (!(await settle(files))) return { status: 'scanning', minted: [] };
+      if (files.some(f => !scans.get(f.file).scan.readable)) return { status: 'incomplete', minted: [] };
       return { status: 'complete', minted: [...new Set(files.flatMap((rollout) => scans.get(rollout.file).scan.minted))] };
     },
   };

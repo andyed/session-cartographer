@@ -1,13 +1,10 @@
 #!/usr/bin/env node
 /**
- * codex-call-evidence.js — which Codex or Antigravity session made a recall
+ * codex-call-evidence.js — which Codex, Grok or Antigravity session made a recall
  * call the telemetry could not attribute.
  *
- * Why this exists. Neither Codex nor Antigravity gives an MCP child a session
- * id, so every recall made through cartographer-mcp.js under either client is
- * written with attribution_status "no_session", and every mark against it
- * omits call_id (docs/MCP.md). The Memory Desk then lists the call under
- * Unattributed and the marks as stray (docs/MCP_CALL_ATTRIBUTION.md).
+ * A client may omit identity on a shared MCP stream. Then the logs
+ * retain no_session and an explicit mark keeps only requested_call_id.
  *
  * Each provider's transcript is exact evidence of who made the call:
  *   - Codex writes one `event_msg` / `item_completed` row whose `item.type` is
@@ -16,6 +13,9 @@
  *   - Antigravity writes `PLANNER_RESPONSE` steps with `tool_calls` (including
  *     `call_mcp_tool` naming `ServerName`, `ToolName` and `Arguments`) paired
  *     in order with `GENERIC` tool-result steps carrying the MCP output text.
+ *
+ *   - Grok stores assistant calls and tool results in session.sqlite.
+ *     cursor-call-evidence.js pairs those using the native tool ID.
  *
  * Two facts are read from those MCP tool calls, and nothing else:
  *
@@ -32,7 +32,7 @@
  * ids, subagents inherit them, and sessions read each other's logs. Only the
  * MCP tool-call shapes above count.
  *
- * This module reads transcripts and writes nothing. scripts/recall-join.js owns
+ * Read-only unless --backfill is requested, which saves a private derived cache. scripts/recall-join.js owns
  * what the evidence means for a call (buildRecallIndex's callEvidence).
  *
  * Codex rollouts older than about a week are zstd-compressed in place
@@ -45,13 +45,15 @@
  *   node scripts/codex-call-evidence.js --days 7
  *   node scripts/codex-call-evidence.js --days all
  *   node scripts/codex-call-evidence.js --session <id>  # list that session's calls
- *   node scripts/codex-call-evidence.js --json
+ *   node scripts/codex-call-evidence.js --backfill --json
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { CURSOR_CALL_DERIVATION, listCursorEvidenceTranscripts, scanCursorEvidence } from './cursor-call-evidence.js';
+import { evidenceCachePath, readEvidenceCache, saveEvidenceCache } from './call-evidence-cache.js';
 import { isResolved } from './sentinels.js';
 import { canReadZstd, isCompressedTranscript, transcriptStream } from './transcript-file.js';
 import { FETCHED_SOURCE, USED_SOURCE, buildRecallIndex, namedKey, parseJsonl } from './recall-join.js';
@@ -164,7 +166,7 @@ export function listCodexRollouts({ env = process.env, home = os.homedir(), sinc
       continue; // archived or compressed between the walk and the stat
     }
     if (since !== null && stat.mtimeMs < since) continue;
-    out.push({ file, session_id: rolloutSessionId(file), derivation: CALL_DERIVATION, size: stat.size, mtimeMs: stat.mtimeMs, ino: stat.ino });
+    out.push({ file, session_id: rolloutSessionId(file), derivation: CALL_DERIVATION, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, ino: stat.ino });
   }
   return out;
 }
@@ -195,7 +197,7 @@ export function listAntigravityTranscripts({ env = process.env, home = os.homedi
       if (!stat.isFile()) continue;
       seen.add(entry.name);
       if (since !== null && stat.mtimeMs < since) continue;
-      out.push({ file, session_id: entry.name, derivation: ANTIGRAVITY_CALL_DERIVATION, size: stat.size, mtimeMs: stat.mtimeMs, ino: stat.ino });
+      out.push({ file, session_id: entry.name, derivation: ANTIGRAVITY_CALL_DERIVATION, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, ino: stat.ino });
     }
   }
   return out;
@@ -203,7 +205,7 @@ export function listAntigravityTranscripts({ env = process.env, home = os.homedi
 
 /** Every Codex rollout and Antigravity transcript last written at or after `since`. */
 export function listCallEvidenceTranscripts(options = {}) {
-  return [...listCodexRollouts(options), ...listAntigravityTranscripts(options)];
+  return [...listCodexRollouts(options), ...listAntigravityTranscripts(options), ...listCursorEvidenceTranscripts(options)];
 }
 
 /**
@@ -221,7 +223,13 @@ export function rolloutLineEvidence(line) {
   const item = row?.payload?.item;
   if (row?.type !== 'event_msg' || row.payload?.type !== 'item_completed' || item?.type !== 'McpToolCall') return null;
 
-  const args = item.arguments && typeof item.arguments === 'object' ? item.arguments : {};
+  if (!/^(?:plugin[-_]session[-_]cartographer[-_])?(?:session[-_])?cartographer$/i.test(item.server)
+    || (item.status && item.status !== 'completed') || item.result?.isError || item.result?.is_error) return null;
+  let args = item.arguments ?? {};
+  if (typeof args === 'string') {
+    try { args = JSON.parse(args); } catch { return null; }
+  }
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return null;
   const threadId = isResolved(row.payload.thread_id) ? String(row.payload.thread_id) : null;
   const named = [];
   const source = NAMING_TOOLS[item.tool];
@@ -237,7 +245,7 @@ export function rolloutLineEvidence(line) {
   const first = Array.isArray(item.result?.content) ? item.result.content.find((part) => typeof part?.text === 'string') : null;
   const header = first ? first.text.split('\n', 1)[0] : '';
   const fresh = [...new Set([...header.matchAll(HEADER_CALL_ID)].map((match) => match[1]))].filter((id) => !supplied.includes(id));
-  const minted = fresh.length === 1 ? fresh[0] : null;
+  const minted = MINTING_TOOLS.has(item.tool) && header.startsWith(item.tool + ' ') && fresh.length === 1 ? fresh[0] : null;
 
   return minted || named.length ? { threadId, minted, named } : null;
 }
@@ -474,6 +482,7 @@ export async function scanRollout(file) {
 
 /** Dispatch a transcript file by path shape to the matching provider scanner. */
 export async function scanCallEvidenceTranscript(file) {
+  if (path.basename(file) === 'session.sqlite') return scanCursorEvidence(file);
   return antigravityTranscriptSessionId(file) !== null
     ? scanAntigravityTranscript(file)
     : scanRollout(file);
@@ -487,9 +496,11 @@ export function foldCallEvidence(scans) {
   const minted = new Map();
   const named = new Map();
   const callDerivations = new Map();
+  const cursorOrigins = new Map();
   let rollouts = 0;
   let codexRollouts = 0;
   let antigravityTranscripts = 0;
+  let cursorStores = 0;
   const unreadable = [];
   const add = (map, key, value) => {
     if (!map.has(key)) map.set(key, new Set());
@@ -499,12 +510,17 @@ export function foldCallEvidence(scans) {
     rollouts++;
     const derivation = scan.derivation || CALL_DERIVATION;
     if (derivation === ANTIGRAVITY_CALL_DERIVATION) antigravityTranscripts++;
+    else if (derivation === CURSOR_CALL_DERIVATION) cursorStores++;
     else codexRollouts++;
     if (!scan.readable) {
       unreadable.push({ file: scan.file, reason: scan.reason, derivation });
       continue;
     }
     if (!isResolved(scan.session_id)) continue;
+    for (const origin of scan.origins || []) {
+      if (!cursorOrigins.has(origin.callId)) cursorOrigins.set(origin.callId, []);
+      cursorOrigins.get(origin.callId).push({ ...origin, session: scan.session_id });
+    }
     for (const callId of scan.minted) {
       add(minted, callId, scan.session_id);
       add(callDerivations, callId, derivation);
@@ -519,11 +535,13 @@ export function foldCallEvidence(scans) {
     derivation: CALL_DERIVATION,
     derivations,
     callDerivations,
+    cursorOrigins,
     minted,
     named,
     rollouts,
     codex_rollouts: codexRollouts,
     antigravity_transcripts: antigravityTranscripts,
+    cursor_stores: cursorStores,
     unreadable,
   };
 }
@@ -535,7 +553,9 @@ async function main(argv) {
     const at = argv.indexOf(`--${name}`);
     return at === -1 ? fallback : argv[at + 1];
   };
-  const rawDays = opt('days', '30');
+  const backfill = argv.includes('--backfill');
+  const rawDays = opt('days', backfill ? 'all' : '30');
+  if (backfill && rawDays !== 'all') throw new Error('--backfill requires an all-time scan');
   const days = rawDays === 'all' ? 'all' : Number(rawDays);
   if (days !== 'all' && (!Number.isFinite(days) || days <= 0)) throw new Error('--days must be a positive number or "all"');
   const session = opt('session');
@@ -547,24 +567,29 @@ async function main(argv) {
   };
   const from = days === 'all' ? null : Date.now() - days * 24 * 60 * 60 * 1000;
   const files = listCallEvidenceTranscripts({ since: from });
+  const cache = readEvidenceCache(files);
   const scans = [];
-  for (const { file } of files) scans.push(await scanCallEvidenceTranscript(file));
+  for (const { file } of files) scans.push(cache.get(file) ?? await scanCallEvidenceTranscript(file));
   const evidence = foldCallEvidence(scans);
   const recorded = buildRecallIndex(logs);
-  const derived = buildRecallIndex({ ...logs, callEvidence: evidence });
+  const derived = buildRecallIndex({ ...logs, callEvidence: evidence.unreadable.length ? null : evidence });
+  if (backfill && evidence.unreadable.length) throw new Error('Incomplete evidence scan. Cache unchanged. Unreadable files: ' + evidence.unreadable.length);
 
   const inWindow = (call) => from === null || (call.timestamp !== null && call.timestamp >= from);
   const target = [...derived.calls.values()].filter((call) => inWindow(call) && call.purpose === 'mcp' && call.session_id === null);
   const one = target.filter((call) => call.derived_session_id !== null);
   const codexOne = one.filter((call) => call.session_derivation === CALL_DERIVATION);
   const agyOne = one.filter((call) => call.session_derivation === ANTIGRAVITY_CALL_DERIVATION);
+  const cursorOne = one.filter((call) => call.session_derivation === CURSOR_CALL_DERIVATION);
   const many = target.filter((call) => call.derivation_conflict > 0);
   const sum = (calls, field) => calls.reduce((total, call) => total + call[field], 0);
   const before = [...recorded.calls.values()].filter((call) => inWindow(call) && call.purpose === 'mcp' && call.session_id === null);
-  const codexUnreadable = evidence.unreadable.filter((u) => u.derivation !== ANTIGRAVITY_CALL_DERIVATION).length;
+  const codexUnreadable = evidence.unreadable.filter((u) => u.derivation === CALL_DERIVATION).length;
   const agyUnreadable = evidence.unreadable.filter((u) => u.derivation === ANTIGRAVITY_CALL_DERIVATION).length;
   const report = {
     window_days: days,
+    cache_hits: cache.size,
+    ...(backfill ? { backfill: saveEvidenceCache(files, scans, derived.calls) } : {}),
     rollouts: {
       scanned: evidence.codex_rollouts,
       unreadable: codexUnreadable,
@@ -574,12 +599,28 @@ async function main(argv) {
       scanned: evidence.antigravity_transcripts,
       unreadable: agyUnreadable,
     },
+    cursor_stores: {
+      scanned: evidence.cursor_stores,
+      unreadable: evidence.unreadable.filter(u => u.derivation === CURSOR_CALL_DERIVATION).length,
+    },
     transcripts_scanned: evidence.rollouts,
+    complete: !evidence.unreadable.length,
+    by_provider: Object.fromEntries(['codex', 'cursor', 'antigravity'].map(provider => {
+      const calls = [...derived.calls.values()].filter(c => inWindow(c) && c.provider === provider && c.purpose === 'mcp');
+      const recorded = calls.filter(c => c.session_id).length;
+      const recovered = calls.filter(c => c.derived_session_id).length;
+      const conflicts = calls.filter(c => c.derivation_conflict).length;
+      return [provider, { total: calls.length, recorded, recovered, conflicts, missing: calls.length - recorded - recovered - conflicts }];
+    })),
     mcp_calls: [...derived.calls.values()].filter((call) => inWindow(call) && call.purpose === 'mcp').length,
     no_session: target.length,
     minted_in_one_rollout: one.length,
     minted_in_one_codex_rollout: codexOne.length,
     minted_in_one_antigravity_transcript: agyOne.length,
+    minted_in_one_cursor_store: cursorOne.length,
+    cursor_sessions: new Set(cursorOne.map(c => c.derived_session_id)).size,
+    cursor_previously_unlabelled: cursorOne.filter(c => c.derived_provider).length,
+    cursor_replays_excluded: cursorOne.filter(c => c.replay_copies).length,
     minted_in_none: target.length - one.length - many.length,
     minted_in_several: many.length,
     sessions: new Set(one.map((call) => call.derived_session_id)).size,
@@ -590,6 +631,8 @@ async function main(argv) {
       stray_after: sum(target, 'stray_marks'),
       results_marked_used_per_transcript: sum(one, 'derived_used'),
       results_fetched_per_transcript: sum(one, 'derived_fetched'),
+      cursor_results_marked_used_per_store: sum(cursorOne, 'derived_used'),
+      cursor_results_fetched_per_store: sum(cursorOne, 'derived_fetched'),
       codex_results_marked_used_per_transcript: sum(codexOne, 'derived_used'),
       codex_results_fetched_per_transcript: sum(codexOne, 'derived_fetched'),
       antigravity_results_marked_used_per_transcript: sum(agyOne, 'derived_used'),
@@ -606,14 +649,16 @@ async function main(argv) {
     console.log(JSON.stringify(report, null, 2));
     return;
   }
+  if (!report.complete) console.log('Incomplete scan. No transcript attribution applied.');
+  if (report.backfill) console.log('Backfill saved ' + report.backfill.derived_calls + ' derived calls in ' + evidenceCachePath());
   const windowLabel = days === 'all' ? 'all time' : `last ${days} days`;
   console.log(`mcp recall calls, ${windowLabel}: ${report.mcp_calls}; recorded without a session: ${report.no_session}`);
   console.log(`  minted in exactly one transcript: ${report.minted_in_one_rollout} (${report.sessions} sessions)`
     + ` — Codex rollouts: ${report.minted_in_one_codex_rollout} (${report.codex_sessions} sessions),`
-    + ` Antigravity transcripts: ${report.minted_in_one_antigravity_transcript} (${report.antigravity_sessions} sessions)`);
+    + ` Antigravity transcripts: ${report.minted_in_one_antigravity_transcript} (${report.antigravity_sessions} sessions), Cursor/Grok stores: ${cursorOne.length} (${report.cursor_sessions} sessions)`);
   console.log(`  minted in none: ${report.minted_in_none}    minted in several: ${report.minted_in_several}`);
   console.log(`transcripts scanned: ${report.rollouts.scanned} Codex rollouts (${report.rollouts.compressed} compressed, ${report.rollouts.unreadable} unreadable)`
-    + ` + ${report.antigravity_transcripts.scanned} Antigravity transcripts (${report.antigravity_transcripts.unreadable} unreadable)`);
+    + ` + ${report.antigravity_transcripts.scanned} Antigravity transcripts (${report.antigravity_transcripts.unreadable} unreadable) + ${report.cursor_stores.scanned} Cursor/Grok stores (${report.cursor_stores.unreadable} unreadable)`);
   console.log(`marks on those calls: ${report.marks.stray_before} stray as recorded, ${report.marks.stray_after} stray with transcripts;`
     + ` ${report.marks.results_marked_used_per_transcript} results marked used and ${report.marks.results_fetched_per_transcript} fetched per transcript`);
   for (const call of report.session_calls || []) {
