@@ -23,6 +23,49 @@ ones. Antigravity can spill output to other files and is scanned afresh.
 The dated report is never used to assign a live identity. A failed scan
 withholds derived attribution and leaves the last good cache intact.
 
+## Refresh Codex durable history
+
+Local rollout scans cannot see every remote conversation. Run this refresh
+explicitly in an authorized Codex connector host. Pass wrappers for the
+app's `list_threads` and `read_thread` tools that return the parsed response
+body and throw on host errors. The Explorer and the normal backfill do
+no remote reads.
+
+```js
+import { refreshDurableHistory } from './scripts/codex-durable-import.js';
+
+const report = await refreshDurableHistory({ listThreads, readThread });
+if (!report.saved) throw new Error(JSON.stringify(report.errors));
+```
+
+The collector walks both archived and active durable threads, then follows
+turn and item cursors. If a large page fails, it retries smaller reads and
+can omit outputs. See `coverage.reducedOutputPages` and `coverage.headers`
+to distinguish page coverage from result availability. A failed collection
+preserves the previous snapshot. Keep the intermediate data in memory.
+
+When the connector has no filesystem, use `collectDurableHistory` from
+`scripts/codex-durable-collector.js`, then `projectDurableHistory(snapshot, searchRows)`
+from `scripts/codex-durable-history.js` in the host. Pass the compact JSON over
+stdin to `node scripts/codex-durable-import.js --projected --dry-run`. Repeat
+without `--dry-run` to atomically replace the private `.carto/codex-durable.json`
+(mode 0600). The projection retains IDs, turn times and counts. Run the
+all-time backfill above to refresh the report. Check `codex_durable` for
+the snapshot date, receipts, matches and read errors.
+
+An original response header can prove a mint (`codex_durable_result`).
+A unique host tool ID on a successful Codex MCP receipt can also tie a
+logged search to the same successful durable tool in its turn
+(`codex_durable_invocation`). A server UUID alone cannot. Conflicting
+owners stay unresolved. Recorded session IDs take priority.
+
+Matching a query inside a turn yields only a candidate. A successful
+get or mark naming a served call and event with a corresponding unassigned
+ledger row can identify a reader. The session filter returns those rows
+separately in `unconfirmed`, outside owned calls, totals and use credit.
+Neither kind of evidence assigns ownership. Missing output headers and
+missing host tokens can therefore leave searches unresolved after a full scan.
+
 ## What was measured
 
 2026-12-10, `served-log.jsonl`, `access-ledger.jsonl` and `search-calls.jsonl`,

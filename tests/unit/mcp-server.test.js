@@ -43,6 +43,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { NO_INDEXER_ROOT, OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
 import { hitLines, resolveCommand, run } from '../../scripts/cartographer-mcp.js';
+import { isHostToolCallId } from '../../scripts/mcp-invocation.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SERVER = path.join(ROOT, 'scripts', 'cartographer-mcp.js');
@@ -143,6 +144,7 @@ function cleanEnv(fx, overrides = {}) {
     // Turbo ignores the caller's semantic flag; keep recall on the portable path.
     CARTOGRAPHER_TURBO: '0',
     CARTOGRAPHER_MCP_RECALL_DETAIL: 'compact',
+    CARTOGRAPHER_MCP_TRACE: '',
     // Delta-serving lists land in the fixture, not the shared /tmp.
     TMPDIR_BASE: fx.dev,
     ...overrides,
@@ -388,7 +390,8 @@ test('the plugin registers the server for Claude Code, Codex, Antigravity, and C
   assert.equal(JSON.stringify(cursor).includes('${PLUGIN_ROOT}'), false);
   assert.equal(JSON.stringify(cursor).includes('${CLAUDE_PLUGIN_ROOT}'), false);
 
-  for (const name of ['cartographer-mcp.js', 'recall-presentation.js', 'facts-render.js', 'cartographer-facts.js', 'sentinels.js']) {
+  for (const name of ['cartographer-mcp.js', 'mcp-invocation.js', 'jsonl-lock.js',
+    'recall-presentation.js', 'facts-render.js', 'cartographer-facts.js', 'sentinels.js']) {
     // Buffer.equals, not deepEqual: on a drift, deepEqual diffs two ~50 KB
     // byte arrays and runs the test process out of heap instead of failing.
     assert.ok(fs.readFileSync(path.join(ROOT, 'scripts', name)).equals(fs.readFileSync(path.join(PLUGIN, 'scripts', name))),
@@ -455,6 +458,82 @@ test('host metadata stays local to each overlapping tools/call through post-sear
       assert.equal(calls.length, 2);
       const idFor = result => calls.find(row => row.call_id === callIdIn(modelSees(result))).session_id;
       assert.deepEqual([idFor(identified), idFor(anonymous)], [sid, '']);
+    }, { client: 'codex-mcp-client' });
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('Codex invocation receipts isolate overlapping mints and distinguish requests from serves', async () => {
+  const fx = makeFixture();
+  const file = path.join(fx.dev, 'mcp-invocations.jsonl');
+  const initial = freshSid('initial'), sid = freshSid('request');
+  const first = 'exec-00000000-1234-4000-8000-000000000123', second = 'call_abcdefgh12345678';
+  try {
+    await withServer(fx, {}, async client => {
+      const [recall, orient] = await Promise.all([
+        client.call('recall', { query: QUERY }, { 'openai/toolCallId': first, threadId: sid }),
+        client.request('tools/call', { name: 'orient', arguments: { project: 'mcpfixture' }, tool_call_id: second }),
+      ]);
+      const call = callIdIn(modelSees(recall)), other = callIdIn(modelSees(orient.result));
+      assert.ok(call && other && call !== other);
+      const requested = { event_ids: [HIT], call_id: call };
+      await client.call('get', requested, { session_id: sid, 'codex/call_id': first, callId: second });
+      await client.call('mark_used', requested, { session_id: sid, progressToken: first });
+      const rows = readJsonl(file);
+      assert.equal(rows.length, 4);
+      assert.equal(new Set(rows.map(r => r.invocation_id)).size, 4);
+      for (const row of rows) {
+        assert.match(row.invocation_id, /^[a-f0-9-]{36}$/);
+        assert.equal(new Date(row.timestamp).toISOString(), row.timestamp);
+        assert.deepEqual([row.version, row.provider, row.status], [1, 'codex', 'success']);
+      }
+      assert.deepEqual(Object.fromEntries(rows.map(({ tool, call_id, requested_call_id, tool_call_id,
+        session_id, session_source }) => [tool, [call_id, requested_call_id, tool_call_id, session_id, session_source]])), {
+        recall: [call, undefined, first, sid, 'request'],
+        orient: [other, undefined, second, initial, 'initialize'],
+        get: [undefined, call, undefined, sid, 'request'],
+        mark_used: [undefined, call, undefined, sid, 'request'],
+      });
+      const text = fs.readFileSync(file, 'utf8');
+      for (const forbidden of [QUERY, HIT, 'mcpfixture', 'arguments', 'progressToken']) assert.ok(!text.includes(forbidden));
+      if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+      assert.equal(fs.existsSync(path.join(fx.dev, '.carto', 'mcp-invocations.jsonl')), false);
+    }, { client: 'codex-mcp-client', conversation_id: initial });
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('only eligible Codex calls leave private receipts, without inheriting IDs or arbitrary tokens', async () => {
+  const fx = makeFixture();
+  const file = path.join(fx.dev, '.carto', 'mcp-invocations.jsonl');
+  const token = 'call_abcdefgh12345678';
+  try {
+    for (const value of [null, 123, {}, 'call_short', 'exec-abc', 'x'.repeat(256), token + '\n', ' ' + token]) {
+      assert.equal(isHostToolCallId(value), false);
+    }
+    await withServer(fx, { CARTOGRAPHER_SEARCH_CALL_LOG: '', CODEX_SESSION_ID: 'old-environment' }, async client => {
+      await client.call('recall', {}, { toolCallId: token });
+      await client.initialize({ client: 'codex-mcp-client' });
+      await client.call('facts', { invalid: true });
+      assert.equal(fs.existsSync(file), false);
+      const result = await client.call('recall', { tool_call_id: token, query: QUERY },
+        { progressToken: token, id: token, 'codex/tool_call_id': 'secret' });
+      assert.equal(result.isError, true);
+      const [row] = readJsonl(file);
+      assert.deepEqual(row, { version: 1, timestamp: row.timestamp, provider: 'codex', tool: 'recall',
+        invocation_id: row.invocation_id, status: 'error' });
+      await client.call('get', { event_ids: [HIT], call_id: 'private-label' }, { 'codex/call_id': token });
+      const rows = readJsonl(file);
+      assert.equal(rows.length, 2);
+      assert.equal(rows[1].tool_call_id, token);
+      assert.equal(rows[1].requested_call_id, undefined);
+    });
+    fs.mkdirSync(path.join(fx.dev, 'mcp-invocations.jsonl'));
+    await withServer(fx, {}, async client => {
+      const result = await client.call('recall', { query: QUERY });
+      assert.equal(hitsIn(modelSees(result))[0]?.event_id, HIT);
     }, { client: 'codex-mcp-client' });
   } finally {
     fx.cleanup();

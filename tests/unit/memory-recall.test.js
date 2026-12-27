@@ -206,6 +206,61 @@ test('the session digest reports the same recall as the desk', () => {
 
 // ── Endpoints ────────────────────────────────────────────────────────────
 
+test('durable follow-ups stay outside session totals and never assign matching queries or conflicts', async () => {
+  const session = '019ffe93-f554-71b0-bacc-2043577e8f67';
+  const other = '019ffe93-f554-71b0-bacc-2043577e8f68';
+  const ids = ['follow', 'earlier', 'elsewhere', 'candidate', 'conflict', 'exact', 'result'];
+  const base = buildRecallIndex({ servedRows: ids.map((id, n) => ({
+    call_id: id, timestamp: iso(now - (n + 1) * HOUR), query: 'same question', event_id: 'evt-a1',
+    provider: 'codex', purpose: 'mcp', rank: 1,
+  })), searchCallRows: [], accessRows: [] });
+  base.durableCandidates = new Map([[session, new Set(['follow', 'earlier', 'exact', 'result'])], [other, ['elsewhere']]]);
+  Object.assign(base.calls.get('follow'), { invocation_id: 'opaque-id', invocation_source: 'server_only' });
+  const joined = { ...base, calls: new Map([...base.calls].map(([id, call]) => [id, { ...call }])) };
+  const link = { kind: 'followup', thread_id: session, fetched: 2, used: 1 };
+  for (const id of ['follow', 'earlier']) joined.calls.get(id).durable_evidence = link;
+  joined.calls.get('elsewhere').durable_evidence = { ...link, thread_id: other };
+  for (const kind of ['candidate', 'conflict']) joined.calls.get(kind).durable_evidence = { kind, fetched: 0, used: 0 };
+  Object.assign(joined.calls.get('exact'), { derived_session_id: session, session_derivation: 'codex_durable_invocation',
+    invocation_id: 'host-id', invocation_source: 'host_tool_call' });
+  Object.assign(joined.calls.get('result'), { derived_session_id: session, session_derivation: 'codex_durable_result' });
+  let complete = false;
+  const handler = handlerWith({
+    recallSource: ({ evidence } = {}) => ({ index: evidence ? joined : base }),
+    callEvidence: {
+      sessionMinted: async () => ({ status: 'complete', minted: [] }),
+      since: async () => complete ? { status: 'complete', evidence: {} } : { status: 'scanning' },
+    },
+  });
+  const read = async params => (await invoke(handler, '/api/memory/recall?' + new URLSearchParams(params))).body;
+  const early = await read({ session });
+  assert.equal(early.transcript_attribution.status, 'scanning');
+  assert.equal(early.unconfirmed.total, 0);
+  assert.equal((await read({})).calls[0].invocation_id, 'opaque-id');
+  complete = true;
+  const focused = await read({ session });
+  assert.deepEqual(focused.calls.map(c => c.session_derivation), ['codex_durable_invocation', 'codex_durable_result']);
+  assert.equal(focused.calls[0].invocation_source, 'host_tool_call');
+  assert.deepEqual(focused.purposes, { mcp: 2 });
+  const t = focused.totals;
+  assert.deepEqual([t.calls, t.served, t.derived, t.derived_from_history, t.derived_fetched, t.derived_used], [2, 2, 2, 2, 0, 0]);
+  assert.deepEqual(focused.unconfirmed.calls.map(c => c.call_id), ['follow', 'earlier']);
+  assert.equal((await read({ session, purpose: 'remember' })).unconfirmed.total, 0);
+  assert.equal((await read({ session, limit: 1 })).unconfirmed.truncated, 1);
+  const onlyFollow = await read({ session: other });
+  assert.equal(onlyFollow.totals.calls, 0);
+  assert.equal(onlyFollow.unconfirmed.calls[0].call_id, 'elsewhere');
+  const all = await read({});
+  assert.equal(all.totals.unattributed, 5);
+  assert.equal(all.calls[0].derived_session_id, null);
+  assert.deepEqual(all.calls.slice(3, 5).map(c => c.durable_evidence.kind), ['candidate', 'conflict']);
+  const { body } = await invoke(handler, '/api/memory/recall/call?call=follow');
+  assert.deepEqual(body.call.durable_evidence, link);
+  assert.equal(body.call.invocation_source, 'server_only');
+  assert.equal(body.call.session_id, null);
+  assert.equal(body.rows[0].derived_used.length, 0);
+});
+
 test('/api/memory/recall returns the window with the unattributed group and resolved unplaced marks', async () => {
   const { status, body } = await invoke(handlerWith(), '/api/memory/recall');
   assert.equal(status, 200);

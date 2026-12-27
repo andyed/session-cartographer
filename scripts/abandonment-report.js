@@ -88,6 +88,7 @@ import {
   ANTIGRAVITY_CALL_DERIVATION, CALL_DERIVATION, foldCallEvidence,
   listCallEvidenceTranscripts, scanCallEvidenceTranscript,
 } from './codex-call-evidence.js';
+import { bindCodex, readCodexBindings } from './codex-bindings.js';
 import { FETCHED_SOURCE, USED_SOURCE, deriveCallSessions, exactServedPairs, indexExactAccesses, namedKey, pairKey, parseJsonl, positiveRank, recordSession, timestampMs } from './recall-join.js';
 import { isResolved } from './sentinels.js';
 import { transcriptStream } from './transcript-file.js';
@@ -1313,14 +1314,14 @@ export async function probe(options) {
         unreadable: evidence.unreadable.length,
       });
     }
-    const attributed = attributeSessionless(sessionless, evidence, rows.searchCallRows);
+    const attributed = attributeSessionless(sessionless, evidence, rows.searchCallRows, rows.codexBindings);
     for (const { call, category, reason, verdict } of attributed.settled) settle(call, category, { reason, verdict });
     pending.push(...attributed.pending);
     rolloutStats.cursor_stores = evidence?.cursor_stores ?? 0;
     rolloutStats.cursor_attributed = attributed.pending.filter(c => c.attributed_by === 'cursor_agent_store').length;
     rolloutStats.named = attributed.named;
     rolloutStats.attributed = attributed.pending.length;
-    rolloutStats.codex_attributed = attributed.pending.filter((c) => c.attributed_by === CALL_DERIVATION).length;
+    rolloutStats.codex_attributed = attributed.pending.filter((c) => [CALL_DERIVATION, 'codex_durable_result', 'codex_durable_invocation'].includes(c.attributed_by)).length;
     rolloutStats.antigravity_attributed = attributed.pending.filter((c) => c.attributed_by === ANTIGRAVITY_CALL_DERIVATION).length;
   }
 
@@ -1422,9 +1423,13 @@ export function settledWithoutTranscript(call) {
  * of the call carrying that session, to be located like any other. The rest
  * stay unresolved. `evidence` null means the scan was skipped.
  */
-export function attributeSessionless(calls, evidence, searchCallRows = []) {
+export function attributeSessionless(calls, evidence, searchCallRows = [], codexBindings = null) {
   if (evidence?.unreadable?.length) evidence = null;
-  const identities = new Map(calls.map(call => [call.call_id, { call_id: call.call_id, provider: call.provider }]));
+  const identities = new Map(calls.map(call => [call.call_id, { call_id: call.call_id, provider: call.provider, purpose: call.purpose }]));
+  // A later durable reader is not evidence that a search was used.
+  // Only include original results and exact host bindings in this probe.
+  if (evidence && codexBindings) evidence = bindCodex({ calls: identities, searchCallRows, accessRows: [],
+    bindings: codexBindings, evidence, namedKey }).evidence;
   deriveCallSessions(identities, evidence, searchCallRows);
   const settled = [];
   const pending = [];
@@ -1855,6 +1860,11 @@ async function main() {
       }
     }
 
+    if (options.rollouts !== false) {
+      rows.codexBindings = readCodexBindings(live.searchCalls);
+      if (rows.codexBindings.errors.length) throw new Error('Unreadable Codex companion log');
+      provenance.snapshot_sha256.codexBindings = createHash('sha256').update(JSON.stringify(rows.codexBindings)).digest('hex');
+    }
     const result = await probe({ ...options, rows });
     const report = { gate, provenance, ...buildReport(result, options) };
 

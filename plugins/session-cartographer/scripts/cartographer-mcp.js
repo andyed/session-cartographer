@@ -12,12 +12,13 @@
  *
  * What this deliberately is not:
  *
- * - **A second telemetry writer.** recall, get, mark_used, thread and orient
+ * - **A second search telemetry writer.** recall, get, mark_used, thread and orient
  *   shell out to scripts/cartographer-search.sh, which stays the single writer
  *   of served, search-call and access rows and selects Turbo itself. Calling
  *   Turbo's HTTP API from here would have been faster to write and would have
  *   bypassed delta serving, the served log and the access ledger at once.
- *   facts and standup call their own read-only CLIs, which write nothing.
+ *   Codex invocation receipts are separate from these logs. facts and standup
+ *   call their own read-only CLIs, which write nothing.
  *
  * - **A source of session identity.** Each child receives only the identity
  *   supplied by the host for this call, handshake or server environment.
@@ -60,6 +61,7 @@ import {
 } from './mailbox.js';
 import { renderExpandedRecall, EXPANDED_MAX_HITS } from './recall-presentation.js';
 import { planItemRead, planItemReadLine } from './plan-item-read.js';
+import { beginInvocation, finishInvocation } from './mcp-invocation.js';
 
 // Resolve physically, as cartographer-search.sh does: a skills symlink into the
 // checkout makes a lexical `..` point somewhere else than the kernel's.
@@ -119,7 +121,7 @@ const devDir = () => process.env.CARTOGRAPHER_DEV_DIR || path.join(os.homedir(),
 let handshake = {};
 // Each tools/call can outlive other calls or a new initialize on this stream.
 // Keep the same host identity for all its children and its post-await output.
-const requestEnv = new AsyncLocalStorage();
+const requestContext = new AsyncLocalStorage();
 let callSeq = 0;
 
 // ─── Small utilities ───
@@ -189,10 +191,11 @@ function hostSession(params, provider) {
   return ids.size === 1 ? [...ids][0] : '';
 }
 
-function environmentForCall(params) {
+function contextForCall(params) {
   const env = { ...process.env, CARTOGRAPHER_PURPOSE: PURPOSE };
   const { provider, session } = handshake;
-  const hostId = hostSession(params, provider) ?? session;
+  const requestSession = hostSession(params, provider);
+  const hostId = requestSession ?? session;
   // Shell-only IDs can outlive the invoking thread in a shared MCP server.
   // In particular mailbox.js must see the same identity as search/standup.
   delete env.CURSOR_CONVERSATION_ID;
@@ -208,12 +211,13 @@ function environmentForCall(params) {
     for (const key of SESSION_CHAIN) delete env[key];
     if (hostId) env.CARTOGRAPHER_SESSION_ID = hostId;
   }
-  return env;
+  const invocation = beginInvocation(provider, params, hostId, requestSession === undefined ? 'initialize' : 'request');
+  return { env, invocation };
 }
 
 function childEnv() {
   // Callers add their own per-child settings, e.g. recall presentation.
-  return { ...(requestEnv.getStore() || process.env), CARTOGRAPHER_PURPOSE: PURPOSE };
+  return { ...(requestContext.getStore()?.env || process.env), CARTOGRAPHER_PURPOSE: PURPOSE };
 }
 
 /**
@@ -410,12 +414,16 @@ function readIds(args, key, { max = 25 } = {}) {
 }
 
 function readCallId(args, { required }) {
-  return readString(args, 'call_id', {
+  const callId = readString(args, 'call_id', {
     required,
     max: 160,
     pattern: CALL_ID,
     hint: 'the call_id printed by the recall or orient call that served these ids',
   });
+  // The CLI accepts arbitrary labels. Retain only Cartographer-shaped IDs.
+  const invocation = requestContext.getStore()?.invocation;
+  if (invocation && /^call-\d{8}T\d{6}-(?:mcp\d+-)?\d+$/.test(callId)) invocation.requested_call_id = callId;
+  return callId;
 }
 
 // ─── Search output parsing ───
@@ -527,6 +535,8 @@ function hitLines(hit) {
  */
 async function servedSearch({ query, project, since, before, limit, intent, includeSeen, signal, detail }) {
   const callId = mintCallId();
+  const invocation = requestContext.getStore()?.invocation;
+  if (invocation) invocation.call_id = callId;
   const args = [SEARCH, query, '--format', 'jsonl', '--limit', String(limit), '--call-id', callId];
   if (project) args.push('--project', project);
   if (since) args.push('--since', since);
@@ -1291,6 +1301,8 @@ async function callTool(id, params) {
   const tool = TOOL_BY_NAME.get(params?.name);
   if (!tool) return rpcError(id, -32602, `Unknown tool: ${params?.name}`);
   const controller = new AbortController();
+  const { invocation } = requestContext.getStore();
+  let status = 'error';
   inflight.set(id, controller);
   try {
     const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
@@ -1304,12 +1316,14 @@ async function callTool(id, params) {
         + `${Object.keys(tool.inputSchema.properties).join(', ')}.`);
     }
     const result = await tool.handler(args, { signal: controller.signal });
+    if (!result.isError) status = 'success';
     return { jsonrpc: '2.0', id, result };
   } catch (error) {
     const text = error instanceof ToolInputError ? error.message : `${tool.name} failed: ${error.message}`;
     return { jsonrpc: '2.0', id, result: errorResult(text) };
   } finally {
     inflight.delete(id);
+    if (invocation) finishInvocation(invocation, controller.signal.aborted ? 'cancelled' : status, searchCallLog());
   }
 }
 
@@ -1359,7 +1373,7 @@ async function handle(message) {
       // One page: seven tools need no cursor.
       return { jsonrpc: '2.0', id, result: { tools: TOOLS.map(listedTool) } };
     case 'tools/call':
-      return requestEnv.run(environmentForCall(params), () => callTool(id, params));
+      return requestContext.run(contextForCall(params), () => callTool(id, params));
     default:
       return rpcError(id, -32601, `Method not found: ${method}`);
   }

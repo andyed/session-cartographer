@@ -571,6 +571,10 @@ test('packaged plugin mirrors match canonical call-evidence, recall-join, and ab
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
   for (const rel of [
     'scripts/codex-call-evidence.js',
+    'scripts/codex-bindings.js',
+    'scripts/codex-durable-collector.js',
+    'scripts/codex-durable-history.js',
+    'scripts/codex-durable-import.js',
     'scripts/recall-join.js',
     'scripts/abandonment-report.js',
     'explorer/server/call-evidence.js',
