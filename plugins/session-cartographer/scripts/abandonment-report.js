@@ -74,6 +74,7 @@
 //   node scripts/abandonment-report.js --out ~/Documents/dev/.carto/reports/abandonment --hand-check 10
 //   node scripts/abandonment-report.js --purpose remember --min-shared 3 --alpha 0.01
 
+import { readEvidenceCache } from './call-evidence-cache.js';
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -87,7 +88,7 @@ import {
   ANTIGRAVITY_CALL_DERIVATION, CALL_DERIVATION, foldCallEvidence,
   listCallEvidenceTranscripts, scanCallEvidenceTranscript,
 } from './codex-call-evidence.js';
-import { FETCHED_SOURCE, USED_SOURCE, exactServedPairs, indexExactAccesses, namedKey, pairKey, parseJsonl, positiveRank, recordSession, timestampMs } from './recall-join.js';
+import { FETCHED_SOURCE, USED_SOURCE, deriveCallSessions, exactServedPairs, indexExactAccesses, namedKey, pairKey, parseJsonl, positiveRank, recordSession, timestampMs } from './recall-join.js';
 import { isResolved } from './sentinels.js';
 import { transcriptStream } from './transcript-file.js';
 
@@ -1210,7 +1211,9 @@ async function resolveTranscripts(sessionIds, { concurrency = 8 } = {}) {
       try {
         const { stdout } = await execFileAsync('bash', [resolver, sessionId], { timeout: 60_000 });
         const found = stdout.trim().split('\n')[0];
-        resolved.set(sessionId, found && existsSync(found) ? found : null);
+        // Git Bash can return mixed separators. The native path suffix
+        // selects transcript_full.jsonl for truncated Antigravity results.
+        resolved.set(sessionId, found && existsSync(found) ? path.normalize(found) : null);
       } catch {
         resolved.set(sessionId, null);
       }
@@ -1310,9 +1313,11 @@ export async function probe(options) {
         unreadable: evidence.unreadable.length,
       });
     }
-    const attributed = attributeSessionless(sessionless, evidence);
+    const attributed = attributeSessionless(sessionless, evidence, rows.searchCallRows);
     for (const { call, category, reason, verdict } of attributed.settled) settle(call, category, { reason, verdict });
     pending.push(...attributed.pending);
+    rolloutStats.cursor_stores = evidence?.cursor_stores ?? 0;
+    rolloutStats.cursor_attributed = attributed.pending.filter(c => c.attributed_by === 'cursor_agent_store').length;
     rolloutStats.named = attributed.named;
     rolloutStats.attributed = attributed.pending.length;
     rolloutStats.codex_attributed = attributed.pending.filter((c) => c.attributed_by === CALL_DERIVATION).length;
@@ -1417,7 +1422,10 @@ export function settledWithoutTranscript(call) {
  * of the call carrying that session, to be located like any other. The rest
  * stay unresolved. `evidence` null means the scan was skipped.
  */
-export function attributeSessionless(calls, evidence) {
+export function attributeSessionless(calls, evidence, searchCallRows = []) {
+  if (evidence?.unreadable?.length) evidence = null;
+  const identities = new Map(calls.map(call => [call.call_id, { call_id: call.call_id, provider: call.provider }]));
+  deriveCallSessions(identities, evidence, searchCallRows);
   const settled = [];
   const pending = [];
   let named = 0;
@@ -1428,11 +1436,9 @@ export function attributeSessionless(calls, evidence) {
       settled.push({ call, category: 'unmarked_use', reason: 'rollout_named', verdict: { category: 'unmarked_use', rank, via: 'rollout_named' } });
       continue;
     }
-    const minted = evidence?.minted.get(call.call_id);
-    const derivations = evidence?.callDerivations?.get(call.call_id);
-    if (minted?.size === 1 && (!derivations || derivations.size <= 1)) {
-      const attributedBy = evidence?.derivations?.get(call.call_id) ?? evidence?.derivation ?? CALL_DERIVATION;
-      pending.push({ ...call, session_id: [...minted][0], attributed_by: attributedBy });
+    const owner = identities.get(call.call_id);
+    if (owner.derived_session_id) {
+      pending.push({ ...call, session_id: owner.derived_session_id, attributed_by: owner.session_derivation || CALL_DERIVATION });
     } else {
       settled.push({ call, category: 'unresolved', reason: 'no_session', verdict: undefined });
     }
@@ -1480,13 +1486,14 @@ export function namedRank(call, named) {
 async function loadRolloutEvidence(calls, { concurrency = 8 } = {}) {
   const times = calls.map((call) => call.timestamp).filter(Number.isFinite);
   const since = times.length ? Math.min(...times) - 60_000 : null;
-  const files = listCallEvidenceTranscripts({ since }).map((entry) => entry.file);
+  const files = listCallEvidenceTranscripts({ since });
+  const cache = readEvidenceCache(files);
   const scans = new Array(files.length);
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(concurrency, files.length) }, async () => {
     while (next < files.length) {
       const index = next++;
-      scans[index] = await scanCallEvidenceTranscript(files[index]);
+      scans[index] = cache.get(files[index].file) ?? await scanCallEvidenceTranscript(files[index].file);
     }
   }));
   return foldCallEvidence(scans);
@@ -1745,9 +1752,9 @@ function renderText(report, gate) {
   const rollouts = report.population.rollout_evidence;
   if (rollouts?.scanned) {
     lines.push(`  sessionless calls from transcripts: ${rollouts.attributed} given a session`
-      + ` (Codex ${rollouts.codex_attributed ?? 0}, Antigravity ${rollouts.antigravity_attributed ?? 0}),`
+      + ` (Codex ${rollouts.codex_attributed ?? 0}, Antigravity ${rollouts.antigravity_attributed ?? 0}, Cursor ${rollouts.cursor_attributed ?? 0}),`
       + ` ${rollouts.named} fetched or marked`
-      + ` (${rollouts.codex_rollouts ?? rollouts.rollouts} Codex rollouts + ${rollouts.antigravity_transcripts ?? 0} Antigravity transcripts, ${rollouts.unreadable} unreadable)`);
+      + ` (${rollouts.codex_rollouts ?? rollouts.rollouts} Codex rollouts + ${rollouts.antigravity_transcripts ?? 0} Antigravity transcripts + ${rollouts.cursor_stores ?? 0} Cursor stores, ${rollouts.unreadable} unreadable)`);
   }
   }
   lines.push('\nBy purpose:');

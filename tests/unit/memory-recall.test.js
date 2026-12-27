@@ -290,6 +290,6 @@ test('turn ids name their session; point ids match the indexer', () => {
   assert.equal(parseTurnId('evt-abc'), null);
   // index-event.sh's cartographer_point_id, spelled in shell.
   const id = 'turn-0559fb36-eb75-4d12-8326-a0a1069831e6-30';
-  const hex = execFileSync('/bin/sh', ['-c', `printf '%s' "$1" | shasum -a 256 2>/dev/null || printf '%s' "$1" | sha256sum`, 'sh', id], { encoding: 'utf8' }).slice(0, 13);
+  const hex = execFileSync(process.platform === 'win32' ? 'bash' : '/bin/sh', ['-c', `printf '%s' "$1" | shasum -a 256 2>/dev/null || printf '%s' "$1" | sha256sum`, 'sh', id], { encoding: 'utf8' }).slice(0, 13);
   assert.equal(qdrantPointId(id), parseInt(hex, 16));
 });

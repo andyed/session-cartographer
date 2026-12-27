@@ -94,13 +94,13 @@ export async function loadRecall(source, callEvidence, { from = null, through = 
   } else {
     // A session's whole life: only its own rollout says which calls are its.
     const own = await callEvidence.sessionMinted(session);
-    if (own?.status === 'scanning') return { ...base, transcript_attribution: { status: 'scanning' } };
+    if (own && own.status !== 'complete') return { ...base, transcript_attribution: { status: own.status } };
     candidates = (own?.minted || []).map((id) => base.index.calls.get(id));
   }
   const times = candidates.filter(unattributed).map((call) => call.timestamp);
   if (!times.length) return { ...base, transcript_attribution: { status: 'not-needed' } };
   const { status, evidence, rollouts, pending, unreadable } = await callEvidence.since(Math.min(...times) - EVIDENCE_SLACK_MS);
-  if (!evidence) return { ...base, transcript_attribution: { status, rollouts, pending } };
+  if (!evidence) return { ...base, transcript_attribution: { status, rollouts, pending, unreadable } };
   return { ...source({ evidence }), transcript_attribution: { status, rollouts, unreadable } };
 }
 
@@ -113,7 +113,9 @@ function callSummary(call) {
     session_id: call.session_id,
     derived_session_id: call.derived_session_id,
     session_derivation: call.session_derivation,
+    ...(call.replay_copies ? { replay_copies: call.replay_copies } : {}),
     provider: call.provider,
+    ...(call.derived_provider ? { derived_provider: call.derived_provider } : {}),
     backend: call.backend,
     served: call.served,
     used: call.used,

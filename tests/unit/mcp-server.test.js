@@ -54,7 +54,7 @@ const runAsync = promisify(execFile);
 // Every variable that can name a session or a provider to the CLIs.
 const LIVE_IDENTITY_VARS = [
   'CARTOGRAPHER_SESSION_ID', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID',
-  'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_AGENT',
+  'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_AGENT', 'CURSOR_CONVERSATION_ID',
   'CARTOGRAPHER_PROVIDER', 'CODEX_THREAD_ID', 'CODEX_HOME', 'HERMES_SESSION_ID', 'CARTOGRAPHER_PURPOSE',
 ];
 
@@ -197,8 +197,8 @@ class Client {
     return response.result;
   }
 
-  async call(name, args) {
-    const response = await this.request('tools/call', { name, arguments: args });
+  async call(name, args, _meta) {
+    const response = await this.request('tools/call', { name, arguments: args, _meta });
     assert.ok(response.result, `tools/call ${name} returned a protocol error: ${JSON.stringify(response.error)}`);
     return response.result;
   }
@@ -430,6 +430,98 @@ test('Cursor MCP clients join a session from initialize conversation_id onto CAR
       assert.equal(callRow.provider, 'cursor');
       assert.equal(callRow.attribution_status, 'no_session');
     }, { client: 'cursor' });
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('host metadata stays local to each overlapping tools/call through post-search rendering', async () => {
+  const fx = makeFixture();
+  const sid = freshSid('overlap');
+  try {
+    await withServer(fx, {}, async client => {
+      // A synchronous validation failure on the same stream used to clear
+      // the global identity while the first search awaited its subprocess.
+      const [identified, invalid, anonymous] = await Promise.all([
+        client.call('recall', { query: 'zzunmatchedfixture' }, { session_id: sid }),
+        client.call('recall', { query: QUERY, sessionId: 'model-chosen' }, { session_id: freshSid('other') }),
+        client.call('recall', { query: 'zzotherunmatched' }, { id: 'rpc-id', progressToken: sid }),
+      ]);
+      assert.equal(invalid.isError, true);
+      assert.match(modelSees(invalid), /does not take sessionId/);
+      assert.match(modelSees(identified), /Hits already shown earlier in this session/);
+      assert.doesNotMatch(modelSees(anonymous), /Hits already shown earlier in this session/);
+      const calls = readJsonl(fx.calls);
+      assert.equal(calls.length, 2);
+      const idFor = result => calls.find(row => row.call_id === callIdIn(modelSees(result))).session_id;
+      assert.deepEqual([idFor(identified), idFor(anonymous)], [sid, '']);
+    }, { client: 'codex-mcp-client' });
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('host-supplied conversation IDs work across providers without borrowing stale shell or other-provider IDs', async () => {
+  const fx = makeFixture();
+  try {
+    for (const [clientName, provider, field] of [
+      ['Grok Build', 'cursor', 'conversation_id'],
+      ['agy', 'antigravity', 'conversationId'],
+      ['codex-mcp-client', 'codex', 'openai/threadId'],
+    ]) {
+      const sid = freshSid(provider);
+      const inherited = { CARTOGRAPHER_PROVIDER: 'claude', CARTOGRAPHER_SESSION_ID: 'old-wrapper',
+        CLAUDE_CODE_SESSION_ID: 'old-claude', CURSOR_CONVERSATION_ID: 'old-cursor', CODEX_THREAD_ID: 'old-codex' };
+      await withServer(fx, inherited, async client => {
+        const recall = await client.call('recall', { query: QUERY }, { [field]: sid });
+        const callId = callIdIn(modelSees(recall));
+        const served = readJsonl(fx.served).find(row => row.call_id === callId && row.event_id === HIT);
+        assert.deepEqual([served.session_id, served.provider], [sid, provider]);
+        const marked = await client.call('mark_used', { event_ids: [HIT], call_id: callId }, { sessionId: sid });
+        assert.equal(marked.isError, undefined, modelSees(marked));
+        const use = readJsonl(fx.ledger).find(row => row.call_id === callId && row.source === 'result_used');
+        assert.deepEqual([use.session_id, use.provider], [sid, provider]);
+        const unbound = await client.call('recall', { query: QUERY }, provider === 'codex'
+          ? { thread_id: { id: sid } } : { threadId: sid, 'openai/threadId': sid, id: sid });
+        const last = readJsonl(fx.calls).find(row => row.call_id === callIdIn(modelSees(unbound)));
+        assert.deepEqual([last.attribution_status, last.provider], ['no_session', provider]);
+      }, { client: clientName });
+    }
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('concurrent Codex tell senders stay distinct and conflicting host IDs leave no reply address', async () => {
+  const to = 'peerfixture-0000-4000-8000-000000000001';
+  const freshRows = [10, 5].map(minutes => ({
+    event_id: 'evt-peerfixture-' + minutes, timestamp: new Date(Date.now() - minutes * 60_000).toISOString(),
+    type: 'tool_bash', provider: 'claude', project: 'mcpfixture', session_id: to, summary: 'Ran: ls',
+  }));
+  const fx = makeFixture({ freshRows });
+  const first = freshSid('first'), second = freshSid('second'), initial = freshSid('initial');
+  try {
+    await withServer(fx, { CODEX_HOME: path.join(fx.root, 'codex'), CARTOGRAPHER_SESSION_ID: 'old-wrapper' }, async client => {
+      const send = (note, meta) => client.call('tell', { to, note }, meta);
+      const results = await Promise.all([
+        send('one', { 'openai/threadId': first }),
+        send('two', { thread_id: second }),
+        send('conflict', { threadId: second, session_id: first }),
+      ]);
+      results.push(await send('default'));
+      for (const result of results) assert.equal(result.isError, undefined, modelSees(result));
+      const pending = path.join(fx.dev, '.carto', 'mailbox', to, 'pending');
+      const notes = fs.readdirSync(pending).filter(file => file.endsWith('.json'))
+        .map(file => JSON.parse(fs.readFileSync(path.join(pending, file), 'utf8')));
+      assert.ok(notes.every(note => note.from.provider === 'codex'));
+      assert.deepEqual(Object.fromEntries(notes.map(n => [n.text, n.from.session_id])),
+        { one: first, two: second, conflict: '', default: initial });
+      for (const key of ['thread_id', 'conversationId', '_meta']) {
+        const result = await client.call('tell', { to, note: 'forged', [key]: first });
+        assert.equal(result.isError, true);
+      }
+      assert.equal(fs.readdirSync(pending).length, 4);
+    }, { client: 'codex-mcp-client', conversation_id: initial });
   } finally {
     fx.cleanup();
   }

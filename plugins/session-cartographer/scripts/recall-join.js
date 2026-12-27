@@ -185,12 +185,40 @@ function fillCallFields(call, row) {
 }
 
 /** Give each call recorded without a session the one session whose transcript minted its id. */
-function deriveCallSessions(calls, evidence) {
+export function deriveCallSessions(calls, evidence, searchCallRows = []) {
+  if (!evidence || evidence.unreadable?.length) return;
+  // Only identical native results can be replays. A session created after
+  // the response cannot have minted it. Never select the earliest of two
+  // possible owners, or infer a mint from query text or time proximity.
+  const windows = new Map();
+  for (const row of searchCallRows) {
+    if ((isResolved(row.provider) && row.provider !== 'cursor') || row.purpose !== 'mcp') continue;
+    windows.set(row.call_id, windows.has(row.call_id) ? null : row);
+  }
   for (const call of calls.values()) {
-    if (call.session_id !== null) continue;
+    if (isResolved(call.session_id)) continue;
     const sessions = [...(evidence.minted.get(call.call_id) || [])].filter(isResolved);
     const derivations = evidence.callDerivations?.get(call.call_id);
+    const origins = evidence.cursorOrigins?.get(call.call_id);
+    const row = windows.get(call.call_id);
+    if (row && (!isResolved(call.provider) || call.provider === 'cursor') && derivations?.size === 1 && derivations.has('cursor_agent_store')
+      && Number.isSafeInteger(row.request_started_ms) && Number.isSafeInteger(row.results_served_ms)
+      && row.results_served_ms >= row.request_started_ms && origins?.length === sessions.length
+      && origins.length && new Set(origins.map(o => o.session)).size === sessions.length
+      && origins.every(o => sessions.includes(o.session) && Number.isSafeInteger(o.createdAtMs)
+        && o.fingerprint && o.fingerprint === origins[0].fingerprint)) {
+      const possible = origins.filter(o => o.createdAtMs <= row.results_served_ms);
+      if (!possible.length) continue;
+      if (sessions.length > 1 && possible.length === 1 && possible[0].createdAtMs <= row.request_started_ms) {
+        call.replay_copies = sessions.length - 1;
+        sessions.splice(0, sessions.length, possible[0].session);
+      }
+    }
     if (sessions.length === 1 && (!derivations || derivations.size <= 1)) {
+      const method = evidence.derivations?.get(call.call_id) ?? evidence.derivation;
+      const provider = { codex_rollout: 'codex', antigravity_transcript: 'antigravity', cursor_agent_store: 'cursor' }[method];
+      if (isResolved(call.provider) && provider && call.provider !== provider) continue;
+      if (!isResolved(call.provider) && provider) call.derived_provider = provider;
       call.derived_session_id = String(sessions[0]);
       call.session_derivation = evidence.derivations?.get(call.call_id) ?? evidence.derivation ?? null;
     } else if (sessions.length > 1 || (derivations && derivations.size > 1)) {
@@ -211,6 +239,9 @@ function derivedMarkRow(row, calls, servedRowByPair, evidence) {
   const callId = resolvedText(row.requested_call_id);
   const call = callId ? calls.get(callId) : null;
   if (!call || call.derived_session_id === null) return null;
+  const provider = call.derived_provider || call.provider;
+  if (isResolved(provider) && isResolved(row.provider) && provider !== row.provider) return null;
+  if (call.purpose && isResolved(row.purpose) && call.purpose !== row.purpose) return null;
   const served = servedRowByPair.get(pairKey(callId, row.event_id));
   if (!served) return null;
   const namers = evidence.named.get(namedKey(callId, row.event_id, row.source));
@@ -255,7 +286,8 @@ export function buildRecallIndex({ servedRows = [], accessRows = [], searchCallR
     fillCallFields(calls.get(callId), row);
   }
 
-  if (callEvidence) deriveCallSessions(calls, callEvidence);
+  if (callEvidence?.unreadable?.length) callEvidence = null;
+  if (callEvidence) deriveCallSessions(calls, callEvidence, searchCallRows);
 
   const unplaced = [];
   for (const row of accessRows) {

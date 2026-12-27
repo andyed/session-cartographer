@@ -335,7 +335,7 @@ esac
 # caller that set it.
 CONTEXT_SESSION_ID=""
 SESSION_SOURCE=""
-for session_var in CARTOGRAPHER_SESSION_ID CLAUDE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_SESSION_ID ANTIGRAVITY_CONVERSATION_ID; do
+for session_var in CARTOGRAPHER_SESSION_ID CLAUDE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_SESSION_ID ANTIGRAVITY_CONVERSATION_ID CURSOR_CONVERSATION_ID CODEX_THREAD_ID; do
   session_value="${!session_var:-}"
   case "$(printf '%s' "$session_value" | tr '[:upper:]' '[:lower:]' \
     | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')" in
@@ -358,7 +358,8 @@ CONTEXT_PROVIDER="${CARTOGRAPHER_PROVIDER:-}"
 if [ -z "$CONTEXT_PROVIDER" ]; then
   case "$SESSION_SOURCE" in
     CLAUDE_SESSION_ID|CLAUDE_CODE_SESSION_ID) CONTEXT_PROVIDER="claude" ;;
-    CODEX_SESSION_ID) CONTEXT_PROVIDER="codex" ;;
+    CURSOR_CONVERSATION_ID) CONTEXT_PROVIDER="cursor" ;;
+    CODEX_SESSION_ID|CODEX_THREAD_ID) CONTEXT_PROVIDER="codex" ;;
     ANTIGRAVITY_CONVERSATION_ID) CONTEXT_PROVIDER="antigravity" ;;
   esac
 fi
@@ -699,7 +700,14 @@ record_accesses() {
   local served_file="${SERVED_LOG:-/dev/null}" accessed_file="$ACCESS_LEDGER"
   local records
   command -v jq >/dev/null 2>&1 || {
-    echo "cartographer-search: warning: jq unavailable; access attribution not recorded" >&2
+    if [ -n "$CALL_ID" ] && command -v node >/dev/null 2>&1; then
+      records=$(node "$(dirname "$0")/explicit-access.js" "$SERVED_LOG" "$ids" "$timestamp" \
+        "$CONTEXT_SESSION_ID" "$CONTEXT_PROVIDER" "$SESSION_SOURCE" "$PURPOSE" "$CALL_ID" "$source" "$batch_id") \
+        && [ -n "$records" ] && cartographer_append "$ACCESS_LEDGER" "$records" \
+        || echo "cartographer-search: warning: explicit access attribution failed" >&2
+    else
+      echo "cartographer-search: warning: jq unavailable; access attribution not recorded" >&2
+    fi
     return 0
   }
   [ -f "$served_file" ] || served_file=/dev/null

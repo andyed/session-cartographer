@@ -252,14 +252,19 @@ Handshakes observed with `CARTOGRAPHER_MCP_TRACE`:
 
 ## Known limitations
 
-- **No session under Codex or Hermes.** Their rows say
-  `attribution_status: "no_session"`. A `mark_used` is still recorded, but
-  without a `call_id`, because an empty session is never used to join a mark to
-  a serve. Delta serving is off, since there is no session to hold the served
-  list. Recall still works; what is lost is the measurement and the
-  repeat-suppression. The fix belongs in the clients: an MCP client that put
-  its session id in the server's environment, or in request `_meta`, would
-  close it.
+- **Missing client identity.** Each tools/call has its own identity across
+  asynchronous work. The host request takes precedence over initialize
+  metadata and the server environment. Supported fields are `session_id`,
+  `conversation_id` and their camelCase forms on the envelope or its
+  `_meta`. Codex clients can also supply a thread ID such as `threadId` or
+  `openai/threadId`. These are accepted inputs, not a guarantee that a
+  particular client sends them. Conflicting IDs fail closed. Tool arguments
+  cannot set identity. Direct shell searches also recognize
+  `CURSOR_CONVERSATION_ID` and `CODEX_THREAD_ID` as fallbacks. A shared MCP
+  process ignores these shell-only fallbacks.
+  Without identity, delta serving remains off. The logs retain
+  `no_session` and [native tool evidence](MCP_CALL_ATTRIBUTION.md)
+  can later establish Codex, Grok or AGY ownership for analysis.
 - **The Claude Code id is the spawn-time id.** Claude Code documents that an MCP
   server "retains the ID it was spawned with", and that on `--continue` or
   `--resume` it may get the initial startup id. After `/clear`, calls are
