@@ -136,7 +136,11 @@ export default function SessionMap({ isActive, onOpenTranscript }) {
     setError('');
     const key = /[/\\]/.test(route.session) ? 'path' : 'session_id';
     apiRequest(`/api/flowmap?${key}=${encodeURIComponent(route.session)}`, { signal: controller.signal })
-      .then(setMap)
+      .then(next => {
+        if (controller.signal.aborted) return;
+        if (next.sequence) { setPlaying(false); setLive(false); setPlayAt(null); }
+        setMap(next);
+      })
       .catch(e => {
         if (e.name === 'AbortError') return;
         setMap(null);
@@ -151,7 +155,7 @@ export default function SessionMap({ isActive, onOpenTranscript }) {
   useEffect(() => {
     setExtras({ calls: new Map(), files: new Set() });
     const session = map?.session_id;
-    if (!session || !map.span) return undefined;
+    if (!session || !map.span || map.sequence) return undefined;
     const controller = new AbortController();
     const { signal } = controller;
     const quiet = promise => promise.catch(() => null);
@@ -180,7 +184,7 @@ export default function SessionMap({ isActive, onOpenTranscript }) {
   const hub = useMemo(() => hubLayout(), []);
   const seated = useMemo(() => (map ? seatScreen(map.actions) : []), [map]);
   const seatedPresent = useMemo(() => new Set(seated.map(a => a.station)), [seated]);
-  const end = map?.span ? map.span.last + 400 : 0;
+  const end = map?.span ? map.span.last + (map.sequence ? 0 : 400) : 0;
   const at = map?.span ? (live && playAt !== null ? playAt : Math.min(end, Math.max(map.span.first, playAt ?? route.at ?? end))) : 0;
   frame.current = { end, speed };
 
@@ -240,7 +244,7 @@ export default function SessionMap({ isActive, onOpenTranscript }) {
   const context = useMemo(() => (map ? contextAt(map, at) : null), [map, at]);
 
   // The flow: each station's light and the route, for the board, the small sizes and the tape.
-  const pace = live ? 1 : speed;
+  const pace = live || map?.sequence ? 1 : speed;
   const hold = holdFor(pace);
 
   const [stageRef, stageWidth] = useWidth(460);
@@ -293,7 +297,7 @@ export default function SessionMap({ isActive, onOpenTranscript }) {
   const listed = route.look === '';
   // The list reads the same actions as the drawing beside it: seated and two-way for the hub, as recorded for the board.
   const list = useMemo(() => (map && listed ? (onBoard ? rowsFor(map.actions, station, at) : rowsFor(seated, station, at, { tells: 'lane' })) : EMPTY_LIST), [map, seated, station, at, listed, onBoard]);
-  const stamp = useMemo(() => (map?.span ? stampFor(map.span) : clockTime), [map]);
+  const stamp = useMemo(() => (map?.sequence ? tick => '#' + Math.floor(tick / 1000) : map?.span ? stampFor(map.span) : clockTime), [map]);
 
   if (!isActive) return null;
 
@@ -316,7 +320,7 @@ export default function SessionMap({ isActive, onOpenTranscript }) {
         {map && <AgentBadge provider={map.provider} />}
         {map?.span && (
           <span className="sm-span">
-            {stamp(map.span.first)} to {stamp(map.span.last)} · {spanText(map.span.last - map.span.first)}
+            {map.sequence ? 'Action order · times and outcomes unavailable' : <>{stamp(map.span.first)} to {stamp(map.span.last)} · {spanText(map.span.last - map.span.first)}</>}
           </span>
         )}
         <div className="sm-look" role="group" aria-label="Beside the map">
@@ -374,7 +378,7 @@ export default function SessionMap({ isActive, onOpenTranscript }) {
             <div className="sm-scrub">
               <input
                 type="range"
-                aria-label="Moment in the session"
+                aria-label={map.sequence ? 'Action in the session' : 'Moment in the session'}
                 min={map.span.first}
                 max={end}
                 step={1000}
@@ -382,10 +386,10 @@ export default function SessionMap({ isActive, onOpenTranscript }) {
                 onChange={e => scrub(Number(e.target.value))}
               />
               <output>
-                {stamp(at)} · {spanText(at - map.span.first)} of {spanText(map.span.last - map.span.first)}
+                {map.sequence ? 'Action ' + Math.floor(at / 1000) + ' of ' + map.actions.length : <>{stamp(at)} · {spanText(at - map.span.first)} of {spanText(map.span.last - map.span.first)}</>}
                 {context && ` · context ${Math.round(context.percent)}% of ${tokenText(context.window)} tokens`}
               </output>
-              <div className="sm-transport">
+              {!map.sequence && <div className="sm-transport">
                 <button type="button" className="sm-play" aria-pressed={playing} onClick={play}>
                   {playing ? 'Pause' : 'Play'}
                 </button>
@@ -399,7 +403,7 @@ export default function SessionMap({ isActive, onOpenTranscript }) {
                 <button type="button" className="sm-play" aria-pressed={live} onClick={follow}>
                   Live
                 </button>
-              </div>
+              </div>}
             </div>
           </section>
 
@@ -449,7 +453,8 @@ export default function SessionMap({ isActive, onOpenTranscript }) {
             <h2>
               {station ? names[station] : 'All stations'}
               <span>
-                {station === 'model'
+                {map.sequence ? list.total + (list.total === 1 ? ' action' : ' actions')
+                  : station === 'model'
                   ? `${list.total} ${list.total === 1 ? 'step' : 'steps'} · ${list.byAgents} by subagents`
                   : station === 'you' && !onBoard
                   ? `${list.total - list.told} from you · ${list.told} to you`
@@ -476,7 +481,7 @@ export default function SessionMap({ isActive, onOpenTranscript }) {
                 return (
                   <li key={key} className={`sm-item sm-${status}`}>
                     {/* The time sets the map's moment; the rest of the row opens the call in the reader. */}
-                    <button type="button" className="sm-at" aria-label={`Map at ${stamp(action.startedAt)}`} onClick={() => go({ at: action.startedAt + AFTER_START_MS })}>
+                    <button type="button" className="sm-at" aria-label={`Map at ${stamp(action.startedAt)}`} onClick={() => go({ at: action.startedAt + (map.sequence ? 0 : AFTER_START_MS) })}>
                       <time>{stamp(action.startedAt)}</time>
                     </button>
                     {target ? (

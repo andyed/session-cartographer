@@ -19,6 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { withoutTrialGates } from './helpers/trial-gates.js';
 import { OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
 import {
   defaultAntigravityRoots,
@@ -48,11 +49,11 @@ const SESSION_ENV_KEYS = [
   'CODEX_SESSION_ID',
   'ANTIGRAVITY_CONVERSATION_ID',
   'ANTIGRAVITY_AGENT',
-  'HERMES_SESSION_ID',
+  'HERMES_SESSION_ID', 'CURSOR_CONVERSATION_ID', 'CODEX_THREAD_ID', 'CARTOGRAPHER_PROVIDER',
 ];
 
 function cleanEnv(overrides = {}) {
-  const env = { ...process.env, ...OFFLINE_INDEX_ENV };
+  const env = { ...withoutTrialGates(process.env), ...OFFLINE_INDEX_ENV };
   for (const key of SESSION_ENV_KEYS) delete env[key];
   delete env.CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR;
   delete env.CARTOGRAPHER_ANTIGRAVITY_IDE_TRANSCRIPTS_DIR;
@@ -289,9 +290,8 @@ describe('antigravity-transcript-to-turns.awk', () => {
       '-f', AWK_ADAPTER,
       '-v', `sid=${sid}`,
       '-v', 'proj=session-cartographer',
-      '-v', `tpath=${file}`,
       file,
-    ], { encoding: 'utf8', env: cleanEnv({ LC_ALL: 'C' }) });
+    ], { encoding: 'utf8', env: cleanEnv({ LC_ALL: 'C', CARTO_AGY_TRANSCRIPT: file }) });
 
     const turns = output.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
     assert.equal(turns.length, 2, 'GENERIC fake USER_INPUT must not split a third turn');
@@ -502,6 +502,9 @@ describe('antigravity-source.js', () => {
     assert.equal(docs[0].event_id, 'turn-antigravity-conv-pre-jsonl-1');
     assert.equal(docs[0].provider, 'antigravity');
     assert.equal(docs[0].project, 'plasma-sim');
+    assert.equal(docs[0].transcript_path, 'antigravity-sqlite:conv-pre-jsonl');
+    assert.equal(docs[0].excerpt, false);
+    assert.equal(docs[0].agent_body, undefined);
     assert.match(docs[0].summary, /Cahn-Hilliard/);
     assert.ok(okStub2.readEnvLog().includes('PE_GATE_REJECT=2.0'));
     assert.equal(fs.existsSync(progressFile), true);
@@ -530,6 +533,80 @@ describe('antigravity-source.js', () => {
   });
 });
 
+test('SQLite chunks keep both speakers, have a working exact locator, and upgrade older checkpoints', t => {
+  const tmp = mkTempDir('ag-sqlite-chunk-');
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const dbPath = path.join(tmp, 'conversations.db');
+  const brain = path.join(tmp, 'brain');
+  const cid = 'test-archive';
+  const locator = `antigravity-sqlite:${cid}`;
+  const user = 'Question ' + 'x'.repeat(5000);
+  const agent = 'Resolution ' + 'y'.repeat(51000);
+  createFixtureDb(dbPath, { fts: [{ conversation_id: cid, chunk_index: 7, user_body: user, agent_body: agent }] });
+  const stub = makeStubIndexer(tmp);
+  const env = cleanEnv({
+    HOME: tmp, CARTOGRAPHER_DEV_DIR: tmp, CARTOGRAPHER_ANTIGRAVITY_DB: dbPath,
+    CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR: brain, CARTOGRAPHER_INDEXER: stub.script,
+  });
+  const opts = { dbPath, roots: [brain], devRoot: tmp, indexer: stub.script, env, write: true, bodyMax: 1200 };
+  const progress = path.join(tmp, '.carto', 'antigravity-sqlite-progress');
+  assert.equal(backfillPreJsonl(opts).turns_indexed, 1);
+  const [doc] = stub.readCaptured();
+  assert.ok(doc.excerpt && doc.summary.length <= 1200);
+  assert.match(doc.summary, /^Question .*Resolution /);
+  assert.equal(doc.chunk_index, 7);
+  assert.equal(doc.transcript_path, locator);
+  assert.equal(doc.user_body, undefined);
+  fs.writeFileSync(progress, fs.readFileSync(progress, 'utf8').replace(' v2:1200', ''));
+  assert.equal(backfillPreJsonl(opts).turns_indexed, 1);
+  assert.equal(stub.readCaptured()[1].event_id, doc.event_id);
+  assert.equal(backfillPreJsonl(opts).skipped_checkpointed, 1);
+  writeAntigravityTranscript(brain, cid, [{ type: 'USER_INPUT', content: 'later transcript' }]);
+  assert.equal(showConversation(cid, { ...opts, workspaceRoot: tmp }).source, 'jsonl');
+  assert.equal(execFileSync('bash', [RESOLVE_SCRIPT, locator], { encoding: 'utf8', env }).trim(), locator);
+  const shown = JSON.parse(execFileSync(process.execPath, [SOURCE_SCRIPT, '--show', locator, '--json'], { encoding: 'utf8', env }));
+  assert.equal(shown.source, 'sqlite_fts');
+  assert.equal(shown.transcriptPath, locator);
+  assert.equal(shown.turns[0].event_id, doc.event_id);
+  assert.equal(shown.turns[0].user_body, user);
+  assert.equal(shown.turns[0].agent_body, agent);
+  assert.equal(shown.turns[0].excerpt, false);
+  // The SQLite timestamp belongs to a chunk. It cannot date either speaker.
+  const normalized = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { readTranscriptEntries, normalizeTranscriptEntries } from './explorer/server/transcripts.js';
+    const { provider, messages } = normalizeTranscriptEntries(readTranscriptEntries(process.env.LOCATOR));
+    console.log(JSON.stringify({ provider, messages: messages.map(({ role, content, timestamp }) =>
+      ({ role, content, timestamp: timestamp ?? null })) }));
+  `], { encoding: 'utf8', cwd: ROOT, env: { ...env, LOCATOR: locator } }));
+  assert.equal(normalized.provider, 'antigravity');
+  assert.deepEqual(normalized.messages.map(m => [m.role, m.timestamp]), [['user', null], ['assistant', null]]);
+  for (const [i, body] of [user, agent].entries()) {
+    assert.match(normalized.messages[i].content, /^\[SQLite history · chunk 7\]/);
+    assert.ok(normalized.messages[i].content.endsWith(body));
+  }
+  for (const invalid of ['antigravity-sqlite:missing', 'antigravity-sqlite:../test-archive']) {
+    assert.equal(spawnSync('bash', [RESOLVE_SCRIPT, invalid], { encoding: 'utf8', env }).status, 1);
+  }
+});
+
+test('unavailable and incompatible FTS stores report failure without clearing checkpoints', t => {
+  const tmp = mkTempDir('ag-sqlite-unavailable-');
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const dbPath = path.join(tmp, 'absent.db');
+  const env = cleanEnv({ HOME: tmp, CARTOGRAPHER_DEV_DIR: tmp, CARTOGRAPHER_ANTIGRAVITY_DB: dbPath,
+    CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR: path.join(tmp, 'brain'), CARTOGRAPHER_INDEXER: makeStubIndexer(tmp).script });
+  const progress = path.join(tmp, '.carto', 'antigravity-sqlite-progress');
+  fs.mkdirSync(path.dirname(progress));
+  fs.writeFileSync(progress, 'old checkpoint');
+  for (const incompatible of [false, true]) {
+    if (incompatible) new DatabaseSync(dbPath).close();
+    const result = spawnSync(process.execPath, [SOURCE_SCRIPT, '--backfill', '--fresh', '--write', '--json'], { env, encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(JSON.parse(result.stdout).error, /Antigravity/);
+    assert.equal(fs.readFileSync(progress, 'utf8'), 'old checkpoint');
+  }
+});
+
 describe('resolve-transcript.sh', () => {
   test('resolves bare Antigravity conversation ID and stale path; misses stay misses', () => {
     const tmp = mkTempDir('ag-resolve-');
@@ -549,13 +626,13 @@ describe('resolve-transcript.sh', () => {
     // Bare conversation ID
     const r1 = spawnSync('bash', [RESOLVE_SCRIPT, cid], { encoding: 'utf8', env });
     assert.equal(r1.status, 0, r1.stderr);
-    assert.equal(r1.stdout.trim(), expected);
+    assert.equal(path.normalize(r1.stdout.trim()), expected);
 
     // Stale path from another machine/root
     const stale = `/old/home/.gemini/antigravity/brain/${cid}/.system_generated/logs/transcript.jsonl`;
     const r2 = spawnSync('bash', [RESOLVE_SCRIPT, stale], { encoding: 'utf8', env });
     assert.equal(r2.status, 0, r2.stderr);
-    assert.equal(r2.stdout.trim(), expected);
+    assert.equal(path.normalize(r2.stdout.trim()), expected);
 
     // Miss stays a miss (exit 1, empty stdout)
     const r3 = spawnSync('bash', [RESOLVE_SCRIPT, '00000000-0000-0000-0000-000000000000'], { encoding: 'utf8', env });
@@ -770,8 +847,116 @@ describe('standup-silence.js Antigravity thread folding', () => {
       'concurrent standalone threads must never fold by time adjacency',
     );
 
+    // Exercise the actual standup entrypoint with one logged parent, one
+    // logged child and three transcripts with no matching hook rows.
+    Object.assign(env, { HOME: tmp, CARTOGRAPHER_DEV_DIR: tmp, CODEX_HOME: path.join(tmp, 'codex'),
+      CLAUDE_CONFIG_DIR: path.join(tmp, 'claude') });
+    const stamp = new Date().toISOString();
+    fs.writeFileSync(path.join(tmp, 'changelog.jsonl'), [parentId, childFromSummaries].map(session_id =>
+      JSON.stringify({ session_id, provider: 'antigravity', type: 'milestone_turn_stop', project: 'demo', timestamp: stamp })
+    ).join('\n') + '\n');
+    const run = (...args) => execFileSync(process.execPath,
+      [path.join(ROOT, 'scripts', 'cartographer-standup.js'), '--no-fold', '--all', ...args],
+      { encoding: 'utf8', env, cwd: tmp });
+    const full = JSON.parse(run('--json'));
+    assert.equal(full.sessions.find(s => s.id === childFromSummaries).parent, parentId);
+    assert.equal(full.silent.antigravity_sessions_without_events.length, 3);
+    assert.deepEqual(full.silent.antigravity_subthreads.parents, [{ id: parentId, children: 1, logged: true }]);
+    assert.equal(full.silent.antigravity_subthreads.by_source.research, 1);
+    assert.match(run(), /1 Antigravity sub-thread with no events/);
+    assert.equal(JSON.parse(run('--json', '--roster')).silent, null);
+
     // Graceful no-op when DB is missing
     const missingMeta = antigravityThreadMeta({ CARTOGRAPHER_ANTIGRAVITY_DB: path.join(tmp, 'missing.db') });
     assert.equal(missingMeta.size, 0);
   });
+});
+
+test('Explorer respects grouped Antigravity roots and IDE/CLI overrides', async t => {
+  const tmp = mkTempDir('ag-roots-');
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const [first, second, ide, cli] = ['first', 'second', 'ide', 'cli'].map(name => path.join(tmp, name));
+  const env = cleanEnv({
+    CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR: [first, second].join(path.delimiter),
+    CARTOGRAPHER_ANTIGRAVITY_IDE_TRANSCRIPTS_DIR: ide,
+    CARTOGRAPHER_ANTIGRAVITY_CLI_TRANSCRIPTS_DIR: cli,
+  });
+  const { transcriptRoots, antigravitySessionIndex } = await import('../../explorer/server/transcripts.js');
+  const roots = transcriptRoots(env, tmp);
+  for (const root of defaultAntigravityRoots(env, tmp)) {
+    assert.ok(roots.includes(root), root);
+    writeAntigravityTranscript(root, path.basename(root), [{ type: 'USER_INPUT', content: 'example' }]);
+  }
+  assert.ok(!roots.includes(path.join(tmp, '.gemini', 'antigravity', 'brain')));
+  const index = antigravitySessionIndex({ env, home: tmp, force: true });
+  assert.deepEqual([...index.keys()].sort(), ['cli', 'first', 'ide', 'second']);
+  delete env.CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR;
+  const implicit = transcriptRoots(env, tmp);
+  assert.ok(implicit.includes(ide) && implicit.includes(cli));
+  assert.ok(!implicit.includes(path.join(tmp, '.gemini', 'antigravity-ide', 'brain')));
+});
+
+test('raw search scopes before the file cap, infers Antigravity project and respects provider exclusions including Grok', t => {
+  const tmp = mkTempDir('ag-raw-');
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const dev = path.join(tmp, 'dev');
+  const repo = path.join(dev, 'quasar-synth');
+  const brain = path.join(tmp, 'brain');
+  const claude = path.join(tmp, 'claude');
+  const grok = path.join(tmp, 'daemon', 'projects');
+  const agyId = '12345678-aaaa-4bbb-8ccc-dddddddddddd';
+  const grokId = '12345678-bbbb-4bbb-8ccc-dddddddddddd';
+  const token = 'ZIRCONIUM';
+  fs.mkdirSync(repo, { recursive: true });
+  fs.mkdirSync(path.join(claude, 'unrelated'), { recursive: true });
+  for (let i = 0; i < 21; i++) {
+    fs.writeFileSync(path.join(claude, 'unrelated', `noise-${i}.jsonl`), JSON.stringify({ content: token }) + '\n');
+  }
+  writeAntigravityTranscript(brain, agyId, [
+    { type: 'USER_INPUT', created_at: new Date().toISOString(), content: token },
+    { type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'edit_file', args: { Path: JSON.stringify(path.join(repo, 'patch.js')) } }] },
+  ]);
+  const folder = path.join(grok, 'slug', 'agent-transcripts', grokId);
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, `${grokId}.jsonl`), JSON.stringify({
+    role: 'user', message: { content: [{ type: 'text', text: `<user_query>${token} from Grok</user_query>` }] },
+  }) + '\n');
+  const env = cleanEnv({
+    HOME: tmp, CARTOGRAPHER_DEV_DIR: dev, CARTOGRAPHER_CONFIG: path.join(tmp, 'config.json'),
+    CARTOGRAPHER_CLAUDE_TRANSCRIPTS_DIR: claude, CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR: path.join(tmp, 'codex'),
+    CARTOGRAPHER_CODEX_ARCHIVED_DIR: path.join(tmp, 'archive'), CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR: brain,
+    CARTOGRAPHER_ANTIGRAVITY_DB: path.join(tmp, 'absent.db'), CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR: '',
+    CARTOGRAPHER_GROK_TRANSCRIPTS_DIR: grok, CARTOGRAPHER_CURSOR_STATE_DB: path.join(tmp, 'absent.vscdb'),
+    CARTOGRAPHER_SERVED_LOG: path.join(tmp, 'served.jsonl'), CARTOGRAPHER_ACCESS_LEDGER: path.join(tmp, 'ledger.jsonl'),
+    CARTOGRAPHER_SEARCH_CALL_LOG: path.join(tmp, 'calls.jsonl'),
+  });
+  const search = (exclude, ...args) => execFileSync('bash',
+    [SEARCH_SCRIPT, token, '--transcript', '--no-turbo', '--format', 'jsonl', ...args],
+    { encoding: 'utf8', cwd: tmp, env: { ...env, CARTOGRAPHER_EXCLUDE_PROVIDERS: exclude } })
+    .split('\n').filter(Boolean).map(line => JSON.parse(line));
+  const scoped = search('', '--project', 'quasar-synth');
+  assert.deepEqual(scoped.map(r => [r.event_id, r.project]), [[`turn-antigravity-${agyId}-1`, 'quasar-synth']]);
+  const onlyGrok = search('claude,antigravity');
+  assert.deepEqual(onlyGrok.map(r => r.event_id), [`turn-cursor-${grokId}-1`]);
+  assert.match(onlyGrok[0].extras, /provider:cursor/);
+  assert.match(onlyGrok[0].summary, /from Grok/);
+  assert.deepEqual(search('claude,cursor').map(r => r.event_id), [`turn-antigravity-${agyId}-1`]);
+});
+
+test('Antigravity extraction rejects a malformed row instead of checkpointing a partial transcript', t => {
+  const tmp = mkTempDir('ag-unreadable-');
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const brain = path.join(tmp, 'brain');
+  const transcript = writeAntigravityTranscript(brain, 'broken-session', [
+    { type: 'USER_INPUT', content: 'valid prefix', created_at: '2026-12-26T07:12:00Z' },
+  ]);
+  fs.appendFileSync(transcript, '{"type":"PLANNER_RESPONSE"');
+  const env = cleanEnv({
+    HOME: tmp, CARTOGRAPHER_DEV_DIR: tmp, CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR: brain,
+    CARTOGRAPHER_ANTIGRAVITY_DB: path.join(tmp, 'absent.db'), CARTOGRAPHER_INDEXER: makeStubIndexer(tmp).script,
+  });
+  const result = spawnSync('bash', [RETRO_SCRIPT, '--provider', 'antigravity'], { env, encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /extraction failed/);
+  assert.equal(fs.existsSync(path.join(tmp, '.carto', 'retro-index-progress')), false);
 });

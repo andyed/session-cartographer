@@ -480,3 +480,47 @@ test('the context ring is read from the recording: tokens per request, and the w
   assert.equal(contextAt({ context: null, actions: long.actions }, 45), null);
   assert.deepEqual([999, 64_600, 934_732, 1_000_000].map(tokenText), ['999', '65k', '935k', '1M']);
 });
+
+test('Grok JSONL joins the reader and Memory by composer id and maps untimed requests in order', async t => {
+  const { createTranscriptEnricher } = await import('../../explorer/server/memory-transcript.js');
+  const root = tmp(t);
+  const id = 'aaaaaaaa-1234-4aaa-abbb-000000000001';
+  const dir = path.join(root, 'project', 'agent-transcripts', id);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, id + '.jsonl');
+  fs.writeFileSync(file, jsonl([
+    { type: 'turn_ended' },
+    { role: 'user', message: { content: [{ type: 'text', text: '<available_subagent_types>tools</available_subagent_types>' }] } },
+    { role: 'user', message: { content: [{ type: 'text', text: '<user_query>Review the ocean renderer</user_query>' }] } },
+    { role: 'assistant', message: { content: [
+      { type: 'text', text: 'Starting' },
+      { type: 'tool_use', name: 'Shell', input: { command: 'npm test --token hidden-value' } },
+      { type: 'tool_use', name: 'StrReplace', input: { path: '/code/ocean.js', new_string: 'private edit text' } },
+    ] } },
+  ]));
+  const map = { path: file, ...sessionFlowmap(file) };
+  assert.equal(map.provider, 'cursor');
+  assert.equal(map.session_id, id);
+  assert.equal(map.sequence, true);
+  assert.deepEqual(map.actions.map(a => a.tool || a.station), ['you', 'Shell', 'StrReplace']);
+  assert.equal(map.actions[2].status, 'unknown');
+  assert.doesNotMatch(JSON.stringify(map), /hidden-value|private edit text|user_query/);
+  const reader = normalizeEvidenceEntries(entriesOf(file));
+  const target = actionLocation(map, map.actions[2]);
+  assert.equal(target.blockId, reader.messages.at(-1).blocks[2].id);
+  assert.equal(reader.evidence.files[0].operation, 'write');
+  assert.equal(sessionMapHref('', { provider: 'cursor', id, transcript: file }), '/flow?session=' + id);
+  assert.equal(sessionMapHref('', { provider: 'antigravity', id, transcript: 'antigravity-sqlite:' + id }), null);
+
+  const memory = createTranscriptEnricher({ roots: [root] });
+  t.after(() => memory.close());
+  const result = await memory.read({ id, transcript: file }, { start: 0, end: Date.now() });
+  assert.equal(result.provider, 'cursor');
+  assert.equal(result.title, 'Review the ocean renderer');
+  assert.deepEqual(result.tokenSeries, []);
+  assert.deepEqual(result.tools, []);
+  const wrong = path.join(root, id + '.jsonl');
+  fs.copyFileSync(file, wrong);
+  const other = await memory.read({ id, transcript: wrong }, { start: 0, end: Date.now() });
+  assert.equal(other.valid, false);
+});

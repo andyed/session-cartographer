@@ -45,12 +45,12 @@ export function mapHref(base, { session, station, at, look, layout }) {
 /**
  * The map's address for a session another view is showing, or null when there is nothing to draw one from.
  * The map is read from a transcript, so a session without one has no map; Hermes sessions are SQLite rows and
- * markdown, which the map's two adapters do not read. The id is preferred to the path: it survives a Codex
+ * markdown, which the map's adapters do not read. The id is preferred to the path: it survives a Codex
  * session being archived, which moves the file.
  */
 export function sessionMapHref(base, session) {
   if (!session || typeof session.transcript !== 'string' || session.transcript === '') return null;
-  if (session.provider !== 'claude' && session.provider !== 'codex') return null;
+  if (!['claude', 'codex', 'cursor', 'antigravity'].includes(session.provider) || /-sqlite:/.test(session.transcript)) return null;
   return mapHref(base, { session: /^[\w-]{1,256}$/.test(String(session.id ?? '')) ? session.id : session.transcript });
 }
 
@@ -212,7 +212,7 @@ function deskWindow(span, now) {
 export function rowTarget(base, map, action, { calls = new Map(), files = new Set() } = {}, returnTo = '/', now = Date.now()) {
   const desk = `${base.replace(/\/$/, '')}/memory`;
   const session = typeof map.session_id === 'string' ? map.session_id : '';
-  if (session && map.span) {
+  if (session && map.span && !map.sequence) {
     const window = deskWindow(map.span, now);
     const call = action.call ? calls.get(action.call) : undefined;
     // The desk shows a call inside its session's thread when it knows the session, and in the Recall list when it does not.

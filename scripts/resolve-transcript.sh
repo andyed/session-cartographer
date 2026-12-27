@@ -31,17 +31,18 @@ NEEDLE="${1:-}"
 CLAUDE_TRANSCRIPTS="${CARTOGRAPHER_CLAUDE_TRANSCRIPTS_DIR:-${CARTOGRAPHER_TRANSCRIPTS_DIR:-$HOME/.claude/projects}}"
 CODEX_TRANSCRIPTS="${CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR:-$HOME/.codex/sessions}"
 CODEX_ARCHIVED="${CARTOGRAPHER_CODEX_ARCHIVED_DIR:-$HOME/.codex/archived_sessions}"
-CURSOR_TRANSCRIPTS="${CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR:-$HOME/.cursor/projects}"
-# Grok Build writes the same agent-transcripts layout under its own root.
-# A Cursor-dir override stays exclusive so fixtures cannot see the live Grok store.
-if [ -n "${CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR:-}" ]; then
-  GROK_TRANSCRIPTS=""
+# An explicit root list excludes both defaults, matching cursor-source.js.
+if [ -n "${CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR:-}${CARTOGRAPHER_GROK_TRANSCRIPTS_DIR:-}" ]; then
+  CURSOR_TRANSCRIPTS="${CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR:-}"
+  GROK_TRANSCRIPTS="${CARTOGRAPHER_GROK_TRANSCRIPTS_DIR:-}"
 else
-  GROK_TRANSCRIPTS="${CARTOGRAPHER_GROK_TRANSCRIPTS_DIR:-$HOME/.grok/agent-host-daemon/projects}"
+  CURSOR_TRANSCRIPTS="$HOME/.cursor/projects"
+  GROK_TRANSCRIPTS="$HOME/.grok/agent-host-daemon/projects"
 fi
 ANTIGRAVITY_DIRS=()
 if [ -n "${CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR:-}" ]; then
-  IFS=':' read -r -a _ag_parts <<< "$CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR"
+  case "${OSTYPE:-}" in msys*|cygwin*) _ag_sep=';' ;; *) _ag_sep=':' ;; esac
+  IFS="$_ag_sep" read -r -a _ag_parts <<< "$CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR"
   for _ag_dir in "${_ag_parts[@]}"; do
     [ -n "$_ag_dir" ] && [ -d "$_ag_dir" ] && ANTIGRAVITY_DIRS+=("$_ag_dir")
   done
@@ -68,6 +69,12 @@ resolve_antigravity_id() {
   done
   return 1
 }
+
+# FTS hits point at grouped chunks, not the JSONL transcript for a later
+# incarnation of the same conversation. Resolve only against the FTS store.
+case "$NEEDLE" in
+  antigravity-sqlite:*) exec node "$(dirname "$0")/antigravity-source.js" --resolve "$NEEDLE" ;;
+esac
 
 # 1. Recorded path still valid — the common case, costs one stat.
 if [ -f "$NEEDLE" ]; then printf '%s\n' "$NEEDLE"; exit 0; fi

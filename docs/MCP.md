@@ -189,10 +189,11 @@ claims a peer as the caller and drops it from the roster. With no session the
 server passes `--me unknown`, the pipeline's own spelling of absence.
 
 **Tell: notes between live sessions.** `tell` leaves a note for another
-session (Claude Code, Codex or Antigravity) in `.carto/mailbox/<session>/pending/`.
+session (Claude Code, Codex, Cursor/Grok or Antigravity) in `.carto/mailbox/<session>/pending/`.
 The prompt hook `deliver-notes-on-prompt.sh` hands it over: on the recipient's
 next user prompt in Claude Code and Codex, before its next model step in
-Antigravity (PreInvocation fires mid-turn too). Nothing is pushed into an idle
+Antigravity (PreInvocation fires mid-turn too), or after its next tool call in
+Cursor/Grok. Nothing is pushed into an idle
 session. Delivery renames the note into `delivered/`, so two hooks racing on one
 session deliver it once, and logs `milestone_note_delivered`.
 
@@ -204,12 +205,14 @@ session deliver it once, and logs `milestone_note_delivered`.
   session the client gave the server (the same chain as every other tool). A
   client that gives none sends as "an unidentified session", which the
   recipient is told it cannot answer.
-- **A shell sender for Antigravity.** Antigravity exports
+- **A shell sender for Antigravity and Cursor/Grok.** Antigravity exports
   `ANTIGRAVITY_CONVERSATION_ID` to shell commands and hooks but not to stdio MCP
   servers, so `tell` from Antigravity has no reply address. From its shell,
   `node scripts/mailbox.js send --to <id> --note "<text>"` (or `--note -` to
-  read stdin) sends with the conversation id as sender. The CLI and `tell` use
-  the same rules in `mailbox.js`; exit 0 queued, 1 refused, 2 usage.
+  read stdin) sends with the conversation id as sender. The CLI also recognizes
+  CURSOR_CONVERSATION_ID from a Cursor/Grok shell. Shared MCP processes
+  cannot use that shell fallback. Both senders check the same roster.
+  Exit 0 means queued, 1 refused and 2 incorrect usage.
   The delivered note names this command, with its full path.
 - **A note is a peer's message, not the user's.** The delivered text names the
   sender's provider, session and project, and tells the recipient to treat it
@@ -339,6 +342,13 @@ CARTOGRAPHER_DEV_DIR = "/Users/you/Documents/dev"
 The plugin installs nothing into `config.toml` and never edits it.
 
 ### Antigravity
+
+An indexed SQLite result can hold an excerpt of a grouped history chunk.
+Use its chunk_index and transcript_path with
+`node scripts/antigravity-source.js --show antigravity-sqlite:CONVERSATION_ID --json`
+to inspect the full available user and assistant bodies in that chunk.
+Explorer opens the same locator. Chunk order does not establish individual
+message times.
 
 The plugin ships `.antigravity-plugin/plugin.json` and plugin-root
 `mcp_config.json`, which registers the same stdio server using `${PLUGIN_ROOT}`:

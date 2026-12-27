@@ -145,6 +145,8 @@ function flush_turn(    body) {
 }
 
 BEGIN {
+    # Values passed through -v decode backslashes in Windows paths.
+    if (ENVIRON["CARTO_AGY_TRANSCRIPT"] != "") tpath = ENVIRON["CARTO_AGY_TRANSCRIPT"]
     turn_idx = 0
     started = 0
     turn_body = ""

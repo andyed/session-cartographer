@@ -185,8 +185,8 @@ function filesFromCall(call, message) {
   }
   const path = input.file_path || input.filePath || input.path;
   if (typeof path !== 'string' || !path.trim()) return [];
-  if (!/read|write|edit|file|notebook/.test(name)) return [];
-  return [reference(path, /write|edit|delete|remove|create|patch/.test(name) ? 'write' : 'read')];
+  if (!/read|write|edit|file|notebook|^strreplace$/.test(name)) return [];
+  return [reference(path, /write|edit|delete|remove|create|patch|^strreplace$/.test(name) ? 'write' : 'read')];
 }
 
 function pairEvidence(messages) {
@@ -228,7 +228,7 @@ function pairEvidence(messages) {
   return evidence;
 }
 
-const isCursorEntry = entry => entry && (entry.role === 'user' || entry.role === 'assistant') && entry.message && entry.type == null;
+export const isCursorEntry = entry => entry && (entry.role === 'user' || entry.role === 'assistant') && entry.message && entry.type == null;
 
 export function stripCursorUserEnvelope(content) {
   if (typeof content !== 'string') return '';

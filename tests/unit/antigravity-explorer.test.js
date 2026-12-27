@@ -239,11 +239,11 @@ test('transcriptRoots includes Antigravity brain roots and rejects sibling-prefi
   assert.equal(overrideRoots.includes(path.resolve('/home/tester/.gemini/antigravity/brain')), false);
 
   assert.equal(
-    isAllowedTranscriptPath('/custom/agy/brain/conv-1/.system_generated/logs/transcript.jsonl', overrideRoots),
+    isAllowedTranscriptPath(path.resolve('/custom/agy/brain/conv-1/.system_generated/logs/transcript.jsonl'), overrideRoots),
     true,
   );
   assert.equal(
-    isAllowedTranscriptPath('/custom/agy/brain-evil/conv-1/.system_generated/logs/transcript.jsonl', overrideRoots),
+    isAllowedTranscriptPath(path.resolve('/custom/agy/brain-evil/conv-1/.system_generated/logs/transcript.jsonl'), overrideRoots),
     false,
     'sibling-prefix traversal must be rejected',
   );

@@ -45,9 +45,33 @@ record. Plain keys `bubbleId:<composerId>:<bubbleId>` held the user prompts
 held tool calls, including `rawArgs` and `result`. JSONL stays the turn body
 when the file exists, because it already has the assistant replies. SQLite
 supplies `modelConfig.modelName`, bubble `createdAt`, and composers that
-have bubbles and no JSONL file. JSONL lines have no timestamps; bubbles are
-matched in conversation order, and a JSONL turn with no matching bubble uses
-the file mtime.
+have bubbles and no JSONL file. Bubbles are matched in conversation order. When a bubble has no time,
+the adapter reads the Grok user envelope's offset-qualified timestamp to the
+minute, then falls back to file mtime for missing or ambiguous dates.
+The timestamp_source field records bubble, envelope, file_mtime or composer.
+A source change invalidates the Cursor checkpoint even for equal mtimes.
+Old checkpoints refresh on the next in-scope pass using stable turn IDs.
+
+Explorer Memory binds the composer using the agent-transcripts directory
+and both ID path components. Flow Map shows JSONL requests in order.
+It omits duration, live playback and outcome counts because the store
+does not establish those facts. Raw transcript search uses normalized
+JSONL turns. SQLite-only composers use the adapter or indexed recall.
+
+For a Grok-only composer, the adapter checks the sibling
+`sessions/<id>/meta.json` under the daemon root. A matching version 1
+`sessionId` and exactly one absolute `workspacePaths` entry permit the shared
+Git project resolver to label the turn. Ambiguous workspaces stay unknown.
+The read-only `data.sqlite` lookup is limited to that composer's
+`agentHostDaemon:requestedModel:<id>` metadata. A recognized field-1 label
+becomes `requested_model`, a session preference. It does not establish which
+model produced an individual reply. No agentKv bodies are read.
+
+Explicit `CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR` and
+`CARTOGRAPHER_GROK_TRANSCRIPTS_DIR` settings replace the default root set.
+Set both to scan both. Under those overrides, supply
+`CARTOGRAPHER_CURSOR_STATE_DB` explicitly to include Cursor SQLite.
+A Grok root named `projects` can still use its own sibling metadata.
 
 ## Adapter
 
@@ -79,6 +103,9 @@ Claude or Codex Qdrant point.
 - Skip `isSubagent` composers. Folding them under `subagentComposerIds` waits
   until a parent link is present. Time adjacency is not identity. A missing
   parent is counted and not listed.
+- `--list` selects one newest JSONL per composer before backfill and suppresses
+  known subagents. Strict backfill leaves malformed, empty or failed extracts
+  uncheckpointed so a later run retries them.
 - Checkpoint key is `cursor <composerId> <mtime-or-lastUpdatedAt> <lastUpdatedAt> <bubbleCount> <project>`.
   No filesystem path in the key.
 - `cursor-source.js --show <composerId>` is the drill-down, the same role as
@@ -102,8 +129,10 @@ Cursor payload is still the fixture.
 ## Usage
 
 Per turn, store `tokenCount.inputTokens` and `outputTokens` when both are
-present and finite. Per session, store `usageData` only when it is a non-empty
-object. Explorer may show the totals on the session card. They stay out of
+present and finite. The indexer stores valid token pairs with at least one
+positive count, plus available model and requested-model labels. The composer
+metadata reader also reports `usageData` when supplied. Explorer may show
+the totals on the session card. They stay out of
 `summary`, so a token count cannot win BM25. Empty usage is a recorded gap,
 not a zero.
 

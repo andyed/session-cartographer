@@ -189,6 +189,35 @@ test('successful indexing is only reported after exact event-id readback', () =>
   assert.equal(payload.points[0].payload.source, 'tool_file_edit');
 });
 
+test('Cursor usage and model metadata survive ingestion outside the summary', () => {
+  const h = harness();
+  const result = h.run({
+    event_id: 'turn-cursor-test-1', type: 'transcript', provider: 'cursor', summary: 'only this text',
+    model: 'observed', requested_model: 'requested', timestamp_source: 'envelope', input_tokens: 10, output_tokens: 15,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const { payload } = JSON.parse(fs.readFileSync(h.stored, 'utf8')).points[0];
+  assert.equal(payload.summary, 'only this text');
+  assert.equal(payload.model, 'observed');
+  assert.equal(payload.requested_model, 'requested');
+  assert.equal(payload.timestamp_source, 'envelope');
+  assert.equal(payload.input_tokens, 10);
+  assert.equal(payload.output_tokens, 15);
+});
+
+test('Antigravity preserves chunk provenance without raw FTS bodies', () => {
+  const h = harness();
+  const result = h.run({
+    event_id: 'turn-antigravity-test-1', type: 'transcript', provider: 'antigravity',
+    summary: 'short', excerpt: true, chunk_index: 0, user_body: 'private',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const { payload } = JSON.parse(fs.readFileSync(h.stored, 'utf8')).points[0];
+  assert.equal(payload.excerpt, true);
+  assert.equal(payload.chunk_index, 0);
+  assert.equal(payload.user_body, undefined);
+});
+
 test('detached callers avoid readback overhead when no receipt is requested', () => {
   const h = harness();
   const result = h.run({

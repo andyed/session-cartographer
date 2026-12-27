@@ -13,5 +13,5 @@ CATCHUP_PROVIDER="codex"
 case "${CARTOGRAPHER_PROVIDER:-}" in
   antigravity|all|claude|codex|cursor) CATCHUP_PROVIDER="$CARTOGRAPHER_PROVIDER" ;;
 esac
-nohup "$CATCHUP" --provider "$CATCHUP_PROVIDER" >/dev/null 2>&1 </dev/null &
+nohup "$CATCHUP" --provider "$CATCHUP_PROVIDER" --auto >/dev/null 2>&1 </dev/null &
 exit 0

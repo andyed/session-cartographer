@@ -18,7 +18,7 @@ import {
   FACTS_VERBS,
   FactsContractError,
 } from './facts-contract.js';
-import { antigravitySessionIndex, codexSessionIndex, cursorSessionIndex, isAllowedTranscriptPath, normalizeTranscriptEntries, readTranscriptEntries, resolveTranscriptPath, transcriptRoots } from './transcripts.js';
+import { antigravitySessionIndex, codexSessionIndex, cursorSessionIndex, isAllowedTranscriptPath, isSqliteLocator, normalizeTranscriptEntries, readTranscriptEntries, resolveTranscriptPath, transcriptRoots } from './transcripts.js';
 import { COMPRESSED_UNREADABLE, canReadZstd, isCompressedTranscript } from '../../scripts/transcript-file.js';
 import { summarizeSessions } from './sessions.js';
 import { sessionFlowmap } from './flowmap.js';
@@ -454,6 +454,7 @@ export function createExplorerApp() {
     if (tryAntigravity && session_id) {
       const hit = antigravitySessionIndex().get(session_id);
       if (hit) return hit;
+      if (provider === 'antigravity' && isSqliteLocator(recorded_path)) return recorded_path;
     }
 
     if (tryCodex) {
@@ -525,12 +526,12 @@ export function createExplorerApp() {
     if (!raw) return { error: 'path or session_id required', code: 'TRANSCRIPT_PATH_REQUIRED', status: 400 };
 
     const expanded = req.query.path ? String(raw).replace(/^~/, homedir()) : String(raw);
-    const found = resolveTranscriptPath(expanded.startsWith('cursor-sqlite:') ? expanded : (req.query.path ? resolve(expanded) : expanded));
+    const found = resolveTranscriptPath(isSqliteLocator(expanded) ? expanded : (req.query.path ? resolve(expanded) : expanded));
     if (!found) {
       return { error: 'transcript not found in any transcript root', code: 'TRANSCRIPT_NOT_FOUND', status: 404 };
     }
 
-    if (found.startsWith('cursor-sqlite:')) {
+    if (isSqliteLocator(found)) {
       return { path: found, recorded: expanded };
     }
 
@@ -556,7 +557,7 @@ export function createExplorerApp() {
     const located = locateTranscript(req);
     if (located.error) return located;
     try {
-      if (located.path.startsWith('cursor-sqlite:')) return located;
+      if (isSqliteLocator(located.path)) return { status: 422, code: 'TRANSCRIPT_SQLITE', error: 'Artifacts require a transcript file.' };
       if (!isAllowedTranscriptPath(realpathSync(located.path), TRANSCRIPT_ROOTS)) return { error: 'transcript resolves outside allowed roots', code: 'TRANSCRIPT_FORBIDDEN', status: 403 };
     } catch { return { error: 'transcript is unavailable', code: 'TRANSCRIPT_UNREADABLE', status: 404 }; }
     return located;
@@ -745,6 +746,7 @@ export function createExplorerApp() {
     const located = locateTranscript(req);
     if (located.error) return res.status(located.status).json({ error: located.error, code: located.code });
     try {
+      if (isSqliteLocator(located.path)) return res.status(422).json({ code: 'TRANSCRIPT_SQLITE', error: 'Flow maps require a transcript file.' });
       const map = sessionFlowmap(located.path);
       if (map.actions.length === 0) {
         return res.status(404).json({ error: 'transcript holds no actions to map', code: 'FLOWMAP_EMPTY' });
@@ -770,6 +772,7 @@ export function createExplorerApp() {
     const located = locateTranscript(req, { readsCompressed: false });
     if (located.error) return res.status(located.status).json({ error: located.error, code: located.code });
     const resolved = located.path;
+    if (isSqliteLocator(resolved)) return res.status(422).json({ code: 'TRANSCRIPT_SQLITE', error: 'Analysis requires a transcript file.' });
 
     try {
       const { parseJsonlFile, deduplicateByRequestId } = await import('../../src/lib/devtools-adapted/session-parser.js');

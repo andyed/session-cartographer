@@ -54,17 +54,16 @@ export function grokTranscriptRoot(env = process.env, home = homeOf(env)) {
   return env.CARTOGRAPHER_GROK_TRANSCRIPTS_DIR || path.join(home, '.grok', 'agent-host-daemon', 'projects');
 }
 
-/** Cursor and Grok Build JSONL roots. A Cursor-dir override stays exclusive so fixtures cannot see the live Grok store. */
+/** Explicit roots replace defaults as a set. Never mix a fixture with a live store. */
 export function cursorTranscriptRoots(env = process.env, home = homeOf(env)) {
-  if (env.CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR) return [cursorTranscriptRoot(env, home)];
-  const roots = [cursorTranscriptRoot(env, home)];
-  const grok = grokTranscriptRoot(env, home);
-  if (grok && grok !== roots[0]) roots.push(grok);
-  return roots;
+  const explicit = [env.CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR, env.CARTOGRAPHER_GROK_TRANSCRIPTS_DIR].filter(Boolean);
+  return explicit.length ? [...new Set(explicit)] : [cursorTranscriptRoot(env, home), grokTranscriptRoot(env, home)];
 }
 
-export function cursorStateDb(env = process.env, home = os.homedir()) {
+export function cursorStateDb(env = process.env, home = homeOf(env)) {
   if (env.CARTOGRAPHER_CURSOR_STATE_DB) return env.CARTOGRAPHER_CURSOR_STATE_DB;
+  if (env.CARTOGRAPHER_CURSOR_TRANSCRIPTS_DIR || env.CARTOGRAPHER_GROK_TRANSCRIPTS_DIR) return '';
+  if (process.platform === 'win32') return path.join(home, 'AppData', 'Roaming', 'Cursor', 'User', 'globalStorage', 'state.vscdb');
   if (process.platform === 'darwin') {
     return path.join(home, 'Library', 'Application Support', 'Cursor', 'User', 'globalStorage', 'state.vscdb');
   }
@@ -193,8 +192,7 @@ function parseJson(value) {
   try { return JSON.parse(decodeValue(value)); } catch { return null; }
 }
 
-function openCursorDb(env = process.env) {
-  const dbPath = cursorStateDb(env);
+function openCursorDb(env = process.env, dbPath = cursorStateDb(env)) {
   if (!fs.existsSync(dbPath)) return null;
   const original = process.emitWarning;
   process.emitWarning = function patched(warning, ...rest) {
@@ -212,6 +210,42 @@ function openCursorDb(env = process.env) {
   } finally {
     process.emitWarning = original;
   }
+}
+
+// Grok Build's session sidecar is a metadata source only. Bind the id, version
+// and root before reading anything. Never walk agentKv blobs or a title.
+function grokSession(sessionId, env) {
+  if (!isComposerId(sessionId)) return null;
+  const projects = grokTranscriptRoot(env);
+  if (!cursorTranscriptRoots(env).includes(projects)) return null;
+  const daemon = path.dirname(projects);
+  if (path.basename(projects) !== 'projects') return null;
+  try {
+    const file = path.join(daemon, 'sessions', sessionId, 'meta.json');
+    if (fs.statSync(file).size > 65536) return null;
+    const meta = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (meta.schemaVersion !== 1 || meta.sessionId !== sessionId) return null;
+    const paths = meta.workspacePaths;
+    const folder = Array.isArray(paths) && paths.length === 1 && typeof paths[0] === 'string'
+      && path.isAbsolute(paths[0]) && !/[\x00-\x1f]/.test(paths[0]) ? paths[0] : '';
+    return { daemon, folder, updated: Number(meta.updatedAtMs) || 0 };
+  } catch { return null; }
+}
+
+function requestedModel(sessionId, env, meta) {
+  if (!meta) return '';
+  const db = openCursorDb(env, path.join(meta.daemon, 'data.sqlite'));
+  if (!db) return '';
+  try {
+    // Observed daemon metadata: field 1 is a short length-delimited label.
+    // Only accept that layout. A session preference is not turn-level usage.
+    const row = db.prepare('SELECT value FROM cursorDiskKV WHERE key = ? AND length(value) <= 4096')
+      .get('agentHostDaemon:requestedModel:' + sessionId);
+    const bytes = row?.value;
+    if (!(bytes instanceof Uint8Array) || bytes[0] !== 10 || !bytes[1] || bytes[1] >= 128 || bytes.length < 2 + bytes[1]) return '';
+    const label = Buffer.from(bytes.subarray(2, 2 + bytes[1])).toString('utf8');
+    return /^[a-z0-9][a-z0-9._:/-]*$/i.test(label) ? label : '';
+  } catch { return ''; } finally { db.close(); }
 }
 
 function withDb(env, fn) {
@@ -265,7 +299,8 @@ function tokenPair(tokenCount) {
 }
 
 export function readComposerMeta(sessionId, env = process.env) {
-  return withDb(env, (db) => {
+  const grok = grokSession(sessionId, env);
+  const cursor = withDb(env, (db) => {
     const header = headerRow(db, sessionId);
     const data = composerData(db, sessionId) || {};
     const bubbles = bubbleRows(db, sessionId);
@@ -283,9 +318,15 @@ export function readComposerMeta(sessionId, env = process.env) {
       model: data?.modelConfig?.modelName || '',
       usageData: data?.usageData && typeof data.usageData === 'object' ? data.usageData : {},
       bubbleCount: plain,
-      jsonl: findCursorTranscript(sessionId, undefined, env),
     };
   });
+  if (!cursor && !grok) return null;
+  return {
+    composerId: sessionId, bubbleCount: 0, isSubagent: false, ...cursor,
+    lastUpdatedAt: Math.max(cursor?.lastUpdatedAt || 0, grok?.updated || 0),
+    requestedModel: requestedModel(sessionId, env, grok),
+    jsonl: findCursorTranscript(sessionId, undefined, env),
+  };
 }
 
 export function listSqliteOnlyComposers(env = process.env) {
@@ -410,13 +451,17 @@ function enrichTurns(turns, sessionId, env = process.env) {
   return turns.map((turn) => {
     const next = { ...turn };
     if (meta?.model) next.model = meta.model;
+    if (meta?.requestedModel) next.requested_model = meta.requestedModel;
     const user = promptKey(turn.summary.split(' tool: ')[0] || '');
     const summary = flatten(turn.summary);
     const bubble = bubbles[bubbleIdx];
     const prompt = bubble ? promptKey(bubble.user) : '';
     if (prompt && (user.startsWith(prompt) || summary.startsWith(prompt))) {
       bubbleIdx += 1;
-      if (bubble.createdAt) next.timestamp = bubble.createdAt;
+      if (bubble.createdAt) {
+        next.timestamp = bubble.createdAt;
+        next.timestamp_source = 'bubble';
+      }
       if (bubble.tokens) {
         next.input_tokens = bubble.tokens.inputTokens;
         next.output_tokens = bubble.tokens.outputTokens;
@@ -426,7 +471,26 @@ function enrichTurns(turns, sessionId, env = process.env) {
   });
 }
 
-export function turnsFromTranscript(file, { session, project, transcriptPath, env = process.env } = {}) {
+// The Grok envelope includes an explicit UTC offset but no seconds. Refuse
+// ambiguous times instead of interpreting them in this machine's timezone.
+function envelopeTime(content) {
+  const text = Array.isArray(content) && content[0]?.text;
+  if (typeof text !== 'string') return '';
+  const marker = text.indexOf('<user_query>');
+  if (marker < 0) return '';
+  const prefix = text.slice(0, marker);
+  const stamp = prefix.match(/<timestamp>\s*[A-Za-z]+, ([A-Za-z]{3}) (\d{1,2}), (\d{4}), (\d{1,2}):(\d{2}) (AM|PM) \(UTC([+-])(\d{1,2})(?::(\d{2}))?\)\s*<\/timestamp>/);
+  if (!stamp) return '';
+  const [, mon, day, year, hour, minute, half, sign, zone, offsetMin = '0'] = stamp;
+  const month = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ').indexOf(mon);
+  if (month < 0 || +hour < 1 || +hour > 12 || +minute > 59 || +zone > 14 || +offsetMin > 59) return '';
+  const wall = Date.UTC(+year, month, +day, +hour % 12 + (half === 'PM' ? 12 : 0), +minute);
+  if (new Date(wall).getUTCDate() !== +day) return '';
+  const offset = (sign === '-' ? -1 : 1) * (+zone * 60 + +offsetMin);
+  return new Date(wall - offset * 60000).toISOString();
+}
+
+export function turnsFromTranscript(file, { session, project, transcriptPath, env = process.env, strict = false } = {}) {
   const sid = session || path.basename(file, '.jsonl');
   const tpath = transcriptPath || file;
   const proj = project || 'unknown';
@@ -443,7 +507,8 @@ export function turnsFromTranscript(file, { session, project, transcriptPath, en
     const idx = turns.length + 1;
     turns.push({
       event_id: `turn-cursor-${sid}-${idx}`,
-      timestamp: mtime,
+      timestamp: current.timestamp || mtime,
+      timestamp_source: current.timestamp ? 'envelope' : 'file_mtime',
       project: proj,
       type: 'transcript',
       provider: 'cursor',
@@ -458,14 +523,17 @@ export function turnsFromTranscript(file, { session, project, transcriptPath, en
   for (const line of lines) {
     if (!line.trim()) continue;
     let row;
-    try { row = JSON.parse(line); } catch { continue; }
+    try { row = JSON.parse(line); } catch {
+      if (strict) throw new Error('Malformed Cursor transcript row');
+      continue;
+    }
     if (row?.type === 'turn_ended') continue;
     const role = row?.role;
     const body = textOf(row?.message?.content, { user: role === 'user' });
     if (!body) continue;
     if (role === 'user') {
       flush();
-      current = { parts: [body] };
+      current = { parts: [body], timestamp: envelopeTime(row.message.content) };
     } else if (role === 'assistant') {
       if (!current) current = { parts: [] };
       current.parts.push(body);
@@ -486,6 +554,7 @@ export function turnsFromSqlite(sessionId, { project, env = process.env } = {}) 
     const doc = {
       event_id: `turn-cursor-${sessionId}-${i + 1}`,
       timestamp: turn.createdAt || new Date(meta?.lastUpdatedAt || 0).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      timestamp_source: turn.createdAt ? 'bubble' : 'composer',
       project: proj,
       type: 'transcript',
       provider: 'cursor',
@@ -503,24 +572,11 @@ export function turnsFromSqlite(sessionId, { project, env = process.env } = {}) 
   }).filter((doc) => doc.summary);
 }
 
-function sqliteValue(dbPath, sql) {
-  if (!fs.existsSync(dbPath)) return '';
-  try {
-    return execFileSync('sqlite3', [`file:${dbPath}?mode=ro`, sql], { encoding: 'utf8' }).trim();
-  } catch {
-    return '';
-  }
-}
-
 function workspaceFolder(sessionId, env = process.env) {
   if (!isComposerId(sessionId)) return '';
-  const db = cursorStateDb(env);
-  const workspaceId = sqliteValue(db, `SELECT workspaceId FROM composerHeaders WHERE composerId = '${sessionId}' LIMIT 1;`);
+  const workspaceId = withDb(env, db => headerRow(db, sessionId)?.workspaceId);
   if (!workspaceId || !/^[0-9a-fA-F]+$/.test(workspaceId)) return '';
-  const home = env.HOME || os.homedir();
-  const base = process.platform === 'darwin'
-    ? path.join(home, 'Library', 'Application Support', 'Cursor', 'User', 'workspaceStorage', workspaceId, 'workspace.json')
-    : path.join(home, '.config', 'Cursor', 'User', 'workspaceStorage', workspaceId, 'workspace.json');
+  const base = path.resolve(path.dirname(cursorStateDb(env)), '..', 'workspaceStorage', workspaceId, 'workspace.json');
   try {
     const folder = JSON.parse(fs.readFileSync(base, 'utf8')).folder;
     if (typeof folder !== 'string' || !folder.startsWith('file://')) return '';
@@ -541,7 +597,7 @@ function projectFromFolder(folder) {
 }
 
 export function projectOfSession(sessionId, env = process.env) {
-  return projectFromFolder(workspaceFolder(sessionId, env));
+  return projectFromFolder(workspaceFolder(sessionId, env) || grokSession(sessionId, env)?.folder);
 }
 
 export function projectOfTranscript(file, env = process.env) {
@@ -576,18 +632,28 @@ function showSession(sessionId, env = process.env) {
   }
 }
 
-function emitTurns(target, project, env = process.env) {
+function emitTurns(target, project, env = process.env, strict = false) {
   const locator = parseSqliteLocator(target);
   const turns = locator
     ? turnsFromSqlite(locator, { project, env })
-    : turnsFromTranscript(target, { project, env });
+    : turnsFromTranscript(target, { project, env, strict });
+  if (strict && !turns.length) throw new Error('No readable Cursor turns');
   for (const turn of turns) console.log(JSON.stringify(turn));
 }
 
 function main(argv) {
   const [flag, value, maybeProjectFlag, maybeProject] = argv;
   if (flag === '--list') {
-    for (const file of listCursorTranscripts()) console.log(file);
+    const since = value === '--limit-days' && Number(maybeProjectFlag) > 0 ? Date.now() - Number(maybeProjectFlag) * 86400000 : 0;
+    const children = withDb(process.env, db => {
+      try { return new Set(db.prepare('SELECT composerId FROM composerHeaders WHERE isSubagent = 1').all().map(r => r.composerId)); }
+      catch { return new Set(); }
+    });
+    for (const file of listCursorTranscripts()) {
+      if (children?.has(path.basename(file, '.jsonl')) || (since && transcriptMtime(file) < since)) continue;
+      console.log((value === '--limit-days' || value === '--files') && process.platform === 'win32' ? file.replaceAll('\\', '/') : file);
+    }
+    if (value === '--files') return;
     for (const locator of listSqliteOnlyComposers()) console.log(locator);
     return;
   }
@@ -596,7 +662,7 @@ function main(argv) {
     return;
   }
   if (flag === '--show' && value) {
-    showSession(value);
+    showSession(parseSqliteLocator(value) || value);
     return;
   }
   if (flag === '--entries' && value) {
@@ -620,7 +686,7 @@ function main(argv) {
   }
   if (flag === '--turns' && value) {
     const project = maybeProjectFlag === '--project' ? maybeProject : projectOfTranscript(value);
-    emitTurns(value, project);
+    emitTurns(value, project, process.env, argv.includes('--strict'));
     return;
   }
   console.error('usage: cursor-source.js --turns <transcript|cursor-sqlite:id> [--project NAME] | --project-of <path> | --show <composer-id> | --entries <composer-id> | --meta <composer-id> | --list | --sqlite-only');

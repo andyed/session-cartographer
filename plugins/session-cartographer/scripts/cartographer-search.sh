@@ -597,7 +597,8 @@ CODEX_ARCHIVED="${CARTOGRAPHER_CODEX_ARCHIVED_DIR:-$HOME/.codex/archived_session
 ANTIGRAVITY_TRANSCRIPTS="${CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR:-$HOME/.gemini/antigravity/brain}"
 ANTIGRAVITY_TRANSCRIPT_DIRS=()
 if [ -n "${CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR:-}" ]; then
-  IFS=':' read -r -a _ag_parts <<< "$CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR"
+  case "${OSTYPE:-}" in msys*|cygwin*) _ag_sep=';' ;; *) _ag_sep=':' ;; esac
+  IFS="$_ag_sep" read -r -a _ag_parts <<< "$CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR"
   for _ag_dir in "${_ag_parts[@]}"; do
     [ -n "$_ag_dir" ] && [ -d "$_ag_dir" ] && ANTIGRAVITY_TRANSCRIPT_DIRS+=("$_ag_dir")
   done
@@ -965,7 +966,7 @@ if [ -n "$GET_IDS" ]; then
         # the resolver then answers with the .jsonl.zst path. Say so: read as
         # text, that file is zstd bytes (`zstd -dc <path>` decodes it).
         get_status="archived"
-        case "$get_resolved" in *.jsonl.zst) get_status="compressed" ;; esac
+        case "$get_resolved" in *.jsonl.zst) get_status="compressed" ;; cursor-sqlite:*|antigravity-sqlite:*) get_status="sqlite" ;; esac
         printf '%s' "$line" | jq --arg r "$get_resolved" --arg s "$get_status" \
           '. + {transcript_path_resolved: $r, transcript_path_status: $s}' 2>/dev/null \
           || echo "$line"
@@ -1299,7 +1300,7 @@ compressed_rollout_hits() {
   [ "${#dirs[@]}" -gt 0 ] || return 0
   if command -v rg >/dev/null 2>&1 && command -v zstd >/dev/null 2>&1; then
     for dir in "${dirs[@]}"; do
-      rg -z -l "$GREP_QUERY" "$dir" --glob '*.jsonl.zst' --max-depth 5 2>/dev/null
+      rg -z -li "$GREP_QUERY" "$dir" --glob '*.jsonl.zst' --max-depth 5 2>/dev/null
     done
     return 0
   fi
@@ -1309,12 +1310,9 @@ compressed_rollout_hits() {
 }
 
 grep_transcripts_to_tsv() {
-  [ -d "$CLAUDE_TRANSCRIPTS" ] || [ -d "$CODEX_TRANSCRIPTS" ] || [ -d "$CODEX_ARCHIVED" ] || [ "${#ANTIGRAVITY_TRANSCRIPT_DIRS[@]}" -gt 0 ] || return 0
-
-  # Per-line grep, no turn-grouping, no BM25 for Claude/Codex; Antigravity
-  # transcripts normalize through antigravity-transcript-to-turns.awk so
-  # boilerplate envelopes and raw tool dumps do not pollute matches. Opt-in
-  # via --transcript only.
+  # Raw Claude/Codex lines and normalized AGY and Cursor/Grok turns.
+  # Cap matching files after project, provider and summary filtering.
+  local rows file
   local matched_files=0
   local script_dir ag_turn_grouper
   script_dir="$(dirname "$0")"
@@ -1337,41 +1335,13 @@ grep_transcripts_to_tsv() {
       */.system_generated/logs/transcript.jsonl)
         provider="antigravity"
         session_id=$(basename "${transcript%/.system_generated/logs/*}")
-        project_dir=$(node -e '
-          const fs = require("node:fs"), path = require("node:path"), os = require("node:os");
-          const { fileURLToPath } = require("node:url");
-          const { execFileSync } = require("node:child_process");
-          const [cid, dbEnv, devDir] = process.argv.slice(1);
-          const dbPath = dbEnv || path.join(os.homedir(), ".gemini", "antigravity", "conversation_summaries.db");
-          if (!fs.existsSync(dbPath)) process.exit(0);
-          const orig = process.emitWarning;
-          process.emitWarning = (w, ...r) => /SQLite/i.test(String(w?.message || w)) ? undefined : orig.call(process, w, ...r);
-          try {
-            const { DatabaseSync } = require("node:sqlite");
-            const db = new DatabaseSync(dbPath, { readOnly: true, readBigInts: true });
-            try {
-              const row = db.prepare("SELECT workspace_uris FROM conversation_summaries WHERE conversation_id = ?").get(cid);
-              if (!row || !row.workspace_uris) process.exit(0);
-              const uris = row.workspace_uris.startsWith("[") ? JSON.parse(row.workspace_uris) : [row.workspace_uris];
-              for (const u of uris) {
-                const p = u.startsWith("file://") ? fileURLToPath(u) : u;
-                if (!p) continue;
-                let name = "";
-                if (fs.existsSync(p)) {
-                  try {
-                    const common = execFileSync("git", ["-C", p, "rev-parse", "--git-common-dir"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 1500 }).trim();
-                    if (common) {
-                      const abs = path.resolve(p, common);
-                      name = path.basename(abs) === ".git" ? path.basename(path.dirname(abs)) : path.basename(abs).replace(/\.git$/, "");
-                    }
-                  } catch {}
-                }
-                if (!name) name = path.basename(p);
-                if (name && name !== path.basename(devDir || "") && name !== "dev") { console.log(name); break; }
-              }
-            } finally { db.close(); }
-          } catch {}
-        ' "$session_id" "${CARTOGRAPHER_ANTIGRAVITY_DB:-}" "$DEV" 2>/dev/null)
+        project_dir=$(node "$script_dir/antigravity-source.js" --project "$session_id" "$transcript" 2>/dev/null)
+        project_dir="${project_dir:-unknown}"
+        ;;
+      */agent-transcripts/*/*.jsonl)
+        provider="cursor"
+        session_id="${session_file%.jsonl}"
+        project_dir=$(node "$script_dir/cursor-source.js" --project-of "$transcript" 2>/dev/null)
         project_dir="${project_dir:-unknown}"
         ;;
       *)
@@ -1387,19 +1357,19 @@ grep_transcripts_to_tsv() {
       continue
     fi
 
+    case ",$EXCLUDE_PROVIDERS," in *",$provider,"*) continue ;; esac
     if [ -n "$PROJECT" ]; then
-      echo "$project_dir" | grep -qi "$PROJECT" || continue
+      printf '%s\n' "$project_dir" | grep -qiE -- "$PROJECT" || continue
     fi
 
-    matched_files=$((matched_files + 1))
-
-    # The paths go through ENVIRON, not -v, for the reason given at the fusion
-    # awk's BEGIN: rg on Windows joins the components it walks with "\".
-    if [ "$provider" = "antigravity" ] && [ -f "$ag_turn_grouper" ]; then
-      transcript_rows "$transcript" | LC_ALL=C awk -f "$ag_turn_grouper" \
-        -v sid="$session_id" -v proj="$project_dir" -v tpath="$transcript" 2>/dev/null | \
-        LC_ALL=C grep -niE "$GREP_QUERY" 2>/dev/null | head -20 | \
-        CARTO_PROJ="$project_dir" CARTO_TPATH="$transcript" \
+    rows=$(
+    if [ "$provider" = "antigravity" ] || [ "$provider" = "cursor" ]; then
+      if [ "$provider" = "cursor" ]; then
+        node "$script_dir/cursor-source.js" --turns "$transcript" --project "$project_dir" 2>/dev/null
+      else
+        transcript_rows "$transcript" | LC_ALL=C CARTO_AGY_TRANSCRIPT="$transcript" awk -f "$ag_turn_grouper" \
+          -v sid="$session_id" -v proj="$project_dir" 2>/dev/null
+      fi | CARTO_QUERY="$GREP_QUERY" CARTO_PROJ="$project_dir" CARTO_TPATH="$transcript" \
         awk -F: -v sid="$session_id" -v provider="$provider" '
           function field(line, key,    pat, val, i, len, c, nc) {
             pat = "\"" key "\"[[:space:]]*:[[:space:]]*\""
@@ -1424,21 +1394,20 @@ grep_transcripts_to_tsv() {
           }
           BEGIN { proj = ENVIRON["CARTO_PROJ"]; tpath = ENVIRON["CARTO_TPATH"] }
           {
-            lineno = $1
-            raw = $2
-            for (i = 3; i <= NF; i++) raw = raw ":" $i
+            raw = $0
+            content = field(raw, "summary")
+            if (!length(content) || tolower(content) !~ tolower(ENVIRON["CARTO_QUERY"])) next
             ev_id = field(raw, "event_id")
-            if (ev_id == "") ev_id = "transcript-" provider "-" sid "-" lineno
+            if (ev_id == "") ev_id = "transcript-" provider "-" sid "-" NR
             ts = field(raw, "timestamp")
             if (ts == "") ts = "?"
-            content = field(raw, "summary")
-            if (content == "") content = raw
             gsub(/\t/, " ", content)
             gsub(/[[:cntrl:]]/, " ", content)
             if (length(content) > 300) content = substr(content, 1, 300) "..."
             printf "transcript\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", \
-              NR, ev_id, ts, proj, content, \
+              ++hits, ev_id, ts, proj, content, \
               "provider:" provider "|session:" sid "|transcript:" tpath, "transcript", "0.5"
+            if (hits >= 20) exit
           }
         '
     else
@@ -1460,38 +1429,43 @@ grep_transcripts_to_tsv() {
         '
     fi
 
+    )
+    [ -n "$rows" ] || continue
+    printf '%s\n' "$rows"
+    matched_files=$((matched_files + 1))
     if [ "$matched_files" -ge 20 ]; then
       echo "(showing top 20 matching transcripts)" >&2
       break
     fi
   done < <(
-    plain_hits=$(
-      if command -v rg >/dev/null 2>&1; then
-        {
-          [ -d "$CLAUDE_TRANSCRIPTS" ] && rg -l "$GREP_QUERY" "$CLAUDE_TRANSCRIPTS" --glob '*.jsonl' --max-depth 3 2>/dev/null
-          [ -d "$CODEX_TRANSCRIPTS" ] && rg -l "$GREP_QUERY" "$CODEX_TRANSCRIPTS" --glob '*.jsonl' --max-depth 5 2>/dev/null
-          [ -d "$CODEX_ARCHIVED" ] && rg -l "$GREP_QUERY" "$CODEX_ARCHIVED" --glob '*.jsonl' --max-depth 5 2>/dev/null
-          for _ag_dir in "${ANTIGRAVITY_TRANSCRIPT_DIRS[@]}"; do
-            [ -d "$_ag_dir" ] && rg -li --hidden --no-ignore "$GREP_QUERY" "$_ag_dir" --glob '**/.system_generated/logs/transcript.jsonl' --max-depth 5 2>/dev/null
-          done
-        } | head -20
-      else
-        {
-          [ -d "$CLAUDE_TRANSCRIPTS" ] && find "$CLAUDE_TRANSCRIPTS" -mindepth 2 -maxdepth 2 -name "*.jsonl" -type f -exec grep -liE "$GREP_QUERY" {} + 2>/dev/null
-          [ -d "$CODEX_TRANSCRIPTS" ] && find "$CODEX_TRANSCRIPTS" -name "*.jsonl" -type f -exec grep -liE "$GREP_QUERY" {} + 2>/dev/null
-          [ -d "$CODEX_ARCHIVED" ] && find "$CODEX_ARCHIVED" -name "*.jsonl" -type f -exec grep -liE "$GREP_QUERY" {} + 2>/dev/null
-          for _ag_dir in "${ANTIGRAVITY_TRANSCRIPT_DIRS[@]}"; do
-            [ -d "$_ag_dir" ] && find "$_ag_dir" -mindepth 4 -maxdepth 4 -path "*/.system_generated/logs/transcript.jsonl" -type f -exec grep -liE "$GREP_QUERY" {} + 2>/dev/null
-          done
-        } | head -20
-      fi
-    )
-    [ -n "$plain_hits" ] && printf '%s\n' "$plain_hits"
-    # Compressed rollouts are at least a week old, so they take only the
-    # slots the plain transcripts left, and the scan is skipped when there
-    # are none: its cost is paid by the queries that came up short.
-    free_slots=$((20 - $(printf '%s' "$plain_hits" | grep -c .)))
-    [ "$free_slots" -gt 0 ] && compressed_rollout_hits | head -n "$free_slots"
+    if command -v rg >/dev/null 2>&1; then
+      {
+        [ -d "$CLAUDE_TRANSCRIPTS" ] && rg -li "$GREP_QUERY" "$CLAUDE_TRANSCRIPTS" --glob '*.jsonl' --max-depth 3 2>/dev/null
+        [ -d "$CODEX_TRANSCRIPTS" ] && rg -li "$GREP_QUERY" "$CODEX_TRANSCRIPTS" --glob '*.jsonl' --max-depth 5 2>/dev/null
+        [ -d "$CODEX_ARCHIVED" ] && rg -li "$GREP_QUERY" "$CODEX_ARCHIVED" --glob '*.jsonl' --max-depth 5 2>/dev/null
+        for _ag_dir in "${ANTIGRAVITY_TRANSCRIPT_DIRS[@]}"; do
+          [ -d "$_ag_dir" ] && rg -li --hidden --no-ignore "$GREP_QUERY" "$_ag_dir" --glob '**/.system_generated/logs/transcript.jsonl' --max-depth 5 2>/dev/null
+        done
+      }
+    else
+      {
+        [ -d "$CLAUDE_TRANSCRIPTS" ] && find "$CLAUDE_TRANSCRIPTS" -mindepth 2 -maxdepth 2 -name "*.jsonl" -type f -exec grep -liE "$GREP_QUERY" {} + 2>/dev/null
+        [ -d "$CODEX_TRANSCRIPTS" ] && find "$CODEX_TRANSCRIPTS" -name "*.jsonl" -type f -exec grep -liE "$GREP_QUERY" {} + 2>/dev/null
+        [ -d "$CODEX_ARCHIVED" ] && find "$CODEX_ARCHIVED" -name "*.jsonl" -type f -exec grep -liE "$GREP_QUERY" {} + 2>/dev/null
+        for _ag_dir in "${ANTIGRAVITY_TRANSCRIPT_DIRS[@]}"; do
+          [ -d "$_ag_dir" ] && find "$_ag_dir" -mindepth 4 -maxdepth 4 -path "*/.system_generated/logs/transcript.jsonl" -type f -exec grep -liE "$GREP_QUERY" {} + 2>/dev/null
+        done
+      }
+    fi
+    # The adapter picks one file per composer, including when roots overlap.
+    case ",$EXCLUDE_PROVIDERS," in
+      *,cursor,*) ;;
+      *) node "$script_dir/cursor-source.js" --list --files 2>/dev/null |
+           while IFS= read -r file; do
+             case "$file" in *.jsonl) printf '%s\0' "$file" ;; esac
+           done | xargs -0 grep -liE -- "$GREP_QUERY" 2>/dev/null ;;
+    esac
+    case ",$EXCLUDE_PROVIDERS," in *,codex,*) ;; *) compressed_rollout_hits ;; esac
   )
 }
 

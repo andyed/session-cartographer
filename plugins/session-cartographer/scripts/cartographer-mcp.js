@@ -649,7 +649,11 @@ function recordLines(record) {
     lines.push(`  locale: ${fileLocale}`);
   }
   if (record.transcript_path_resolved || record.transcript_path) {
-    if (record.transcript_path_status === 'compressed') {
+    const locator = record.transcript_path_resolved || record.transcript_path;
+    const source = /^(antigravity|cursor)-sqlite:[a-zA-Z0-9][a-zA-Z0-9._-]{0,255}$/.exec(locator);
+    if (source && record.transcript_path_status !== 'missing') {
+      lines.push('  transcript: ' + locator + ' (SQLite history, open with node scripts/' + source[1] + '-source.js --show ' + locator + (source[1] === 'antigravity' ? ' --json' : '') + ')');
+    } else if (record.transcript_path_status === 'compressed') {
       // Codex compressed the rollout; the Read tool would return zstd bytes.
       lines.push(`  transcript: ${record.transcript_path_resolved} (zstd-compressed; read it with \`zstd -dc <path>\`, not as text)`);
     } else if (record.transcript_path_resolved) {
@@ -1019,7 +1023,7 @@ const TOOLS = [
       'comes back as its full JSON (session_id, files_changed and diff_shape where recorded) under a line naming',
       'its transcript: the archived path when Codex moved the session, flagged MISSING when it is gone.',
       'Ids that resolve to nothing are listed as missing, not dropped; say so rather than answering around the gap.',
-      'A conversation turn (turn-…) comes back whole from the semantic index; if the index cannot answer it is',
+      'A turn (turn-…) is the stored index record and may be an excerpt. If unavailable it is',
       'missing, and the transcript path recall printed under it is the way in. Pass the call_id of the call that',
       'served the ids, so the fetch is credited to it; omit it only for ids',
       'from thread, facts or standup. Cost about 0.1 s and 600 tokens per commit record. A fetch records',
