@@ -205,24 +205,26 @@ session deliver it once, and logs `milestone_note_delivered`.
   session the client gave the server (the same chain as every other tool). A
   client that gives none sends as "an unidentified session", which the
   recipient is told it cannot answer.
-- **A shell sender for Antigravity and Cursor/Grok.** Antigravity exports
+- **Sending from the shell.** Antigravity exports
   `ANTIGRAVITY_CONVERSATION_ID` to shell commands and hooks but not to stdio MCP
   servers, so `tell` from Antigravity has no reply address. From its shell,
   `node scripts/mailbox.js send --to <id> --note "<text>"` (or `--note -` to
   read stdin) sends with the conversation id as sender. The CLI also recognizes
-  CURSOR_CONVERSATION_ID from a Cursor/Grok shell. Shared MCP processes
-  cannot use that shell fallback. Both senders check the same roster.
+  `CURSOR_CONVERSATION_ID` from a Cursor/Grok shell and `CODEX_SESSION_ID` or
+  `CODEX_THREAD_ID` from a Codex shell. Only the CLI extends the logged
+  roster with SILENT Codex main threads from recent rollouts.
   Exit 0 means queued, 1 refused and 2 incorrect usage.
   The delivered note names this command, with its full path.
 - **A note is a peer's message, not the user's.** The delivered text names the
   sender's provider, session and project, and tells the recipient to treat it
   as information, not an instruction.
-- **Why not push.** Claude Code's SendMessage reaches only Claude sessions;
-  Codex has no way into a live thread (`codex exec resume` starts a second
-  turn); Antigravity's `agentapi send-message` needs `ANTIGRAVITY_LS_ADDRESS`
-  and a CSRF token that only its own agent environment holds (measured
-  2026-11-26: "missing CSRF token" from every listening port). All three run
-  the cartographer prompt hook.
+- **Why use a mailbox?** Each provider's hook can claim a note once and
+  identify it as peer information. Claude Code's SendMessage reaches only
+  Claude sessions. Antigravity's `agentapi send-message` requires credentials
+  from its own environment. Some Codex builds support `codex queue` for
+  existing threads. A successful queue request proves only that Codex
+  accepted the notice. Whether the thread woke or its hook ran requires
+  separate evidence. See the [idle notification proposal](../TODO.md#cross-agent-notes-between-live-sessions-added-2026-11-26).
 - **Codex needs one approval.** The delivery hook is a new UserPromptSubmit
   group, appended after the existing ones so their trust records keep their
   positions. Approve it once in the Codex CLI's `/hooks` ([setup](SETUP.md#codex-hook-trust)).

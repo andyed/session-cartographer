@@ -285,7 +285,7 @@ remain planned.
 ### Notes between sessions
 
 Claude Code, Codex and Antigravity sessions can leave each other notes. The
-`tell` MCP tool queues a note for any session standup lists, and the prompt
+`tell` MCP tool queues a note for a session on standup's logged roster, and the
 hook delivers it once. Claude Code and Codex receive it on the next user
 prompt. Antigravity receives it before the next model step, so mid-turn too.
 Standup shows `· N notes waiting` until a note is delivered. Use notes for
@@ -293,11 +293,11 @@ what a peer needs before its next move: a shared file you are about to change,
 a commit that landed under it, a handoff. The recipient is told a note comes
 from a peer, not from its user.
 
-From Antigravity, send from the shell with
-`node scripts/mailbox.js send --to <id> --note "<text>"`, because its MCP
-server cannot see the conversation id. Codex delivers only after its user
-approves the new hook in `/hooks`. Details: [MCP](docs/MCP.md) and the
-standup skill.
+If only the shell exposes your session id, use
+`node scripts/mailbox.js send --to <id> --note "<text>"` there so the
+recipient can reply. The shell command also accepts
+Codex main threads listed as SILENT. Notes wait until the recipient's hook
+runs. Codex users must approve it in `/hooks`. See [MCP](docs/MCP.md).
 
 ### Turbo Mode
 
@@ -414,6 +414,13 @@ To capture the Explorer with randomized names over your own activity, use the
 
 ## Related projects
 
+- [agmsg](https://github.com/fujibee/agmsg) by Koichi Fujikawa registers
+  team roles against specific sessions. Its daemon uses `codex queue` to
+  tell a registered Codex thread that mail is waiting. Cartographer discovers
+  sessions automatically from local history, flags files edited by multiple
+  sessions, and delivers [notes](#notes-between-sessions) through hooks.
+  [Opt-in Codex notifications](TODO.md#cross-agent-notes-between-live-sessions-added-2026-11-26)
+  are still a proposal.
 - [sessions](https://github.com/nicknisi/sessions) — One local index over Claude
   Code, Codex, Pi and OpenCode transcripts, with CLI search and resume, MCP
   recall, and usage reports. The closest neighbor in passive recall. It keeps a

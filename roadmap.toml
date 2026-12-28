@@ -1021,6 +1021,17 @@ done_when = [
   { id = "fallback", text = "If no verified return route is available, tell both peers the note is one-way and give the sender an actionable way to establish a reply route." },
 ]
 
+[item.tell-codex-idle-notice]
+title = "Offer an opt-in inbox notice for an idle Codex thread"
+kind = "feature"
+relates = ["cross-agent-notes", "tell-reply-address", "tell-reaches-silent-sessions"]
+notes = "Investigate native codex queue using the agmsg example and test cases in TODO.md under Cross-agent notes. Keep the mailbox authoritative and delivery deferred by default."
+done_when = [
+  { id = "target", text = "Notify only an opted-in, verified idle Codex thread with a verified sender. Never guess either identity from project or recency." },
+  { id = "notice", text = "Queue only a fixed inbox notice. Only the trusted hook supplies the note body as peer information, with no authority to act." },
+  { id = "receipts", text = "Distinguish queued, notified and consumed by note id. A timeout or duplicate cannot cause a second claim or a false delivery receipt." },
+]
+
 [item.standup-gate-coordination]
 title = "Standup surfaces active release/gate locks and a single release leader to prevent multi-agent gate pileups"
 kind = "feature"

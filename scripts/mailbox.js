@@ -3,10 +3,10 @@
  * Cross-agent notes: one live session leaves a short note for another, across
  * Claude Code, Codex and Antigravity.
  *
- * Why a mailbox and not a push. None of the three agents can be messaged from
- * outside in a way the others can use. Claude Code's SendMessage reaches only
- * other Claude sessions. Codex has no way into a live thread (`codex exec
- * resume` starts a second, concurrent turn). Antigravity's `agentapi
+ * The mailbox owns delivery across providers. Some Codex builds support
+ * `codex queue` for existing threads. Accepting a notice does not establish
+ * that the recipient's hook ran. Cartographer does not send queue notices.
+ * Claude Code's SendMessage reaches only Claude sessions. Antigravity's `agentapi
  * send-message` needs ANTIGRAVITY_LS_ADDRESS and a CSRF token that only its own
  * agent environment holds: measured 2026-11-26, a call from a Claude shell got
  * "unauthenticated: missing CSRF token" from every listening port. What all

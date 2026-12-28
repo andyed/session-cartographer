@@ -147,6 +147,37 @@ environements?" Roadmap item `cross-agent-notes`.
   Check sender resolution in `scripts/mailbox.js`. The historical joins in
   [MCP call attribution](docs/MCP_CALL_ATTRIBUTION.md) do not by themselves
   establish a live return address. Test concurrent senders and ambiguous identity.
+- **[ ] Opt-in notice for an idle Codex thread** (`tell-codex-idle-notice`).
+  Koichi Fujikawa's agmsg v1.10.0 (MIT) binds a [team role to a session](https://github.com/fujibee/agmsg/blob/56625f5e947882b910ff7c8b036ec285c842fd8f/scripts/lib/role-session.sh)
+  and declines to guess when the address is missing or ambiguous.
+  Its [daemon](https://github.com/fujibee/agmsg/blob/56625f5e947882b910ff7c8b036ec285c842fd8f/scripts/daemon/channels/codex-queue.mjs)
+  tracks queue receipts separately from the inbox read cursor. The
+  [CLI wrapper](https://github.com/fujibee/agmsg/blob/56625f5e947882b910ff7c8b036ec285c842fd8f/scripts/daemon/channels/codex-queue-io.mjs)
+  runs `codex queue --thread <UUID> --message <inbox notice>` without `--resume`.
+  ChatGPT.app's bundled Codex CLI 0.180.0-alpha.5.1 on cylon lists optional
+  `--resume` in `queue --help`. Resume can fail with a warning even on exit 0.
+  Source and help checked only. Waking a thread and firing its hook are unverified.
+
+  Keep `tell` deferred by default. To notify, require a verified sender for
+  this call and an opted-in destination bound to one Codex UUID and profile. Never
+  infer either from recent activity, project, or a shared MCP process. Queue
+  only a fixed notice with no peer text or instructions. The approved hook
+  quotes the note as peer information that cannot authorize action.
+  Distinguish **queued** (saved in the mailbox),
+  **notified** (Codex accepted the notice) and **consumed** (the recipient
+  hook claimed it). A claim says nothing about whether the model acted.
+
+  Extend [mailbox fixtures](tests/unit/mailbox.test.js) with a fake Codex CLI.
+  - With two threads in one project, target only the verified UUID even if the
+    other is newer. Check that a malicious note cannot change the CLI arguments.
+  - For a stale thread, ambiguous binding or unidentified sender, skip the
+    notice and preserve the pending note. Never redirect it to another thread.
+  - Compare idle and running threads. Only the opted-in idle case gets a
+    notice. Leave running or unknown states alone and never start a second turn.
+  - Simulate duplicate requests and a timeout after possible acceptance. Keep
+    the outcome unknown until reconciled, avoid blind retries and claim once.
+  - Disable the delivery hook. Even a successful queue receipt must leave the
+    note pending until an approved hook claims it on a later prompt.
 - **[ ] Live check in each provider** after the plugin is reinstalled: a note
   from Claude to a real Codex and Antigravity session and back. Not run; the
   tests drive the hook with each provider's payload shape.
