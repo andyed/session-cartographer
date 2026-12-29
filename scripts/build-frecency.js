@@ -50,11 +50,12 @@ export function fileKey(raw, event, home = os.homedir()) {
     if (!event.cwd) return '';
     file = path.join(event.cwd, file);
   }
-  file = path.normalize(file);
+  // Keys and the patterns below use forward slashes on every platform.
+  file = path.normalize(file).replaceAll('\\', '/');
   if (SCRATCH.test(file) || CHORES.test(file) || !FILE.test(file)) return '';
   const tree = file.match(/\/(?:\.claude\/)?worktrees\/[^/]+\/(.+)$/);
   if (tree && isResolved(event.project)) return `file:${event.project}/${tree[1]}`;
-  const inCorpus = path.relative(CORPUS_ROOT, file);
+  const inCorpus = path.relative(CORPUS_ROOT, file).replaceAll('\\', '/');
   return `file:${inCorpus.startsWith('..') ? file : inCorpus}`;
 }
 
