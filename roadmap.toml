@@ -59,7 +59,7 @@ ended = 2026-12-20
 title = "Archival recall is buried by recency weighting"
 kind = "fix"
 spec = "docs/ARCHIVAL_RECALL.md"
-notes = "Shipped: trim-before-decay, lookup exemption, lift 3. Open: frecency and interleaving. Spec docs/ARCHIVAL_RECALL.md; measurements docs/SCORING.md."
+notes = "Shipped: trim-before-decay, lookup exemption, lift 3. Open: frecency and interleaving. Spec docs/ARCHIVAL_RECALL.md; measurements docs/SCORING.md. Frecency measured 2026-12-28 on local branch feat/archival-frecency-probe: as specified it reaches 12 of 830 used records with no signal (AUC 0.497); counting file mentions, 0.542. Not enough for a ranking arm; Andy to decide whether to drop it."
 
 # ---- Gardener: a periodic reconciliation pass (added 2026-11-18, needs planning) ----
 
@@ -183,7 +183,7 @@ notes = "TODO.md: Borrowable ideas from Funes (huggingface/funes)."
 title = "Temporal reasoning — `--since` / `--before` filters + recency-aware ranking"
 kind = "feature"
 parent = "area-memory-research-borrowable-ideas"
-notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb)."
+notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb). The filters and recency weighting shipped earlier on both engines. Checked 2026-12-28: the portable CLI ignored UTC offsets in records and in absolute bounds; fixed on local branch fix/cli-timestamp-offsets, not landed."
 
 [item.delta-serving-track-what-remember-already]
 title = "Delta serving: send only results `/remember` has not already returned this session"
@@ -516,7 +516,7 @@ kind = "measurement"
 phase = "v0-11-0"
 parent = "area-search"
 asked = "Andy, 2026-12-10: \"Cartographer retrieval bake-off. Take 10 real recall misses and compare BM25, vectors, and fusion on whether the right original session makes the top five. Use Junglivity as the first case: a hit on the lookup itself scores zero. No tuning until the baseline is scored.\""
-notes = "Baseline scored 2026-12-10 with scripts/bakeoff-recall-misses.js on 10 labeled misses from the 2026-12-09 abandonment coding. hit@5 as of each call (issued filters): bm25 3, vectors 5, fusion 5; query alone: 4 / 4 / 5; against today's corpus 1 / 1 / 1, because later sessions on the same topic bury the origin. No lookup record reached any top five. Labels, per-case ranks and caveats stay in the private report under .carto/reports/bakeoff-2026-12-10/. First tuning arm run 2026-12-10 evening on branch feat/bakeoff-semantic-weight (664b60e): semantic ladder RRF weight 2 (fusion-sw2), beside a rerun baseline. issued hit@5 fusion 6 vs fusion-sw2 5, MRR@50 0.375 vs 0.435 (D 4 -> 1, C 4 -> 10). Within noise on ten cases; not adopted, the knob defaults to 1. The rerun baseline itself drifted from the morning (fusion issued 5 -> 6, G off the top 50), so each arm reruns its baseline in the same run. Detail in TODO.md."
+notes = "Baseline scored 2026-12-10 with scripts/bakeoff-recall-misses.js on 10 labeled misses from the 2026-12-09 abandonment coding. hit@5 as of each call (issued filters): bm25 3, vectors 5, fusion 5; query alone: 4 / 4 / 5; against today's corpus 1 / 1 / 1, because later sessions on the same topic bury the origin. No lookup record reached any top five. Labels, per-case ranks and caveats stay in the private report under .carto/reports/bakeoff-2026-12-10/. First tuning arm run 2026-12-10 evening on branch feat/bakeoff-semantic-weight (664b60e): semantic ladder RRF weight 2 (fusion-sw2), beside a rerun baseline. issued hit@5 fusion 6 vs fusion-sw2 5, MRR@50 0.375 vs 0.435 (D 4 -> 1, C 4 -> 10). Within noise on ten cases; not adopted, the knob defaults to 1. The rerun baseline itself drifted from the morning (fusion issued 5 -> 6, G off the top 50), so each arm reruns its baseline in the same run. Detail in TODO.md. Second arm run 2026-12-28 on local branch eval/bakeoff-tuning-arm-2: one record per session (fusion-ses1). hit@5 against rerun fusion: issued 6 vs 5, open 5 vs 5, today 0 vs 0. It would have hidden 280 of 830 explicitly used records. Not adopted."
 done_when = [
   { id = "baseline", text = "Ten real misses, each labeled with its original session from transcript evidence, scored on BM25, vectors and fusion for hit@5 before any ranking change, with a hit on the lookup itself scoring zero" },
   { id = "tuning-against-baseline", text = "Any ranking or retrieval change motivated by the bake-off is rerun on the same cases and windows and reported beside the baseline" },
@@ -722,7 +722,7 @@ kind = "bug"
 phase = "v0-11-0"
 parent = "area-infrastructure"
 asked = "Andy, 2026-12-10: \"Taking a look at how our agents are using Session Cartographer. And if you have opportunities identified, you can make those changes and likely validate that they were successful today\""
-notes = "Measured 2026-12-10 over 30 days of search-calls.jsonl: 13 of 1,389 recalls fell back to the portable CLI (median 94 s, longest 1,071 s). Six raced a cold start begun by a sibling recall in the same message, and server.log shows about 50 restarts, nearly all at a switch between agents, because Antigravity's plugin is 0.10.2 beside 0.10.3 and controllers replaced any server not exactly their own version. 2d0b0bb fixes both: a caller joins a start in flight, start.lock serializes spawns, a same-or-newer server is kept, and server.log records each replacement. Still open: three fallbacks were HTTP answers slower than the 4,000 ms budget, four followed a start killed at the 20 s ready deadline with load average 27-113, and Antigravity's installed 0.10.2 controller still replaces a 0.10.3 server until that install is updated."
+notes = "Measured 2026-12-10 over 30 days of search-calls.jsonl: 13 of 1,389 recalls fell back to the portable CLI (median 94 s, longest 1,071 s). Six raced a cold start begun by a sibling recall in the same message, and server.log shows about 50 restarts, nearly all at a switch between agents, because Antigravity's plugin is 0.10.2 beside 0.10.3 and controllers replaced any server not exactly their own version. 2d0b0bb fixes both: a caller joins a start in flight, start.lock serializes spawns, a same-or-newer server is kept, and server.log records each replacement. Still open: three fallbacks were HTTP answers slower than the 4,000 ms budget, four followed a start killed at the 20 s ready deadline with load average 27-113, and Antigravity's installed 0.10.2 controller still replaces a 0.10.3 server until that install is updated. Remeasured 2026-12-28: 4 fallbacks in 1,501 recalls since 2026-12-10, 53-116 s each, three of them slow answers. Local branch fix/recall-fallback-under-load waits up to 12 s more for a slow answer and leaves a start loading at 20 s to finish; not landed or installed."
 done_when = [
   { id = "join-and-keep-newer", text = "Concurrent callers share one start and a controller keeps a same-or-newer server (tests/unit/turbo-concurrent-start.test.js)" },
   { id = "no-switch-restarts", text = "With every agent on a build that has 2d0b0bb, server.log shows no replacement at an agent switch across a day of mixed Claude, Codex and Antigravity recall" },
