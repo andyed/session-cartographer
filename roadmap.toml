@@ -1021,6 +1021,18 @@ done_when = [
   { id = "fallback", text = "If no verified return route is available, tell both peers the note is one-way and give the sender an actionable way to establish a reply route." },
 ]
 
+[item.start-session-launcher]
+title = "Start a new agent session from Cartographer, in Codex, Claude Code, Grok, Cursor or Antigravity"
+kind = "feature"
+relates = ["cross-agent-notes", "tell-reply-address"]
+asked = "Andy, 2026-12-29: \"SESSION carto shoudl be able to \"tell grok\" but maybe that only sowkrs for a existing session\", \"is there a way we could enable carto to create new sessions?\", \"ok, we really need this capability for all the apps\", \"let's enable it in the installed plugins and test actual session creation in all five apps\", then \"add the start_session roadmap item\""
+notes = "Unplaced. Built on feat/start-session (17528ed, c803ecb), not merged or pushed as of 2026-12-29: MCP tools start_session, session_status and stop_session, off unless a launch root is configured, documented in docs/MCP.md on that branch. Live evidence 2026-12-29: Claude Code desktop started one Codex session through the installed plugin and session_status returned the exact requested reply (wrapup evt-6azr0cfpmaq6); Antigravity returned its exact reply through a probe executable in the branch's launch check. Cursor and Grok failed with CLI authentication required, and the Claude Code CLI reported signed out, so those three have only passed against local fixtures. A ticket can be read only on the MCP connection that created it."
+done_when = [
+  { id = "live-all-five", text = "Through the installed plugin, start_session creates a real session in each of Codex, Claude Code, Grok, Cursor and Antigravity, and session_status returns its provider session id and the exact requested reply" },
+  { id = "opt-in", text = "The launch tools are absent until the user configures a launch root, and a workspace outside that root is refused" },
+  { id = "landed", text = "feat/start-session is merged to main with its tests passing, and the installed plugins run that build" },
+]
+
 [item.tell-codex-idle-notice]
 title = "Offer an opt-in inbox notice for an idle Codex thread"
 kind = "feature"
