@@ -29,6 +29,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
+import { TURBO_TIMEOUT_DEFAULT_MS } from '../../scripts/turbo-common.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SEARCH = path.join(ROOT, 'scripts', 'cartographer-search.sh');
@@ -241,6 +242,48 @@ test('the default budget waits out a service slower than the old 1.5 s', async (
     assert.ok(served.some((row) => row.event_id === HIT && row.backend === 'explorer'));
   } finally {
     spool.stop();
+    service.close();
+    fs.rmSync(ws.dir, { recursive: true, force: true });
+  }
+});
+
+test('a service slower than the budget is still answered, once', async () => {
+  const ws = makeWorkspace();
+  const service = await slowService(TURBO_TIMEOUT_DEFAULT_MS + 1500);
+  const spool = watchSpool(ws.requestsDir);
+  try {
+    // No per-call budget, as every agent calls it. This was a 76-116 s portable
+    // search on the live corpus.
+    const { call, served } = await recall(ws, service.url);
+    assert.ok(call.elapsed_ms > TURBO_TIMEOUT_DEFAULT_MS,
+      `the fixture must outrun the budget to mean anything (${call.elapsed_ms} ms)`);
+    assert.equal(call.selected_backend, 'explorer', `fell back: ${call.fallback_detail}`);
+    assert.equal(call.transport, 'http');
+    assert.deepEqual(service.seen, ['/api/recall'], 'the wait must not send the request again');
+    assert.equal(spool.seen.size, 0);
+    assert.ok(served.some((row) => row.event_id === HIT && row.backend === 'explorer'));
+  } finally {
+    spool.stop();
+    service.close();
+    fs.rmSync(ws.dir, { recursive: true, force: true });
+  }
+});
+
+test('the extra wait is bounded, and turbo.slow_answer_ms sets it', async () => {
+  const ws = makeWorkspace();
+  const service = await slowService(20000);
+  try {
+    const childEnv = env(ws, service.url);
+    fs.writeFileSync(childEnv.CARTOGRAPHER_CONFIG, JSON.stringify({
+      turbo: { enabled: true, auto_start: false, url: service.url, timeout_ms: 300, slow_answer_ms: 700 },
+    }));
+    const result = await run('bash', [SEARCH, QUERY, '--limit', '3'], childEnv);
+    assert.equal(result.code, 0, result.stderr);
+    const [call] = readJsonl(ws.calls);
+    assert.equal(call.selected_backend, 'cli');
+    assert.match(call.fallback_detail, /no answer within 1000 ms/);
+    assert.deepEqual(service.seen, ['/api/recall']);
+  } finally {
     service.close();
     fs.rmSync(ws.dir, { recursive: true, force: true });
   }

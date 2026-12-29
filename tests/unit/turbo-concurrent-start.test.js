@@ -25,7 +25,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runtimeServes } from '../../scripts/turbo-common.js';
 import { OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
@@ -105,10 +105,10 @@ function readLog(file) {
   try { return fs.readFileSync(file, 'utf8'); } catch { return ''; }
 }
 
-function runStart(env) {
+function runStart(env, command = 'start') {
   const began = Date.now();
   return new Promise((resolve) => {
-    execFile(process.execPath, [CONTROL, 'start'], { env }, (error, stdout, stderr) => {
+    execFile(process.execPath, [CONTROL, command], { env }, (error, stdout, stderr) => {
       let result = null;
       try { result = JSON.parse(stdout); } catch {}
       resolve({ error, result, stderr, elapsed: Date.now() - began });
@@ -223,6 +223,93 @@ test('a controller keeps a newer server and replaces an older one', async () => 
     await waitFor(() => !alive(pid), 4000, 'the old server to exit');
     assert.match(readLog(ws.logFile), new RegExp(`\\[turbo-control\\] \\S+ replacing pid ${pid} \\(runtime 0\\.0\\.1\\) with runtime `));
   } finally {
+    ws.cleanup();
+  }
+});
+
+// `ensure` runs ahead of a recall. It used to kill a server still loading at the
+// ready deadline, so under load every recall waited the whole budget, threw the
+// load away and left the next one to start again.
+test('ensure leaves a slow start loading, and the next recall joins it', async () => {
+  const ws = await isolated({ startupDelayMs: 4000 });
+  ws.env.CARTOGRAPHER_TURBO_READY_TIMEOUT_MS = '1000';
+  try {
+    const first = await runStart(ws.env, 'ensure');
+    assert.ok(first.error, 'the first caller stops waiting at its budget');
+    assert.match(first.stderr.split('\n')[0], /still loading: pid \d+ .* left to finish .*load average/);
+    const pid = Number(readJson(ws.pidFile)?.pid);
+    assert.ok(pid && alive(pid), 'the server must still be loading, and still be recorded');
+    assert.equal(fs.existsSync(ws.readyFile), false, 'the fixture must be short of ready here');
+
+    // Older than the ready deadline, which is where a joiner used to give up
+    // and report "is alive but is not the managed Turbo server".
+    await sleep(500);
+    ws.env.CARTOGRAPHER_TURBO_READY_TIMEOUT_MS = '15000';
+    const second = await runStart(ws.env, 'ensure');
+    assert.equal(second.error, null, second.stderr);
+    assert.equal(Number(second.result.pid), pid);
+    assert.equal(second.result.joined, true);
+    assert.equal(loads(ws.logFile).length, 1, `the corpus must have been loaded once:\n${readLog(ws.logFile)}`);
+  } finally {
+    ws.cleanup();
+  }
+});
+
+test('a start that never becomes ready is replaced once it is past the limit', async () => {
+  const ws = await isolated({ startupDelayMs: 60000 });
+  ws.env.CARTOGRAPHER_TURBO_READY_TIMEOUT_MS = '700';
+  ws.env.CARTOGRAPHER_TURBO_START_ABANDON_MS = '1500';
+  try {
+    assert.ok((await runStart(ws.env, 'ensure')).error);
+    const stuck = Number(readJson(ws.pidFile).pid);
+    assert.ok(alive(stuck));
+    await sleep(1500);
+
+    delete ws.env.CARTOGRAPHER_TURBO_TEST_STARTUP_DELAY_MS;
+    ws.env.CARTOGRAPHER_TURBO_READY_TIMEOUT_MS = '15000';
+    const next = await runStart(ws.env, 'ensure');
+    assert.equal(next.error, null, next.stderr);
+    assert.equal(next.result.started, true);
+    assert.notEqual(Number(next.result.pid), stuck);
+    assert.equal(alive(stuck), false, 'the stuck server must not be left running unrecorded');
+    assert.match(readLog(ws.logFile), new RegExp(`pid ${stuck} had not become ready`));
+  } finally {
+    ws.cleanup();
+  }
+});
+
+test('stop ends a server that ensure left loading', async () => {
+  const ws = await isolated({ startupDelayMs: 60000 });
+  ws.env.CARTOGRAPHER_TURBO_READY_TIMEOUT_MS = '700';
+  try {
+    assert.ok((await runStart(ws.env, 'ensure')).error);
+    const pid = Number(readJson(ws.pidFile).pid);
+    const stopped = await runStart(ws.env, 'stop');
+    assert.equal(stopped.error, null, stopped.stderr);
+    assert.equal(stopped.result.was_loading, true);
+    assert.equal(alive(pid), false);
+    assert.equal(fs.existsSync(ws.pidFile), false);
+  } finally {
+    ws.cleanup();
+  }
+});
+
+test('a recorded pid that is not a Turbo server is never signalled', async () => {
+  const ws = await isolated();
+  const bystander = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  try {
+    // Pid reuse: the record outlived its server and names someone else.
+    fs.writeFileSync(ws.pidFile, JSON.stringify({
+      pid: bystander.pid, server_script: path.join(ROOT, 'scripts', 'turbo-server.js'),
+      started_at: '2026-01-01T00:00:00Z', runtime_version: '0.0.1', instance_token: 'a'.repeat(48),
+    }));
+    for (const command of ['ensure', 'stop']) {
+      const run = await runStart(ws.env, command);
+      assert.ok(run.error, `${command} must refuse`);
+      assert.ok(alive(bystander.pid), `${command} signalled a process it does not own`);
+    }
+  } finally {
+    bystander.kill('SIGKILL');
     ws.cleanup();
   }
 });

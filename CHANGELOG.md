@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **`--since` and `--before` honour time zones on the portable CLI.** A record stamped `-07:00` was placed seven hours early, and a bound such as `2026-04-01T12:00:00Z` was read as local time. `2026-04-01T12:00` took its time from the clock. All three now give the instant Turbo gives, and an unreadable bound is refused.
+- **Fewer minute-long recalls when the machine is busy.** A recall that Turbo is slow to answer now waits up to 16 s for it instead of 4 s before running the portable search, which took 76-116 s in the cases recorded. A Turbo start still loading at 20 s is left to finish for the next recall instead of being killed. `turbo.slow_answer_ms` sets the extra wait; 0 turns it off.
 
 ## 0.11.3 (2026-12-22)
 

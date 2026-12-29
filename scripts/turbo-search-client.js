@@ -22,6 +22,9 @@ function argsToObject(argv) {
 
 const args = argsToObject(process.argv.slice(2));
 const timeoutMs = Math.max(100, Math.min(30000, Number(args.timeout || TURBO_TIMEOUT_DEFAULT_MS)));
+// Extra wait once the service holds the request; see TURBO_SLOW_ANSWER_DEFAULT_MS.
+// Absent (an older caller) means none.
+const slowAnswerMs = Math.max(0, Math.min(30000, Number(args['slow-answer']) || 0));
 const url = validateTurboUrl(args.url || 'http://127.0.0.1:2526');
 const outputFormat = args.format === 'jsonl' ? 'jsonl' : 'text';
 
@@ -60,7 +63,8 @@ const attribution = {
 
 async function viaHttp() {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const limitMs = timeoutMs + slowAnswerMs;
+  const timer = setTimeout(() => controller.abort(), limitMs);
   try {
     const response = await fetch(`${url}/api/recall`, {
       method: 'POST',
@@ -86,7 +90,7 @@ async function viaHttp() {
     // and is working on the request. Say so, so the caller does not mistake a
     // slow answer for an unreachable service.
     if (!error.serviceAnswered && controller.signal.aborted) {
-      const timeout = new Error(`no answer within ${timeoutMs} ms`);
+      const timeout = new Error(`no answer within ${limitMs} ms`);
       timeout.timedOut = true;
       throw timeout;
     }

@@ -2330,6 +2330,9 @@ TURBO_AUTO_START=1
 TURBO_URL="${CARTOGRAPHER_TURBO_URL:-http://127.0.0.1:2526}"
 # Default matches TURBO_TIMEOUT_DEFAULT_MS in turbo-common.js; resolve overrides it.
 TURBO_TIMEOUT_MS="${CARTOGRAPHER_TURBO_TIMEOUT_MS:-4000}"
+# How much longer to wait for a service that has the request and is only slow.
+# resolve sets it; it is 0 when the caller chose a budget for this call.
+TURBO_SLOW_ANSWER_MS=0
 
 TURBO_RESOLVE_ERROR=""
 if command -v node >/dev/null 2>&1 && [ -f "$TURBO_CONTROL" ]; then
@@ -2352,6 +2355,7 @@ if command -v node >/dev/null 2>&1 && [ -f "$TURBO_CONTROL" ]; then
     TURBO_AUTO_START="${2:-1}"
     [ -n "${CARTOGRAPHER_TURBO_URL:-}" ] || TURBO_URL="${3:-$TURBO_URL}"
     [ -n "${CARTOGRAPHER_TURBO_TIMEOUT_MS:-}" ] || TURBO_TIMEOUT_MS="${4:-$TURBO_TIMEOUT_MS}"
+    [ -n "${CARTOGRAPHER_TURBO_TIMEOUT_MS:-}" ] || TURBO_SLOW_ANSWER_MS="${6:-0}"
   fi
 fi
 
@@ -2468,6 +2472,7 @@ if [ "$TURBO_ENABLED" = "1" ]; then
       --corpus-root "$DEV" \
       --url "$TURBO_URL" \
       --timeout "$TURBO_TIMEOUT_MS" \
+      --slow-answer "$TURBO_SLOW_ANSWER_MS" \
       --served-in "$SERVED_FILE" \
       --served-out "$SERVED_OUT" \
       --served-log "$SERVED_LOG" \
