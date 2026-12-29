@@ -98,8 +98,16 @@ for (const [, doc] of index.docs) {
 //               is split into one ladder per source, so keyword agreement casts
 //               several votes against the semantic leg's one; the baseline had
 //               fusion pulling vectors' hits down on D (1 -> 4) and J (4 -> 6).
-// One value, declared before the run: ten cases are too few to sweep.
-const TUNING_ARMS = { 'fusion-sw2': { semanticWeight: 2 } };
+//   fusion-ses1 fusion, then only each session's best-ranked record is kept.
+//               In the today window later sessions on the same topic bury the
+//               original one, and a session holding several slots is part of
+//               that. One record per session is the strongest form of the
+//               lever, so what it does not recover, a milder cap will not.
+//               Credit is per session, so this arm CANNOT rank a case lower
+//               than fusion: a gain here is only the size of the effect. What
+//               it costs is measured apart, by bakeoff-session-collapse-guard.js.
+// One value each, declared before the run: ten cases are too few to sweep.
+const TUNING_ARMS = { 'fusion-sw2': { semanticWeight: 2 }, 'fusion-ses1': { perSession: 1 } };
 
 const LOOKUP_RE = /^\s*\/remember\b|cartographer-search\.sh|\/recall\.json|call_mcp_tool[^|]*recall|=== Searching for|\brecall "|Launching skill: [^\s]*remember/i;
 
@@ -108,6 +116,19 @@ function sessionOf(item) {
   if (s) return String(s);
   const m = String(item.event_id || '').match(/^turn-(?:codex-|antigravity-|hermes-|cursor-)?(.+)-\d+$/);
   return m ? m[1] : '';
+}
+
+// Keep each session's first `cap` records in rank order. A record with no
+// session cannot be grouped and is always kept.
+function capPerSession(items, cap) {
+  const seen = new Map();
+  return items.filter((item) => {
+    const sid = sessionOf(item);
+    if (!sid) return true;
+    const n = (seen.get(sid) || 0) + 1;
+    seen.set(sid, n);
+    return n <= cap;
+  });
 }
 
 const sameSession = (a, b) => Boolean(a && b) && (a.includes(b.slice(0, 12)) || b.includes(a.slice(0, 12)));
@@ -156,7 +177,8 @@ async function runArm(arm, c, window) {
     });
     if (arm === 'vectors' && res.keywordCount) throw new Error('vectors arm leaked keyword results');
     if (arm !== 'bm25' && res.semanticStatus !== 'available') throw new Error(`semantic ${res.semanticStatus}`);
-    const top = res.items.slice(0, DEPTH);
+    const ranked = tuning?.perSession ? capPerSession(res.items, tuning.perSession) : res.items;
+    const top = ranked.slice(0, DEPTH);
     let firstRank = null;
     let lookupInTop5 = 0;
     const rows = top.map((item, i) => {
@@ -171,7 +193,7 @@ async function runArm(arm, c, window) {
     });
     return {
       hit5: firstRank !== null && firstRank <= 5, firstRank, lookupInTop5,
-      served: res.items.length, keywordCount: res.keywordCount, semanticCount: res.semanticCount, rows,
+      served: ranked.length, keywordCount: res.keywordCount, semanticCount: res.semanticCount, rows,
     };
   } finally {
     globalThis.Date = RealDate;

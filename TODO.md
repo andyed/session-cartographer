@@ -113,6 +113,33 @@ Roadmap: `recall-miss-retrieval-bakeoff`. The harness is
     `navares` fell out of the top 50). The replay corpus is live, so every
     arm must rerun its baseline in the same run.
   - Harness and knob landed on main in f8101f0 (2026-12-10).
+- **Tuning arm 2 (2026-12-28): one record per session (`fusion-ses1`).** Fusion,
+  then only each session's best-ranked record is kept. Harness only; no engine
+  knob. hit@5 · MRR@50, with every baseline rerun in the same run:
+
+  | window | bm25 | vectors | fusion | fusion-ses1 |
+  |---|---|---|---|---|
+  | issued | 3 · 0.247 | 5 · 0.436 | 5 · 0.317 | 6 · 0.336 |
+  | open | 3 · 0.293 | 4 · 0.403 | 5 · 0.335 | 5 · 0.345 |
+  | today | 0 · 0.012 | 0 · 0.016 | 0 · 0.006 | 0 · 0.006 |
+
+  - One case moves into the top five (J, issued 6 → 3). Credit is per session,
+    so this arm cannot rank a case lower than fusion: the gain is the most
+    this lever has to give, and it is one case.
+  - It does nothing in the today window. The origin is buried by other
+    sessions, not by repeats of the same ones.
+  - **Cost.** `scripts/bakeoff-session-collapse-guard.js` reads what recall
+    served and what was then explicitly used. Of 830 used records in 458
+    calls, 280 (34%) had a better-ranked record of the same session above them
+    and would have been hidden, and 73 calls would have kept no used record.
+    Only served records can be used, so this measures loss and not what a freed
+    slot would have gained.
+  - Not adopted.
+  - `fusion-sw2` rerun beside it: issued 5 · 0.435 against 5 · 0.317, open
+    4 · 0.423 against 5 · 0.335. Same trade as before (D up, C down).
+  - Both arms leave the same cases unfound. A is project attribution, F and I
+    are wording the session never used, and G is a misspelling. More weight or
+    page shaping will not reach those.
 
 ## Antigravity provider support (added 2026-11-25)
 
