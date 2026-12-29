@@ -83,10 +83,9 @@ function extract_num(json, field,    pat, val) {
 # Returns 0 if ts is empty, "?", or unparseable. Byte-for-byte the same
 # arithmetic as ts_to_epoch() in cartographer-search.sh:rank_fuse, so the
 # pre-truncation window here and the post-fusion window there agree on every
-# boundary. Like that one it reads the literal Y/M/D/H/M fields and ignores a
-# trailing UTC offset — keeping the two in sync matters more than the offset,
-# because a row this stage drops can never reach that one.
-function ts_to_epoch(ts,    y, mo, da, h, mi, days_from_year, mdays, days_from_month, total_days) {
+# boundary: a row this stage drops can never reach that one. Change both together
+# (tests/unit/cli-timestamp-offsets.test.js).
+function ts_to_epoch(ts,    y, mo, da, h, mi, days_from_year, mdays, days_from_month, total_days, oz, off) {
     if (ts == "" || ts == "?") return 0
     y = substr(ts, 1, 4) + 0
     if (y < 1970 || y > 2100) return 0
@@ -99,7 +98,14 @@ function ts_to_epoch(ts,    y, mo, da, h, mi, days_from_year, mdays, days_from_m
     days_from_month = mdays[mo] + 0
     if (mo > 2 && y % 4 == 0) days_from_month++
     total_days = days_from_year + days_from_month + da - 1
-    return total_days * 86400 + h * 3600 + mi * 60
+    # A trailing UTC offset. Without it "20:00-07:00" read as 20:00Z, so the row
+    # sat seven hours early in the window. "Z" or nothing is UTC.
+    if (match(ts, /[+-][0-9][0-9]:?[0-9][0-9]$/) && RSTART > 11) {
+        oz = substr(ts, RSTART)
+        off = substr(oz, 2, 2) * 3600 + substr(oz, length(oz) - 1) * 60
+        if (substr(oz, 1, 1) == "-") off = -off
+    }
+    return total_days * 86400 + h * 3600 + mi * 60 - off
 }
 
 # True when a record falls outside an active --since/--before window.
