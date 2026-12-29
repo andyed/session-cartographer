@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`--since` and `--before` honour time zones on the portable CLI.** A record stamped `-07:00` was placed seven hours early, and a bound such as `2026-04-01T12:00:00Z` was read as local time. `2026-04-01T12:00` took its time from the clock. All three now give the instant Turbo gives, and an unreadable bound is refused.
+
 ## 0.11.3 (2026-12-22)
 
 - **`installs.js` finds Cursor's copy.** Cursor keeps the plugin at `~/.cursor/plugins/local/session-cartographer`, which status never read, so a 0.11.0 Cursor copy sat beside 0.11.2 everywhere else unreported. Status now lists it, `update` replaces it with a backup as it does Antigravity's, and sessions the Cursor hook bridge starts record their copy as Cursor's.

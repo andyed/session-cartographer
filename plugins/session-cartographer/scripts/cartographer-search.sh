@@ -481,12 +481,33 @@ parse_time_arg() {
 
   # Absolute date — try BSD date first (macOS), then GNU date (Linux)
   if echo "$arg" | grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}'; then
-    local epoch
-    # BSD date (macOS): -j -f format input +%s
-    epoch=$(date -j -f '%Y-%m-%dT%H:%M:%S' "${arg}T00:00:00" +%s 2>/dev/null || \
-            date -j -f '%Y-%m-%d' "$arg" +%s 2>/dev/null || \
-            date -j -f '%Y-%m-%dT%H:%M:%S' "$arg" +%s 2>/dev/null || \
-            date -d "$arg" +%s 2>/dev/null)
+    local epoch="" body zone offset_secs=0 use_utc=""
+    body="$arg"
+    # An explicit zone names the instant; without one the bound is local time,
+    # as parseTimeArg() reads it on the API path. BSD date used to ignore the
+    # zone as "extraneous characters" and answer in local time, and it filled an
+    # omitted seconds field (or the whole time, for "T12:00") from the clock.
+    zone=$(printf '%s' "$arg" | sed -nE 's/^.{10}[T ][0-9:.]+([Zz]|[+-][0-9]{2}:?[0-9]{2})$/\1/p')
+    if [ -n "$zone" ]; then
+      use_utc="-u"
+      body="${arg%"$zone"}"
+      case "$zone" in
+        [Zz]) ;;
+        *)
+          # 10# keeps "08" and "09" from being read as octal.
+          offset_secs=$(( 10#${zone:1:2} * 3600 + 10#${zone: -2} * 60 ))
+          [ "${zone:0:1}" = "-" ] && offset_secs=$(( -offset_secs ))
+          ;;
+      esac
+    fi
+    body=$(printf '%s' "$body" | sed -E 's/^(.{10}) /\1T/; s/\.[0-9]+$//')
+    case "$body" in
+      ??????????) body="${body}T00:00:00" ;;
+      ??????????T??:??) body="${body}:00" ;;
+    esac
+    epoch=$(date -j $use_utc -f '%Y-%m-%dT%H:%M:%S' "$body" +%s 2>/dev/null || \
+            date $use_utc -d "$body" +%s 2>/dev/null)
+    [ -n "$epoch" ] && epoch=$(( epoch - offset_secs ))
     [ -n "$epoch" ] && echo "$epoch"
     return 0
   fi
@@ -1658,7 +1679,7 @@ rank_fuse_and_display() {
   # Returns 0 if ts is empty, "?", or unparseable. Same arithmetic as the
   # time-decay block below — kept as a helper so the temporal filter and the
   # decay scorer stay in sync.
-  function ts_to_epoch(ts,    y, mo, da, h, mi, days_from_year, mdays, days_from_month, total_days) {
+  function ts_to_epoch(ts,    y, mo, da, h, mi, days_from_year, mdays, days_from_month, total_days, oz, off) {
     if (ts == "" || ts == "?") return 0
     y = substr(ts, 1, 4) + 0
     if (y < 1970 || y > 2100) return 0
@@ -1671,7 +1692,14 @@ rank_fuse_and_display() {
     days_from_month = mdays[mo] + 0
     if (mo > 2 && y % 4 == 0) days_from_month++
     total_days = days_from_year + days_from_month + da - 1
-    return total_days * 86400 + h * 3600 + mi * 60
+    # A trailing UTC offset. Without it "20:00-07:00" read as 20:00Z, so the row
+    # sat seven hours early in the window. "Z" or nothing is UTC.
+    if (match(ts, /[+-][0-9][0-9]:?[0-9][0-9]$/) && RSTART > 11) {
+      oz = substr(ts, RSTART)
+      off = substr(oz, 2, 2) * 3600 + substr(oz, length(oz) - 1) * 60
+      if (substr(oz, 1, 1) == "-") off = -off
+    }
+    return total_days * 86400 + h * 3600 + mi * 60 - off
   }
   function json_escape(value) {
     gsub(/\\/, "\\\\", value)
