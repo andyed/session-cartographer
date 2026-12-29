@@ -34,6 +34,14 @@ its arguments cannot be put in the wrong order.
 | `standup(window?, project?, commit?)` | Who else is working, which files collide | `cartographer-standup.js` | ~0.2 s | nothing |
 | `tell(to, note)` | Leaves a note for a session standup lists | `mailbox.js`, after a standup roster check | ~0.2 s | one note file + one `milestone_note_sent` event |
 
+The [optional session launcher](#starting-a-new-session) adds three tools when enabled.
+
+| Tool | Purpose | Effects |
+|---|---|---|
+| `start_session(target, workspace, prompt?, dry_run?)` | Create a fresh provider conversation or check configuration | May send a prompt externally and start work |
+| `session_status(ticket)` | Read the launch state and final reply | Local memory only |
+| `stop_session(ticket)` | Request termination of a launched turn | Stops the local CLI |
+
 Every answer is text and nothing else. Compact recall uses one line per hit
 (`date · project · agent · event type · summary · event_id`), and always names
 the `call_id`. A conversation-turn hit (`turn-…`) also prints its transcript
@@ -46,6 +54,101 @@ declares an `outputSchema`; the next section says why.
 The workflow the descriptions teach is the `/remember` workflow: `recall`, then
 `get` with the recall's `call_id`, then read the transcript if the record is not
 enough, then `mark_used` for the hits that actually informed the answer.
+
+### Starting a new session
+
+Enable these tools only in a trusted local client. Starting a session sends the
+prompt to the selected provider, may consume paid quota and can change files
+under the CLI's normal permissions. The launch root limits the **starting
+directory**. It cannot sandbox the provider. Keep the client's normal approval
+prompts. Use a separate task worktree for independent edits.
+
+1. Choose a trusted absolute directory. Add `CARTOGRAPHER_LAUNCH_ROOT` to
+   the environment of the Cartographer **stdio server** in the client that
+   should be able to delegate. Restart that connection. The eight standard
+   tools remain available when launch is disabled.
+2. Check the target with `start_session` and `dry_run: true`. This checks the
+   executable, workspace and model configuration without starting a process.
+   Sign into the CLI separately. A desktop login may use different credentials.
+3. Once the user requests delegation, call `start_session` with a scoped prompt.
+   Poll `session_status` with its ticket on the same connection. Use
+   `stop_session` with that ticket to request cancellation. A completed turn
+   can still return a refusal or an incorrect answer. Verify its work.
+4. To continue in the provider, use the returned session ID with its CLI.
+   Check `standup` before sending `tell` to a running peer. A launch ticket
+   is private to the connection and cannot receive mail. Hooks determine
+   whether a provider session appears on the roster and receives notes.
+
+Example environment on the server entry, using a directory you own
+
+```json
+{ "env": { "CARTOGRAPHER_LAUNCH_ROOT": "/Users/me/projects" } }
+```
+
+Example `start_session` arguments for a configuration check
+
+```json
+{ "target": "codex", "workspace": "/Users/me/projects/widget", "dry_run": true }
+```
+
+Example arguments for a requested review
+
+```json
+{
+  "target": "claude",
+  "workspace": "/Users/me/projects/widget",
+  "prompt": "Review the staged change for regressions. Report findings only. Do not edit or publish."
+}
+```
+
+| Target | Native executable | Evidence used for the ID |
+|---|---|---|
+| `codex` | `codex` | `thread.started.thread_id` |
+| `claude` | `claude` | Claude Code stream init or result `session_id` |
+| `cursor` | `cursor-agent` | Cursor stream init or result `session_id` |
+| `grok` | `cursor-agent` with explicit Grok model | Cursor session ID and Grok model on init |
+| `antigravity` | `agy` | [CLI stream](https://antigravity.google/docs/cli/headless/) init or result `conversation_id` |
+
+These are new CLI conversations. Desktop window creation and synchronization
+are provider-specific. No existing chat is resumed at launch. The Grok route
+uses the CLI underlying Grok Build's agent command. Set
+`CARTOGRAPHER_LAUNCH_GROK_MODEL` to an available Grok model ID from
+`cursor-agent models`. Automatic routing is refused. If the CLI reports a
+different model family after receiving the prompt, Cartographer requests
+cancellation and reports the failure. A prompt may already have been sent.
+
+The server resolves executables on its own PATH. For Antigravity it also
+checks `~/.gemini/bin/agy`. Set `CARTOGRAPHER_LAUNCH_CODEX`,
+`CARTOGRAPHER_LAUNCH_CLAUDE`, `CARTOGRAPHER_LAUNCH_CURSOR`,
+`CARTOGRAPHER_LAUNCH_GROK` or `CARTOGRAPHER_LAUNCH_ANTIGRAVITY` to an absolute
+executable path to override discovery. On Windows use native executables.
+The launcher does not install CLIs, pass permission bypasses, invoke a shell,
+or accept a command or environment from the model. Prompts travel on stdin.
+Children receive selected OS and provider settings, including applicable
+provider credentials. They do not inherit the caller's session ID or launch
+settings. Provider history, normal hooks and client logs may retain prompts.
+
+A ticket starts in `starting`. A provider ID makes it `running`. A successful
+turn event **and** a clean CLI exit make it `completed`. Cancellation first
+reports `stopping`. Check again for the final state. Treat errors, disconnects
+and timeouts as uncertain outcomes before retrying. The server requests
+termination on disconnect or after 30 minutes. Remote work and edits can
+survive cancellation. Up to five launches run concurrently. A connection
+retains at most 64 tickets in memory with up to 8,000 characters of each
+final reply. The prompt limit is 16,000 characters. There is no separate
+Cartographer transcript or persistent job store.
+
+From the checkout, check executable discovery without installing the plugin
+
+```sh
+node scripts/start-session.js --check "$PWD"
+```
+
+To run an authorized task directly, pipe its prompt into
+`node scripts/start-session.js <target> <absolute-workspace>`. This command
+waits for the turn, prints the session ID to stderr and the reply to stdout.
+It uses the specified workspace as the root unless the environment already
+sets a root.
 
 ### Expanded recall experiment
 
@@ -155,7 +258,7 @@ jq -r 'select(.purpose=="mcp") | [.timestamp, .provider, .attribution_status, .q
 `cartographer-search.sh` accepted only `remember|focus|feed|eval|audit|manual`.
 This change adds `mcp` to that list.
 
-**Identity comes from the client, never from the model.** Children inherit the
+**Identity comes from the client, never from the model.** Retrieval children inherit the
 server's environment, so the script resolves the session chain
 (`CARTOGRAPHER_SESSION_ID → CLAUDE_SESSION_ID → CLAUDE_CODE_SESSION_ID →
 CODEX_SESSION_ID`, first value `sentinels.js` accepts) exactly as it does for a

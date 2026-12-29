@@ -216,6 +216,8 @@ All paths and endpoints are configurable:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `CARTOGRAPHER_DEV_DIR` | `~/Documents/dev` | Where JSONL event logs live |
+| `CARTOGRAPHER_LAUNCH_ROOT` | unset | Opt into [new CLI sessions](MCP.md#starting-a-new-session) from this MCP host, starting in this absolute directory or a subdirectory |
+| `CARTOGRAPHER_LAUNCH_GROK_MODEL` | unset | Explicit Grok model ID for the Grok Build route |
 | `CARTOGRAPHER_TRANSCRIPTS_DIR` | `~/.claude/projects` | Optional Claude transcript-root override; Codex history is also read from `~/.codex/sessions` |
 | `CARTOGRAPHER_EMBED_URL` | `http://localhost:8890/v1/embeddings` | OpenAI-compatible embedding endpoint |
 | `CARTOGRAPHER_EMBED_MODEL` | `mxbai-embed-large` | Embedding model name |

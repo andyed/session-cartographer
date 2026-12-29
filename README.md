@@ -282,6 +282,14 @@ have their automatic history. `/standup` reports recent activity and file overla
 [shared-goal briefings and handoff records](docs/STANDUP_SHARED_GOAL_PLAN.md)
 remain planned.
 
+### Start a new session
+
+With [session launch enabled](docs/MCP.md#starting-a-new-session), ask an
+agent to start a fresh CLI conversation in Codex, Claude Code, Grok Build,
+Cursor or Antigravity. Give it a workspace and a specific task. Use
+`session_status` to follow the turn and `stop_session` to cancel it.
+Each target needs its own working CLI configuration.
+
 ### Notes between sessions
 
 Claude Code, Codex and Antigravity sessions can leave each other notes. The
