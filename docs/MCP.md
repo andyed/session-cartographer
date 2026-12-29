@@ -79,7 +79,23 @@ prompts. Use a separate task worktree for independent edits.
    is private to the connection and cannot receive mail. Hooks determine
    whether a provider session appears on the roster and receives notes.
 
-Example environment on the server entry, using a directory you own
+For installed plugins that share one user account, you can instead add a
+`launch` section to the existing `~/.config/session-cartographer/config.json`.
+Preserve other settings. This opts in **all** clients using that config on
+their next connection. Use it only when you trust those clients. Set
+`enabled` to false to undo it. An explicit server `CARTOGRAPHER_LAUNCH_ROOT`
+takes precedence, including an empty value to disable that server. The
+launcher marks its own children to prevent automatic nested MCP launches.
+
+```json
+{ "launch": { "enabled": true, "root": "/Users/me/projects" } }
+```
+
+For Grok, include the available model ID under `launch.grok_model` or set
+`CARTOGRAPHER_LAUNCH_GROK_MODEL` on the server. The direct CLI also uses the
+shared launch root when enabled.
+
+Example environment for just one server, using a directory you own
 
 ```json
 { "env": { "CARTOGRAPHER_LAUNCH_ROOT": "/Users/me/projects" } }
@@ -147,8 +163,8 @@ node scripts/start-session.js --check "$PWD"
 To run an authorized task directly, pipe its prompt into
 `node scripts/start-session.js <target> <absolute-workspace>`. This command
 waits for the turn, prints the session ID to stderr and the reply to stdout.
-It uses the specified workspace as the root unless the environment already
-sets a root.
+It uses the specified workspace as the root unless the host or shared config
+already sets a root.
 
 ### Expanded recall experiment
 

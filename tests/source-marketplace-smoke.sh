@@ -4,7 +4,7 @@ set -euo pipefail
 # Delta serving suppresses event_ids already returned this session. A harness
 # that inherits a live session id silently loses repeat results and fails on
 # runs that are actually fine. Tests must be hermetic.
-unset CARTOGRAPHER_SESSION_ID CLAUDE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_SESSION_ID ANTIGRAVITY_CONVERSATION_ID ANTIGRAVITY_AGENT
+unset CARTOGRAPHER_SESSION_ID CLAUDE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_SESSION_ID CODEX_THREAD_ID CURSOR_CONVERSATION_ID ANTIGRAVITY_CONVERSATION_ID ANTIGRAVITY_AGENT
 export CARTOGRAPHER_TURBO=0
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

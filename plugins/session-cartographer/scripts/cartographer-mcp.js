@@ -53,7 +53,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { sessionManager, targets } from './start-session.js';
+import { launchEnvironment, sessionManager, targets } from './start-session.js';
 import { isResolved } from './sentinels.js';
 import { renderText as renderFactsText } from './facts-render.js';
 import {
@@ -1005,7 +1005,8 @@ async function toolTell(args, { signal }) {
 
 // Session creation is opt-in for each host. Ordinary installations retain the
 // eight local tools. Launches must never inherit the request's session identity.
-const launches = process.env.CARTOGRAPHER_LAUNCH_ROOT ? sessionManager() : null;
+const launchEnv = launchEnvironment();
+const launches = launchEnv ? sessionManager(launchEnv) : null;
 const ticketSchema = {
   type: 'object', additionalProperties: false, required: ['ticket'],
   properties: { ticket: { type: 'string', description: 'Launch ticket from start_session on this connection.' } },

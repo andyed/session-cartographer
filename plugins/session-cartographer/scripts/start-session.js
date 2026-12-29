@@ -7,12 +7,32 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { readJson, turboConfigPath } from './turbo-common.js';
 import { safeSessionId } from './mailbox-store.js';
 
 const commands = { codex: 'codex', claude: 'claude', cursor: 'cursor-agent', grok: 'cursor-agent', antigravity: 'agy' };
 export const targets = Object.keys(commands);
 const stream = ['--output-format', 'stream-json'];
 const maxPrompt = 16000;
+
+// The shared user setting is for installed plugins whose manifests supply
+// no environment overrides. Never opt in via a workspace-relative config.
+export function launchEnvironment(env = process.env) {
+  if (env.CARTOGRAPHER_LAUNCH_CHILD === '1') return null;
+  if (Object.hasOwn(env, 'CARTOGRAPHER_LAUNCH_ROOT')) {
+    return env.CARTOGRAPHER_LAUNCH_ROOT ? env : null;
+  }
+  if (env.CARTOGRAPHER_CONFIG && !path.isAbsolute(env.CARTOGRAPHER_CONFIG)) return null;
+  const file = turboConfigPath(env);
+  if (!path.isAbsolute(file)) return null;
+  const launch = readJson(file)?.launch;
+  if (launch?.enabled !== true || typeof launch.root !== 'string' || !path.isAbsolute(launch.root)) return null;
+  return {
+    ...env,
+    CARTOGRAPHER_LAUNCH_ROOT: launch.root,
+    CARTOGRAPHER_LAUNCH_GROK_MODEL: env.CARTOGRAPHER_LAUNCH_GROK_MODEL ?? launch.grok_model,
+  };
+}
 
 function directory(value) {
   if (typeof value !== 'string' || !path.isAbsolute(value) || /[\x00-\x1f]/.test(value)) {
@@ -30,6 +50,11 @@ function executable(name, override, env) {
   // Resolve against the host PATH before changing cwd. Never search ".".
   const paths = override ? [override] : (env.PATH || '').split(path.delimiter)
     .filter(p => path.isAbsolute(p)).map(p => path.join(p, file));
+  // GUI clients on macOS can have a minimal PATH.
+  if (!override && process.platform === 'darwin') {
+    paths.push(path.join(os.homedir(), '.local', 'bin', file));
+    if (name === 'codex') paths.push('/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex');
+  }
   if (!override && name === 'agy') paths.push(path.join(os.homedir(), '.gemini', 'bin', file));
   for (const p of paths) {
     if (!path.isAbsolute(p)) continue;
@@ -88,7 +113,7 @@ const providerConfig = {
   antigravity: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS'],
 };
 function agentEnv(env, cwd, target) {
-  const child = { PWD: cwd };
+  const child = { PWD: cwd, CARTOGRAPHER_LAUNCH_CHILD: '1' };
   for (const [key, value] of Object.entries(env)) {
     const name = key.toUpperCase();
     if (shared.has(name) || providerConfig[target].includes(name)) child[key] = value;
@@ -273,7 +298,7 @@ export function sessionManager(env = process.env, run = runAgent) {
 // CLI is an explicit request for its one workspace. No shell parses the prompt.
 async function main([target, workspace, ...rest]) {
   if (rest.length || !workspace) throw Error('Usage: node scripts/start-session.js <target|--check> <absolute workspace>  (prompt on stdin)');
-  const env = { ...process.env, CARTOGRAPHER_LAUNCH_ROOT: process.env.CARTOGRAPHER_LAUNCH_ROOT || workspace };
+  const env = launchEnvironment() || { ...process.env, CARTOGRAPHER_LAUNCH_ROOT: workspace };
   if (target === '--check') {
     for (const name of targets) {
       try { console.log(name, launchPlan(name, workspace, env).file); }

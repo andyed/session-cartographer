@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { withoutTrialGates } from './helpers/trial-gates.js';
 import { OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
-import { launchPlan, runAgent, sessionManager } from '../../scripts/start-session.js';
+import { launchEnvironment, launchPlan, runAgent, sessionManager } from '../../scripts/start-session.js';
 
 const apps = ['codex', 'claude', 'grok', 'cursor', 'antigravity'];
 const id = 'sample-0000-4000-8000-000000000001';
@@ -48,6 +48,7 @@ function fake(events, { code = 0, wait = false, stderr = '', checkInput } = {}) 
     assert.equal(opts.env.UNRELATED_SECRET, undefined);
     assert.equal(opts.env.NODE_OPTIONS, undefined);
     assert.equal(opts.env.CARTOGRAPHER_LAUNCH_ROOT, undefined);
+    assert.equal(opts.env.CARTOGRAPHER_LAUNCH_CHILD, '1');
     const script = `
       let data = '';
       process.stdin.setEncoding('utf8').on('data', c => data += c).on('end', () => {
@@ -177,4 +178,22 @@ test('completed tickets expose a bounded peer response and a provider resume com
   const events = [expected.claude[0], { ...expected.claude[1], result: 'a'.repeat(8100) }];
   const long = await runAgent(launchPlan('claude', cwd, env), prompt, { env, spawnAgent: fake(events) });
   assert.equal(long.text, 'a'.repeat(8000));
+});
+
+test('shared user config requires explicit opt-in and yields to host restrictions', t => {
+  const { root, cwd } = fixture(t);
+  const file = path.join(root, 'config.json');
+  const env = { CARTOGRAPHER_CONFIG: file };
+  assert.equal(launchEnvironment(env), null);
+  for (const launch of [{ root }, { enabled: true, root: '.' }, { enabled: false, root }]) {
+    fs.writeFileSync(file, JSON.stringify({ launch }));
+    assert.equal(launchEnvironment(env), null);
+  }
+  fs.writeFileSync(file, JSON.stringify({ launch: { enabled: true, root, grok_model: 'grok-test' } }));
+  assert.equal(launchEnvironment(env).CARTOGRAPHER_LAUNCH_ROOT, root);
+  assert.equal(launchEnvironment(env).CARTOGRAPHER_LAUNCH_GROK_MODEL, 'grok-test');
+  assert.equal(launchEnvironment({ ...env, CARTOGRAPHER_LAUNCH_ROOT: cwd }).CARTOGRAPHER_LAUNCH_ROOT, cwd);
+  assert.equal(launchEnvironment({ ...env, CARTOGRAPHER_LAUNCH_ROOT: '' }), null);
+  assert.equal(launchEnvironment({ ...env, CARTOGRAPHER_LAUNCH_CHILD: '1' }), null);
+  assert.equal(launchEnvironment({ CARTOGRAPHER_CONFIG: './config.json' }), null);
 });
