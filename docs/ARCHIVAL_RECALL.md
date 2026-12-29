@@ -6,7 +6,7 @@ read_when:
 ---
 # Archival recall — frecency and query-aware decay
 
-Status: lookup path shipped 2026-10-17 · frecency and interleaving still open
+Status: lookup path shipped 2026-10-17 · frecency measured 2026-12-28, not ranked · interleaving open
 
 A browse ("what was I doing") wants recency. A lookup (a name plus "feedback", a
 commit hash, three odd words from a decision) does not. One decay curve cannot
@@ -92,8 +92,34 @@ in memory by Turbo and read from disk by the portable path.
 revisited (the January prompt in the archived evidence). That case is what the
 lookup exemption now covers.
 
-The exploratory probe that produced the dormant list is not checked in; the
-build rebuilds it as `scripts/build-frecency.js`.
+`scripts/build-frecency.js` builds the visits and activation
+(`--dormant 30` lists what work returned to and then left; `--write` saves the
+sidecar). Nothing ranks by it.
+
+#### Measured 2026-12-28: not enough signal for a ranking arm
+
+`scripts/eval-frecency.js` takes each recall with an explicitly used result and
+asks whether frecency, as of the call, scores the used records above the unused
+ones on the same page. 458 calls, 830 used records. AUC 0.5 is no signal;
+intervals are 95%, resampled by call.
+
+| Entities a record has | Used records with a returned-to entity | All pairs | Both records over 30 days old |
+|---|---|---|---|
+| The file it edited or page it fetched (the table above) | 12 (1.4%) | 0.497 [0.492, 0.502] | 0.484 [0.470, 0.496] |
+| Also files its text mentions | 191 (23%) | 0.542 [0.523, 0.561] | 0.576 [0.509, 0.640] |
+| Page order, for scale | | 0.715 | 0.654 |
+
+- **As specified, frecency reaches almost nothing.** Used records are mostly
+  turns, commits and wrapups, which edit no file and fetch no page.
+- **Mentions add reach and a weak signal.** Among records that all name an
+  entity it is 0.525 [0.488, 0.560], so part of the 0.542 is only that records
+  naming a file are used more. The over-30-days column rests on 55 calls.
+- **It does not surface the target list.** Of 1,596 dormant returned-to
+  entities, `lorenz-attractor.js` is 161st, `motion-primitives.js` 499th,
+  `adserp.tex` 677th, `paper-v4.md` 687th and the FOVI and castleCSF
+  repositories 951st and 954th. Heavily edited application code comes first.
+- **Limit of the test.** Only served records can be used, so it cannot show
+  what frecency would lift from below the page.
 
 ### Interleaving
 
