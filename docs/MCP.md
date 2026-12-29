@@ -39,7 +39,7 @@ The [optional session launcher](#starting-a-new-session) adds three tools when e
 | Tool | Purpose | Effects |
 |---|---|---|
 | `start_session(target, workspace, prompt?, dry_run?)` | Create a fresh provider conversation or check configuration | May send a prompt externally and start work |
-| `session_status(ticket)` | Read the launch state and final reply | Local memory only |
+| `session_status(ticket)` | Read the launch state, final reply and, for Codex, the latest later reply | Reads local memory and that session's Codex log |
 | `stop_session(ticket)` | Request termination of a launched turn | Stops the local CLI |
 
 Every answer is text and nothing else. Compact recall uses one line per hit
@@ -153,6 +153,14 @@ survive cancellation. Up to five launches run concurrently. A connection
 retains at most 64 tickets in memory with up to 8,000 characters of each
 final reply. The prompt limit is 16,000 characters. There is no separate
 Cartographer transcript or persistent job store.
+
+A Codex session can be continued after launch, for example in the desktop app.
+Once the launch has ended, `session_status` on the same ticket also reads that
+session's local Codex log. It returns the latest completed reply first, with
+its time, then the original reply. It also says when a later turn is unfinished,
+was interrupted or ended without a reply, and when the log could not be checked.
+The state on the first line is always the launch's own. Other targets report
+only the launch reply.
 
 From the checkout, check executable discovery without installing the plugin
 

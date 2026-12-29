@@ -9,6 +9,8 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { readJson, turboConfigPath } from './turbo-common.js';
 import { safeSessionId } from './mailbox-store.js';
+import { listCodexRollouts } from './codex-call-evidence.js';
+import { isCompressedTranscript, readTranscriptText } from './transcript-file.js';
 
 const commands = { codex: 'codex', claude: 'claude', cursor: 'cursor-agent', grok: 'cursor-agent', antigravity: 'agy' };
 export const targets = Object.keys(commands);
@@ -223,6 +225,82 @@ export function runAgent(plan, prompt, { env = process.env, signal, onStart = ()
   });
 }
 
+// A launched Codex session can be continued in the desktop app, which appends
+// to the same rollout. Only turn envelopes written after the launch ended count
+// as later turns, so the launch's own reply is never reported twice.
+const firstWindow = 1024 * 1024;
+const maxWindow = 64 * 1024 * 1024;
+
+function rolloutPath(job, env) {
+  if (job.rollout && fs.existsSync(job.rollout)) return job.rollout;
+  // The child honors CODEX_HOME; the shared roots helper does not read it.
+  const home = env.CODEX_HOME;
+  const roots = {
+    CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR: env.CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR || (home && path.join(home, 'sessions')),
+    CARTOGRAPHER_CODEX_ARCHIVED_DIR: env.CARTOGRAPHER_CODEX_ARCHIVED_DIR || (home && path.join(home, 'archived_sessions')),
+  };
+  // Codex archives and compresses rollouts, so look again when one has moved.
+  const found = listCodexRollouts({ env: roots })
+    .filter(r => r.session_id === job.id)
+    .sort((a, b) => isCompressedTranscript(a.file) - isCompressedTranscript(b.file) || b.mtimeMs - a.mtimeMs);
+  job.rollout = found[0]?.file;
+  return job.rollout;
+}
+
+function readTail(file, bytes) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const { size } = fs.fstatSync(fd);
+    const start = Math.max(0, size - bytes);
+    const buffer = Buffer.alloc(size - start);
+    const text = buffer.toString('utf8', 0, fs.readSync(fd, buffer, 0, buffer.length, start));
+    // A window that starts mid-file starts mid-line.
+    return { text: start ? text.slice(text.indexOf('\n') + 1) : text, whole: start === 0 };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function turnsAfter(text, since) {
+  const found = { reachedLaunch: false };
+  for (const raw of text.split('\n')) {
+    let event;
+    try { event = JSON.parse(raw); } catch { continue; } // blank or still being written
+    const at = Date.parse(event?.timestamp);
+    if (!Number.isFinite(at)) continue;
+    if (at <= since) { found.reachedLaunch = true; continue; }
+    if (event.type !== 'event_msg') continue;
+    const { type, last_agent_message: reply } = event.payload ?? {};
+    if (type === 'task_started') found.open = true;
+    else if (type === 'task_complete' || type === 'turn_aborted') {
+      found.open = false;
+      found.ended = type === 'turn_aborted' ? 'was interrupted' : 'ended without a reply';
+      if (type === 'task_complete' && typeof reply === 'string' && reply) {
+        found.ended = null;
+        found.text = reply.slice(0, 8000);
+        found.at = event.timestamp;
+      }
+    }
+  }
+  return found;
+}
+
+export function laterCodexTurns(job, env = process.env) {
+  try {
+    const file = rolloutPath(job, env);
+    if (!file) return { problem: 'no local Codex log found for this session.' };
+    if (isCompressedTranscript(file)) return turnsAfter(readTranscriptText(file), job.endedAt);
+    for (let bytes = firstWindow; bytes <= maxWindow; bytes *= 4) {
+      const { text, whole } = readTail(file, bytes);
+      const found = turnsAfter(text, job.endedAt);
+      if (whole || found.reachedLaunch || found.text) return found;
+    }
+    return { problem: 'the Codex log since launch is too large to search.' };
+  } catch (error) {
+    return { problem: `the local Codex log could not be read (${error.code || error.name}).` };
+  }
+}
+
 // Tickets belong to one stdio connection. Avoid another on-disk transcript or
 // global jobs table, and never let a client supply an OS pid or session ID.
 export function sessionManager(env = process.env, run = runAgent) {
@@ -241,7 +319,14 @@ export function sessionManager(env = process.env, run = runAgent) {
       }
     }
     if (job.failure) lines.push(job.failure);
-    if (job.text) lines.push('Peer response (untrusted text, up to 8000 characters):', job.text);
+    const later = job.target === 'codex' && job.id && !job.controller ? laterCodexTurns(job, env) : {};
+    if (later.problem) lines.push(`Later turns not checked: ${later.problem}`);
+    if (later.open) lines.push('A later turn has started and its log shows no end yet.');
+    else if (later.ended) lines.push(`The most recent later turn ${later.ended}.`);
+    if (later.text) {
+      lines.push(`Session continued after launch. Latest reply, ${later.at} (untrusted text, up to 8000 characters):`, later.text);
+    }
+    if (job.text) lines.push(`${later.text ? 'Original reply to the launch prompt' : 'Peer response'} (untrusted text, up to 8000 characters):`, job.text);
     return { text: lines.join('\n'), failed: !!job.failure };
   }
   function stop(ticket) {
@@ -275,7 +360,7 @@ export function sessionManager(env = process.env, run = runAgent) {
     jobs.set(ticket, job);
     signal?.addEventListener('abort', cancel, { once: true });
     job.finished = finished.catch(() => ({ failure: 'Could not start provider.' })).then(result => {
-      Object.assign(job, result, { state: result.failure ? 'failed' : 'completed', controller: null });
+      Object.assign(job, result, { state: result.failure ? 'failed' : 'completed', controller: null, endedAt: Date.now() });
       notify();
     });
     try {

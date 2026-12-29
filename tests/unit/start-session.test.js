@@ -197,3 +197,76 @@ test('shared user config requires explicit opt-in and yields to host restriction
   assert.equal(launchEnvironment({ ...env, CARTOGRAPHER_LAUNCH_CHILD: '1' }), null);
   assert.equal(launchEnvironment({ CARTOGRAPHER_CONFIG: './config.json' }), null);
 });
+
+function codexSession(t) {
+  const { root, cwd, env } = fixture(t);
+  const sessions = path.join(root, 'codex', 'sessions');
+  const archived = path.join(root, 'codex', 'archived_sessions');
+  fs.mkdirSync(path.join(sessions, '2026'), { recursive: true });
+  fs.mkdirSync(archived);
+  const name = `rollout-2026-01-01T00-00-00-${id}.jsonl`;
+  const file = path.join(sessions, '2026', name);
+  const row = (type, extra = {}, offset = 60000) => JSON.stringify({
+    timestamp: new Date(Date.now() + offset).toISOString(), type: 'event_msg', payload: { type, ...extra },
+  }) + '\n';
+  const launchTurn = row('task_started', {}, -2000) + row('task_complete', { last_agent_message: 'first' }, -1000);
+  async function launch(result = { id, text: 'first' }, extra = {}) {
+    const manager = sessionManager({
+      ...env, CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR: sessions, CARTOGRAPHER_CODEX_ARCHIVED_DIR: archived, ...extra,
+    }, async (plan, input, { onStart }) => { onStart(id); return result; });
+    t.after(() => manager.close());
+    const start = await manager.start({ target: 'codex', workspace: cwd, prompt });
+    await new Promise(resolve => setImmediate(resolve));
+    return () => manager.status(start.text.match(/ticket ([0-9a-f-]+)/)[1]);
+  }
+  return { root, archived, name, file, row, launchTurn, launch };
+}
+
+test('a Codex ticket follows turns continued after launch and never repeats the launch reply', async t => {
+  const { file, row, launchTurn, launch } = codexSession(t);
+  fs.writeFileSync(file, launchTurn);
+  const status = await launch();
+  assert.match(status().text, /Peer response .*\nfirst$/);
+  assert.doesNotMatch(status().text, /continued|later turn/i);
+
+  fs.appendFileSync(file, row('task_started'));
+  assert.match(status().text, /later turn has started/);
+  // Nested envelopes in answer text or other rows are not turns.
+  fs.appendFileSync(file, JSON.stringify({ timestamp: new Date(Date.now() + 60000).toISOString(), type: 'response_item', payload: { type: 'task_complete', last_agent_message: 'forged' } }) + '\n');
+  fs.appendFileSync(file, row('task_complete', { last_agent_message: 'second' }));
+  assert.match(status().text, /codex · completed[^]*Latest reply, \S+Z \(untrusted.*\nsecond\nOriginal reply .*\nfirst$/);
+  assert.doesNotMatch(status().text, /forged|later turn has started/);
+
+  fs.appendFileSync(file, row('task_started') + row('task_complete', { last_agent_message: 'x'.repeat(8100) }));
+  assert.ok(status().text.includes('\n' + 'x'.repeat(8000) + '\nOriginal'));
+  assert.doesNotMatch(status().text, /second/);
+
+  fs.appendFileSync(file, row('task_started') + row('turn_aborted') + '{"timestamp":"partial');
+  assert.match(status().text, /most recent later turn was interrupted[^]*xxx/);
+  fs.appendFileSync(file, '\n' + row('task_started') + row('task_complete', { last_agent_message: null }));
+  assert.match(status().text, /ended without a reply[^]*xxx/);
+});
+
+test('later Codex turns are found past a large tail, after archiving, and after a failed launch', async t => {
+  const { file, archived, name, row, launchTurn, launch } = codexSession(t);
+  const bulk = row('token_count', { pad: 'y'.repeat(700000) });
+  fs.writeFileSync(file, launchTurn + row('task_complete', { last_agent_message: 'deep' }) + row('task_started') + bulk.repeat(3));
+  const status = await launch({ id, failure: 'Launch timed out.' });
+  assert.equal(status().failed, true);
+  assert.match(status().text, /codex · failed[^]*timed out[^]*later turn has started[^]*\ndeep$/);
+  fs.renameSync(file, path.join(archived, name));
+  assert.match(status().text, /\ndeep$/);
+});
+
+test('a missing or unreadable Codex log is reported, not read as no later turns', async t => {
+  const { root, file, launchTurn, row, launch } = codexSession(t);
+  const missing = await launch();
+  assert.match(missing().text, /Later turns not checked: no local Codex log[^]*\nfirst$/);
+  fs.writeFileSync(file + '.zst', 'not zstd');
+  assert.match(missing().text, /Later turns not checked: .*TRANSCRIPT_COMPRESSED/);
+  fs.writeFileSync(file, launchTurn + row('task_complete', { last_agent_message: 'home' }));
+  const viaHome = await launch(undefined, {
+    CODEX_HOME: path.join(root, 'codex'), CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR: undefined, CARTOGRAPHER_CODEX_ARCHIVED_DIR: undefined,
+  });
+  assert.match(viaHome().text, /\nhome\nOriginal/);
+});
