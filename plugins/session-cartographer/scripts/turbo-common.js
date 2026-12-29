@@ -100,11 +100,21 @@ export function validateTurboUrl(raw) {
 // old 1.5 s budget turned each of those into a fallback.
 export const TURBO_TIMEOUT_DEFAULT_MS = 4000;
 
+// How much longer a recall waits once the service has the request and is only
+// slow. After the budget above, the alternative is the portable CLI, and under
+// the load that makes the service slow it is far slower: the three timeouts
+// between 2026-12-10 and 12-29 cost 76, 116 and 102 s, while every one of 1,472
+// answered recalls finished inside 3.7 s. Kept short of open-ended because
+// the MCP server ends a search at 120 s, portable time included.
+// `turbo.slow_answer_ms` sets it; 0 restores the old hand-over at the budget.
+export const TURBO_SLOW_ANSWER_DEFAULT_MS = 12000;
+
 export function readTurboConfig(env = process.env) {
   const file = turboConfigPath(env);
   const config = readJson(file, {});
   const turbo = config && typeof config.turbo === 'object' ? config.turbo : {};
   const timeout = Number(turbo.timeout_ms ?? TURBO_TIMEOUT_DEFAULT_MS);
+  const slowAnswer = Number(turbo.slow_answer_ms ?? TURBO_SLOW_ANSWER_DEFAULT_MS);
   return {
     file,
     config,
@@ -112,6 +122,8 @@ export function readTurboConfig(env = process.env) {
     autoStart: turbo.auto_start !== false,
     url: validateTurboUrl(turbo.url || 'http://127.0.0.1:2526'),
     timeoutMs: Number.isFinite(timeout) && timeout >= 100 && timeout <= 30000 ? timeout : TURBO_TIMEOUT_DEFAULT_MS,
+    slowAnswerMs: Number.isFinite(slowAnswer) && slowAnswer >= 0 && slowAnswer <= 30000
+      ? slowAnswer : TURBO_SLOW_ANSWER_DEFAULT_MS,
     // null means "not chosen": the machine's memory plan picks at spawn time.
     idleMinutes: Number.isFinite(Number(turbo.idle_minutes)) && Number(turbo.idle_minutes) >= 0
       && turbo.idle_minutes !== null && turbo.idle_minutes !== ''
@@ -122,8 +134,11 @@ export function readTurboConfig(env = process.env) {
 export function effectiveTurboSettings(env = process.env) {
   const configured = readTurboConfig(env);
   const envTimeout = Number(env.CARTOGRAPHER_TURBO_TIMEOUT_MS || configured.timeoutMs);
+  // A budget set for one call is a hard limit: that caller chose how long to wait.
+  const slowAnswerMs = env.CARTOGRAPHER_TURBO_TIMEOUT_MS ? 0 : configured.slowAnswerMs;
   return {
     ...configured,
+    slowAnswerMs,
     url: validateTurboUrl(env.CARTOGRAPHER_TURBO_URL || configured.url),
     timeoutMs: Number.isFinite(envTimeout) && envTimeout >= 100 && envTimeout <= 30000
       ? envTimeout
@@ -153,6 +168,26 @@ export function turboReadyTimeoutMs(settings, env = process.env) {
   const explicit = Number(raw);
   if (raw && Number.isFinite(explicit) && explicit >= 500 && explicit <= 120000) return explicit;
   return Math.max(TURBO_READY_TIMEOUT_DEFAULT_MS, Number(settings?.timeoutMs) || 0);
+}
+
+/**
+ * How long a spawned server may keep loading after a recall stops waiting.
+ *
+ * `ensure` runs ahead of every recall. It used to kill a child still loading at
+ * the ready deadline, so under load each recall paid 20 s, killed a server that
+ * was nearly up, and left the next recall to start over: on 2026-12-01, six
+ * starts were killed in 95 minutes. A load has taken 60 s on this corpus
+ * (2026-12-27). Now the caller stops waiting and the child goes on; later
+ * callers join it. A child still not ready after this long is reaped by the
+ * next controller. An operator's `start` or `enable` still reaps at its own
+ * deadline, because the operator is there to retry.
+ */
+export const TURBO_START_ABANDON_DEFAULT_MS = 180000;
+export function turboStartAbandonMs(env = process.env) {
+  const raw = env.CARTOGRAPHER_TURBO_START_ABANDON_MS;
+  const explicit = Number(raw);
+  return raw && Number.isFinite(explicit) && explicit >= 500 && explicit <= 600000
+    ? explicit : TURBO_START_ABANDON_DEFAULT_MS;
 }
 
 export function updateTurboConfig(changes, env = process.env) {

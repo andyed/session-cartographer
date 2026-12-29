@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fewer minute-long recalls when the machine is busy.** A recall that Turbo is slow to answer now waits up to 16 s for it instead of 4 s before running the portable search, which took 76-116 s in the cases recorded. A Turbo start still loading at 20 s is left to finish for the next recall instead of being killed. `turbo.slow_answer_ms` sets the extra wait; 0 turns it off.
+
 ## 0.11.3 (2026-12-22)
 
 - **`installs.js` finds Cursor's copy.** Cursor keeps the plugin at `~/.cursor/plugins/local/session-cartographer`, which status never read, so a 0.11.0 Cursor copy sat beside 0.11.2 everywhere else unreported. Status now lists it, `update` replaces it with a backup as it does Antigravity's, and sessions the Cursor hook bridge starts record their copy as Cursor's.

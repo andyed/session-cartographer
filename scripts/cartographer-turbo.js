@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { RECALL_CONTRACT_VERSION } from '../explorer/server/recall-contract.js';
 import { watchLag, watchSample } from '../explorer/server/jsonl.js';
@@ -16,6 +16,7 @@ import {
   runtimeServes,
   turboPaths,
   turboReadyTimeoutMs,
+  turboStartAbandonMs,
   updateTurboConfig,
   validateTurboUrl,
   writeJsonAtomic,
@@ -57,9 +58,9 @@ function managedServerRecord(env = process.env) {
  * Only the pid record exists at this point, so the instance-token handshake
  * that `processLooksManaged` needs cannot be made; what can be checked is that
  * the record is a Turbo server of a version this controller would keep, that
- * its pid is alive, and that it is still inside the start budget.
+ * its pid is alive, and that it has not been loading long enough to give up on.
  */
-function startInFlight(current, deadlineMs) {
+function startInFlight(current, env = process.env) {
   const { record, ready, alive } = current;
   if (!alive || !record) return false;
   if (ready && Number(ready.pid) === Number(record.pid)) return false;
@@ -68,13 +69,8 @@ function startInFlight(current, deadlineMs) {
       || path.basename(record.server_script) !== path.basename(serverScript)) return false;
   if (!runtimeServes(record.runtime_version, runtimeVersion)) return false;
   const startedAt = Date.parse(record.started_at);
-  return Number.isFinite(startedAt) && Date.now() - startedAt < deadlineMs + START_REAP_GRACE_MS;
+  return Number.isFinite(startedAt) && Date.now() - startedAt < turboStartAbandonMs(env);
 }
-
-// The spawning controller reaps a child that misses the deadline within about
-// two seconds (reapSpawn). A joiner waits that long past the deadline so it
-// sees the outcome instead of racing the reap.
-const START_REAP_GRACE_MS = 2500;
 
 /**
  * Wait for a start already in flight instead of failing beside it. Two recalls
@@ -87,17 +83,25 @@ const START_REAP_GRACE_MS = 2500;
  */
 async function joinStartInFlight(current, settings, env = process.env) {
   const deadlineMs = turboReadyTimeoutMs(settings, env);
-  if (!startInFlight(current, deadlineMs)) return null;
+  if (!startInFlight(current, env)) return null;
   const pid = Number(current.record.pid);
-  const startedAt = Date.parse(current.record.started_at);
-  const deadline = Math.max(Date.now() + 1000, startedAt + deadlineMs + START_REAP_GRACE_MS);
+  // Each caller spends its own budget: the start it joins may already be older
+  // than one, because the caller that spawned it has stopped waiting.
+  const deadline = Date.now() + deadlineMs;
   while (Date.now() < deadline) {
     const now = managedServerRecord(env);
     if (now.compatible) return { started: false, pid: Number(now.record.pid), ready: now.ready, joined: true };
     if (!now.record || Number(now.record.pid) !== pid || !now.alive) return null;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  return null;
+  // Still loading. Spawning beside it is impossible and killing it throws the
+  // load away, so say what is happening and leave it.
+  throw new Error(stillLoading(pid, deadlineMs));
+}
+
+function stillLoading(pid, waitedMs) {
+  return `Turbo service is still loading: pid ${pid} was not ready after ${waitedMs} ms and was left to finish `
+    + `(load average ${os.loadavg()[0].toFixed(1)} on ${os.availableParallelism()} CPUs)`;
 }
 
 /**
@@ -143,11 +147,11 @@ function startLockAgeMs(paths) {
   try { return Date.now() - fs.statSync(paths.startLock).mtimeMs; } catch { return Infinity; }
 }
 
-async function waitForStarter(paths, deadlineMs, env = process.env) {
+async function waitForStarter(paths, env = process.env) {
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
     const now = managedServerRecord(env);
-    if (now.compatible || startInFlight(now, deadlineMs)) return;
+    if (now.compatible || startInFlight(now, env)) return;
     if (!fs.existsSync(paths.startLock)) return;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
@@ -227,7 +231,7 @@ function effectiveIdleMinutes(settings, env = process.env) {
   return machineTurboPlan(env).default_idle_minutes;
 }
 
-async function ensureRunning(env = process.env) {
+async function ensureRunning(env = process.env, { leaveLoading = false } = {}) {
   const settings = effectiveTurboSettings(env);
   const deadlineMs = turboReadyTimeoutMs(settings, env);
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -240,11 +244,11 @@ async function ensureRunning(env = process.env) {
     if (!lock) {
       // Another controller is between deciding to spawn and recording its
       // child. Wait for the record, then join that start on the next pass.
-      await waitForStarter(current.paths, deadlineMs, env);
+      await waitForStarter(current.paths, env);
       continue;
     }
     try {
-      return await startServer(settings, env);
+      return await startServer(settings, env, { leaveLoading });
     } finally {
       lock.release();
     }
@@ -252,13 +256,21 @@ async function ensureRunning(env = process.env) {
   throw new Error('Turbo service start is contended: another controller holds the start lock and published no server');
 }
 
-async function startServer(settings, env = process.env) {
+async function startServer(settings, env = process.env, { leaveLoading = false } = {}) {
   // Read again under the lock: the server may have come up while waiting.
   let current = managedServerRecord(env);
   if (current.compatible) return { started: false, pid: current.record.pid, ready: current.ready };
 
   if (!current.alive && await recallContractAlreadyServed(settings.url)) {
     return { started: false, pid: null, ready: null, reused: 'external' };
+  }
+
+  if (current.alive && isUnreadyTurboServer(current)) {
+    // Past the abandon limit, or an older release; startInFlight joins the rest.
+    appendControlLog(current.paths.log,
+      `pid ${current.record.pid} had not become ready (runtime ${current.record.runtime_version}, started ${current.record.started_at}); replacing it`);
+    await terminate(Number(current.record.pid), current.paths);
+    current = managedServerRecord(env);
   }
 
   if (current.alive) {
@@ -315,6 +327,14 @@ async function startServer(settings, env = process.env) {
     // Read before reaping: afterwards the child is dead either way.
     const diedFirst = childExit ?? (processIsAlive(child.pid) ? null : { code: null, signal: null });
     const elapsed = Date.now() - spawnedAt;
+    if (!diedFirst && leaveLoading) {
+      // The record written above still names the child and its token, so the
+      // next controller joins it. The 2026-09-08 orphans cannot come back this
+      // way: a server whose state dir or record is gone exits at publish.
+      const message = stillLoading(child.pid, deadlineMs);
+      appendControlLog(current.paths.log, message);
+      throw new Error(message);
+    }
     // Reap before reporting. This is the one moment ownership is certain — the
     // child object is ours — and the one moment `stop` cannot help: its
     // handshake needs the ready file the child has not written yet. Walking
@@ -323,7 +343,7 @@ async function startServer(settings, env = process.env) {
     // child finished loading, recreated the dir, and bound the port. SIGKILL
     // after a grace period, because a child that is blocked or stopped has
     // SIGTERM queued behind it and would otherwise survive again.
-    await reapSpawn(child, current.paths);
+    await terminate(child.pid, current.paths);
     const what = diedFirst
       ? `pid ${child.pid} exited (${describeExit(diedFirst)}) after ${elapsed} ms, before writing ready.json`
       : `pid ${child.pid} was still starting at the ${deadlineMs} ms deadline and was killed`;
@@ -373,14 +393,36 @@ function appendControlLog(file, message) {
   } catch {}
 }
 
-async function reapSpawn(child, paths) {
-  try { child.kill('SIGTERM'); } catch {}
+/**
+ * A recorded server that is alive and has not published ready.json. The token
+ * handshake is impossible at this point, and pids are reused, so the process
+ * table has to confirm that this pid is running a Turbo server before anything
+ * signals it. A `ps` that cannot answer (a sandbox) is a no.
+ */
+function isUnreadyTurboServer({ record, ready, alive }) {
+  if (!alive || !record) return false;
+  if (ready && Number(ready.pid) === Number(record.pid)) return false;
+  if (typeof record.instance_token !== 'string' || record.instance_token.length < 32) return false;
+  if (typeof record.server_script !== 'string'
+      || path.basename(record.server_script) !== path.basename(serverScript)) return false;
+  try {
+    const command = execFileSync('ps', ['-ww', '-o', 'command=', '-p', String(Number(record.pid))], {
+      encoding: 'utf8', timeout: 5000,
+    });
+    return command.includes(record.server_script);
+  } catch {
+    return false;
+  }
+}
+
+async function terminate(pid, paths) {
+  try { process.kill(pid, 'SIGTERM'); } catch {}
   const deadline = Date.now() + 2000;
-  while (Date.now() < deadline && processIsAlive(child.pid)) {
+  while (Date.now() < deadline && processIsAlive(pid)) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  if (processIsAlive(child.pid)) {
-    try { child.kill('SIGKILL'); } catch {}
+  if (processIsAlive(pid)) {
+    try { process.kill(pid, 'SIGKILL'); } catch {}
   }
   for (const stale of [paths.pid, paths.ready]) {
     try { fs.unlinkSync(stale); } catch {}
@@ -410,12 +452,18 @@ function processLooksManaged(record, env = process.env) {
 }
 
 async function stopManaged(env = process.env) {
-  const { paths, record } = managedServerRecord(env);
+  const current = managedServerRecord(env);
+  const { paths, record } = current;
   if (!record || !processIsAlive(Number(record.pid))) {
     for (const stale of [paths.pid, paths.ready]) {
       try { fs.unlinkSync(stale); } catch {}
     }
     return { stopped: false, reason: 'not_running' };
+  }
+  if (isUnreadyTurboServer(current)) {
+    // Left loading by `ensure`; `stop` and `disable` must still be able to end it.
+    await terminate(Number(record.pid), paths);
+    return { stopped: true, pid: record.pid, was_loading: true };
   }
   if (!processLooksManaged(record, env)) {
     const from = record.server_script ? ` (recorded server_script: ${record.server_script})` : '';
@@ -494,6 +542,8 @@ try {
         settings.url,
         String(settings.timeoutMs),
         settings.file,
+        // Appended, not inserted: callers read these fields by position.
+        String(settings.slowAnswerMs),
       ].join('\t'));
     }
   } else if (command === 'enable' && process.argv.includes('--if-recommended')) {
@@ -538,7 +588,8 @@ try {
     const service = process.argv.includes('--keep-running') ? null : await stopManaged();
     console.log(JSON.stringify({ enabled: false, config: settings.file, service }, null, 2));
   } else if (command === 'start' || command === 'ensure') {
-    console.log(JSON.stringify(await ensureRunning(), null, 2));
+    // `ensure` runs ahead of a recall, `start` in front of an operator.
+    console.log(JSON.stringify(await ensureRunning(process.env, { leaveLoading: command === 'ensure' }), null, 2));
   } else if (command === 'stop') {
     console.log(JSON.stringify(await stopManaged(), null, 2));
   } else if (command === 'status') {
