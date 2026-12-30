@@ -47,7 +47,7 @@ Report the `action` in one line, with `plan.estimate_mb` and `plan.total_ram_gb`
 ROOT="${CARTOGRAPHER_ROOT:-${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-$HOME/Documents/dev/session-cartographer}}}"
 cd "$ROOT/explorer" && npm run dev &
 sleep 3
-open "http://127.0.0.1:2527/"
+open "http://localhost:2527/"
 ```
 
 If the user provides a query, open with it pre-filled:
@@ -55,7 +55,7 @@ If the user provides a query, open with it pre-filled:
 ROOT="${CARTOGRAPHER_ROOT:-${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-$HOME/Documents/dev/session-cartographer}}}"
 cd "$ROOT/explorer" && npm run dev &
 sleep 3
-open "http://127.0.0.1:2527/?q=<query>"
+open "http://localhost:2527/?q=<query>"
 ```
 
 The Explorer is a tool for the human, not the agent. Start it, open the browser, and tell the user it's ready.
@@ -79,13 +79,26 @@ For the working-memory visual or Turbo entry point, start only the UI host:
 ```bash
 cd "$ROOT/explorer" && npm run memory &
 sleep 3
-open "http://127.0.0.1:2527/memory"
+open "http://localhost:2527/memory"
 ```
 
 All tabs remain reachable while Turbo is off. The memory page's explicit start/enable
 action uses the shared managed controller. A running backend with the memory
 API opens directly; an owned older backend offers Refresh Turbo. Do not start
 another Explorer API process on Turbo's occupied port for this view.
+
+## Handing the user a link
+
+Prefer the Cartographer MCP tools to building an address by hand. `recall` and
+`orient` print a `look:` link to their ranked results, and `show` returns one
+checked link for a session, conversation, web research, diff, file, commit,
+day, search, recall or train. `show(what="web")` lists this session's web
+searches and page reads, subagents included.
+
+Links for a person use `http://localhost:2527`: the Claude desktop app makes a
+link of that, not of a `127.0.0.1` address. Health checks and API requests use
+`127.0.0.1`, the only address the Explorer binds. The grammar below is for
+states `show` does not cover.
 
 ## Deep links into Memory (share with the operator)
 
@@ -98,7 +111,7 @@ builder is `memoryHref()`. Defaults are omitted from canonical links, unknown
 values fall back to the default rather than erroring, so a bad link opens the
 live field silently. Check the value list before trusting a link.
 
-Base: `http://127.0.0.1:2527/memory` (loopback, no auth; only meaningful on the
+Base: `http://localhost:2527/memory` (loopback, no auth; only meaningful on the
 machine running the Explorer).
 
 | Parameter | Values | Notes |
@@ -127,7 +140,7 @@ machine running the Explorer).
 Recipes:
 
 ```bash
-BASE="http://127.0.0.1:2527/memory"
+BASE="http://localhost:2527/memory"
 SID="${CARTOGRAPHER_SESSION_ID:-${CLAUDE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-$CODEX_SESSION_ID}}}"
 # This session's thread
 echo "$BASE?session=$SID"
@@ -162,8 +175,8 @@ someone asks how the train is doing, or you have just run `train.sh ready`,
 hand them the link instead of pasting `train.sh status`.
 
 ```bash
-echo "http://127.0.0.1:2527/trains?repo=mavericks"   # one repo; ?trains=mavericks also works
-echo "http://127.0.0.1:2527/trains"                  # every repo with a train
+echo "http://localhost:2527/trains?repo=mavericks"   # one repo; ?trains=mavericks also works
+echo "http://localhost:2527/trains"                  # every repo with a train
 curl -s "http://127.0.0.1:2527/api/trains?repo=mavericks"   # the same state as JSON
 ```
 

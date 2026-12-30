@@ -12,7 +12,7 @@ Interactive web UI for browsing, searching, and visualizing session history. Com
 Two commands, two flow states:
 
 ### `/remember <query>`
-Fast, mid-flow context recovery without leaving the terminal. BM25 + Qdrant RRF results in terminal text. Results link into the Explorer at `http://127.0.0.1:2527/`.
+Fast, mid-flow context recovery without leaving the terminal. BM25 + Qdrant RRF results in terminal text. Results link into the Explorer at `http://localhost:2527/`.
 
 ### `/carto [query]`
 Opens the Explorer for a person. Same search backend, rich visual output. `/explore` was the earlier command name and is retired.

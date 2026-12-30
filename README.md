@@ -210,7 +210,7 @@ npm run dev --prefix explorer
 
 In a release bundle, the Explorer directory is
 `plugins/session-cartographer/explorer`; use that path instead. Open
-[127.0.0.1:2527](http://127.0.0.1:2527/), or use `/carto` after installing its
+[localhost:2527](http://localhost:2527/), or use `/carto` after installing its
 dependencies. The UI binds to loopback only.
 
 Timeline, search, sessions, and transcripts work without Turbo. The Memory Desk

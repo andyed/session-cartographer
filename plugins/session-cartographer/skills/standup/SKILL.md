@@ -187,7 +187,7 @@ sessions by design already knows the list; it is not news. Useful:
 Not useful: "there are 9 active sessions."
 
 When a peer session is worth the operator's attention, hand over its Memory
-Desk link rather than its id: `http://127.0.0.1:2527/memory?session=<id>`
+Desk link rather than its id: `http://localhost:2527/memory?session=<id>`
 opens that thread (span, edited files, observations, resume command), and
 `&file=<url-encoded abs path>&review=changes` opens the contested file on that
 session's bounded diff. The full permalink grammar is in the `/carto` skill

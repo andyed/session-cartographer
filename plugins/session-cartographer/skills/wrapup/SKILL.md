@@ -403,6 +403,14 @@ Verification is always by the exact `event_id`; Qdrant payloads do not need a
 Check `$DEV/.carto/index-errors.jsonl` for precondition and service failures or
 `$DEV/.carto/index-rejects.jsonl` for ordinary non-wrapup novelty rejections.
 
+## Step 2.5: Link what is worth looking at
+
+End the wrapup with one to three links from the `show` MCP tool, for evidence
+the user would want to open: `diff` for the file most worth checking, and `web`
+when web searches or page reads shaped the outcome. Include the `look:` link
+`recall` printed when recalled information did. Skip this when the tool is
+absent or says the Explorer is not answering.
+
 ## Step 3: Update memory if warranted
 
 If the session produced a non-obvious discovery, preference, or decision that future sessions need — save it to memory. Most sessions don't warrant a new memory. Don't force it.

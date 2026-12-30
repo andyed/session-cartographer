@@ -32,6 +32,7 @@ its arguments cannot be put in the wrong order.
 | `orient(project)` | Recent state of one project | the `/remember --project` recipe | 1–3 s | served + search-call rows |
 | `facts(verb, …)` | Counts: census, tempo, delta | `cartographer-facts.js --format json` | 0.1–0.5 s, needs Turbo | nothing |
 | `standup(window?, project?, commit?)` | Who else is working, which files collide | `cartographer-standup.js` | ~0.2 s | nothing |
+| `show(what, id?, file?, query?, project?)` | One checked link into the Explorer for the user | the Explorer's own endpoints on `127.0.0.1:2527` | 0.1–1 s; 6–15 s for `commit`, `diff` and `file` | nothing |
 | `tell(to, note)` | Leaves a note for a session standup lists | `mailbox.js`, after a standup roster check | ~0.2 s | one note file + one `milestone_note_sent` event |
 
 Every answer is text and nothing else. Compact recall uses one line per hit
@@ -46,6 +47,24 @@ declares an `outputSchema`; the next section says why.
 The workflow the descriptions teach is the `/remember` workflow: `recall`, then
 `get` with the recall's `call_id`, then read the transcript if the record is not
 enough, then `mark_used` for the hits that actually informed the answer.
+
+### Links for the user
+
+While the Explorer answers and reads the same corpus, results carry links a
+person can open: `recall` and `orient` link their ranked results, `get` links
+each record (web research for a recorded search or page read), and `standup`
+links both sides of the first three files two sessions edited. A file edited in
+separate worktrees gets none, because standup does not record which session used
+which path. With no Explorer the lines are absent, so no dead link is offered.
+
+`show` checks its target with the endpoint the page itself uses and refuses one
+that does not exist; the Memory page would otherwise open its default view. If
+the check gets no answer the link is still returned and says so. A `day` link is
+not checked, because the digest takes about 10 s to build. `show` takes a session
+as `id`: it reads that session and attributes nothing to it.
+
+`scripts/explorer-links.js` owns the addresses. `CARTOGRAPHER_EXPLORER_URL`
+points them at another host or port.
 
 ### Expanded recall experiment
 
@@ -77,7 +96,7 @@ with the words a model would search for, and the server `instructions` (under
 Claude Code's 4,096-character cap) carry the recall cues: "did we…", "I thought
 we fixed…", "last time", "which agent tried…". `recall` also sets
 `_meta["anthropic/alwaysLoad"]`, so its schema loads up front: the problem being
-fixed is that agents do not reach for recall at all. The other six load on
+fixed is that agents do not reach for recall at all. The others load on
 demand.
 
 ## What each client shows the model

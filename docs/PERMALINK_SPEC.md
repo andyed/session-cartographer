@@ -100,8 +100,8 @@ This searches by event ID and shows the matching event with its transcript link.
 The memory view uses the recorded session ID rather than a transcript path:
 
 ```
-http://127.0.0.1:2527/memory?session=SESSION_ID
-http://127.0.0.1:2527/memory?view=compare&x=activeMs&y=files&session=SESSION_ID
+http://localhost:2527/memory?session=SESSION_ID
+http://localhost:2527/memory?view=compare&x=activeMs&y=files&session=SESSION_ID
 ```
 
 `file` is an encoded absolute workspace path with edit evidence for the selected

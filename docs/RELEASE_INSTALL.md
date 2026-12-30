@@ -210,11 +210,11 @@ npm run dev
 The full web app binds to `127.0.0.1:2527`. Timeline, search, sessions, and
 transcripts work without Turbo and coexist with it when it is running.
 
-For the Flow map, open `http://127.0.0.1:2527/flow` and select a recorded
+For the Flow map, open `http://localhost:2527/flow` and select a recorded
 Antigravity, Claude Code, or Codex session to replay its recorded activity. In the Claude Code desktop app, use `/carto-flow` for the live pane.
 
 For the live working-memory view, use `npm run memory` from the same Explorer
-directory and open `http://127.0.0.1:2527/memory`. Both launch commands serve the
+directory and open `http://localhost:2527/memory`. Both launch commands serve the
 whole web app; they do not occupy Turbo's API port. **Enable Turbo**, **Start Turbo**,
 or **Refresh Turbo** uses the shared managed controller when needed; opening the
 page alone does not start a service or change the preference.

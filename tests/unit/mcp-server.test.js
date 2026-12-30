@@ -145,6 +145,8 @@ function cleanEnv(fx, overrides = {}) {
     CARTOGRAPHER_TURBO: '0',
     CARTOGRAPHER_MCP_RECALL_DETAIL: 'compact',
     CARTOGRAPHER_MCP_TRACE: '',
+    // A closed port: a developer's running Explorer must not add links here.
+    CARTOGRAPHER_EXPLORER_URL: 'http://127.0.0.1:9',
     // Delta-serving lists land in the fixture, not the shared /tmp.
     TMPDIR_BASE: fx.dev,
     ...overrides,
@@ -265,7 +267,7 @@ const freshSid = (label) => `sid-mcp-${label}-${process.pid}-${++counter}`;
 
 // ─── Contract ───
 
-test('tools/list names eight tools whose descriptions say when to call them', async () => {
+test('tools/list names nine tools whose descriptions say when to call them', async () => {
   const fx = makeFixture();
   try {
     const client = new Client(cleanEnv(fx));
@@ -280,7 +282,7 @@ test('tools/list names eight tools whose descriptions say when to call them', as
 
       const { result } = await client.request('tools/list', {});
       assert.deepEqual(result.tools.map((t) => t.name),
-        ['recall', 'get', 'mark_used', 'thread', 'orient', 'facts', 'standup', 'tell']);
+        ['recall', 'get', 'mark_used', 'thread', 'orient', 'facts', 'standup', 'tell', 'show']);
       for (const tool of result.tools) {
         assert.ok(tool.description.trim().length >= 200, `${tool.name}: description is the product; it is too thin`);
         assert.ok(tool.description.length <= 4096, `${tool.name}: Claude Code cuts descriptions at 4,096`);
@@ -390,7 +392,7 @@ test('the plugin registers the server for Claude Code, Codex, Antigravity, and C
   assert.equal(JSON.stringify(cursor).includes('${PLUGIN_ROOT}'), false);
   assert.equal(JSON.stringify(cursor).includes('${CLAUDE_PLUGIN_ROOT}'), false);
 
-  for (const name of ['cartographer-mcp.js', 'mcp-invocation.js', 'jsonl-lock.js',
+  for (const name of ['cartographer-mcp.js', 'explorer-links.js', 'mcp-invocation.js', 'jsonl-lock.js',
     'recall-presentation.js', 'facts-render.js', 'cartographer-facts.js', 'sentinels.js']) {
     // Buffer.equals, not deepEqual: on a drift, deepEqual diffs two ~50 KB
     // byte arrays and runs the test process out of heap instead of failing.

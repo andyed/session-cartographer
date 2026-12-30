@@ -103,7 +103,7 @@ or landed on the main branch as docs only. `computeHealth` and `groupHeld` in
 ## Deep link
 
 ```
-http://127.0.0.1:2527/trains?repo=mavericks
+http://localhost:2527/trains?repo=mavericks
 ```
 
 The header's status dot opens the same address. `/?trains=mavericks` is accepted as an alias. `/trains` with no repo lists every

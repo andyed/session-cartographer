@@ -62,6 +62,7 @@ import {
 import { renderExpandedRecall, EXPANDED_MAX_HITS } from './recall-presentation.js';
 import { planItemRead, planItemReadLine } from './plan-item-read.js';
 import { beginInvocation, finishInvocation } from './mcp-invocation.js';
+import { createExplorer, checkTarget, SESSION_ID } from './explorer-links.js';
 
 // Resolve physically, as cartographer-search.sh does: a skills symlink into the
 // checkout makes a lexical `..` point somewhere else than the kernel's.
@@ -119,6 +120,7 @@ const SUMMARY_CLIP = 180;
 const devDir = () => process.env.CARTOGRAPHER_DEV_DIR || path.join(os.homedir(), 'Documents', 'dev');
 
 let handshake = {};
+const explorer = createExplorer({ devDir: devDir() });
 // Each tools/call can outlive other calls or a new initialize on this stream.
 // Keep the same host identity for all its children and its post-await output.
 const requestContext = new AsyncLocalStorage();
@@ -591,7 +593,8 @@ async function toolRecall(args, { signal }) {
     throw new ToolInputError('expanded recall accepts limit 1–10 to preserve every served id within its response budget.');
   }
 
-  const search = await servedSearch({ query, project, since, before, limit, intent, includeSeen, signal, detail });
+  const [search, explorerUp] = await Promise.all([
+    servedSearch({ query, project, since, before, limit, intent, includeSeen, signal, detail }), explorer.isUp()]);
   if (search.result.code !== 0) return errorResult(failure('recall', search.result));
 
   const { callId, hits, call, semanticStatus } = search;
@@ -605,10 +608,14 @@ async function toolRecall(args, { signal }) {
     const mix = sourceMix(hits);
     lines.push(`sources: keyword ${mix.keyword} · semantic ${mix.semantic} · both ${mix.both}`);
     if (detail === 'expanded') {
-      return okResult(renderExpandedRecall({ header: lines[0], sourceLine: lines[1], hits, query, callId, notes: search.notes }));
+      // The expanded reply has a hard character cap; the link rides on the
+      // header line so the renderer counts it.
+      const header = explorerUp ? `${lines[0]}\n${recalledLine(callId)}` : lines[0];
+      return okResult(renderExpandedRecall({ header, sourceLine: lines[1], hits, query, callId, notes: search.notes }));
     }
     for (const hit of hits) lines.push(...hitLines(hit));
     lines.push('');
+    if (explorerUp) lines.push(recalledLine(callId));
     lines.push(`Summaries are truncated. Next: get(event_ids, call_id="${callId}") for full records and transcript paths;`
       + ` mark_used(event_ids, call_id="${callId}") for the hits that informed your answer.`
       + (hits.some((hit) => TRANSCRIPT_SLICE.test(hit.event_id))
@@ -709,19 +716,45 @@ function recordLines(record) {
   return lines;
 }
 
+/**
+ * Where a person can see what recall found: the ranked results, each linked to
+ * the session it came from. Worded as an instruction because the agent, not
+ * the person, reads this text.
+ */
+function recalledLine(callId) {
+  return `look: ${explorer.url('recall', { call: callId })} — if you rely on these results, give the user this link.`;
+}
+
+// The two types research-log.jsonl records: a web search and a page read.
+const WEB_EVENTS = new Set(['search', 'fetch']);
+
+/** One record's page: its session's web research for a search or page read, else its session. */
+function recordLink(record) {
+  if (planItemRead(record)) return '';
+  const session = [record.session_id, record.session].find(isResolved);
+  if (!session || !SESSION_ID.test(session)) return '';
+  if (WEB_EVENTS.has(record.type)) return explorer.url('web', { session });
+  return explorer.url(/^turn-/.test(record.event_id) ? 'conversation' : 'session', { session });
+}
+
 async function toolGet(args, { signal }) {
   const ids = readIds(args, 'event_ids');
   const callId = readCallId(args, { required: false });
   const cli = [SEARCH, '_', '--get', ids.join(',')];
   if (callId) cli.push('--call-id', callId);
-  const result = await run('bash', cli, { signal, timeoutMs: QUICK_TIMEOUT_MS });
+  const [result, explorerUp] = await Promise.all([
+    run('bash', cli, { signal, timeoutMs: QUICK_TIMEOUT_MS }), explorer.isUp()]);
   // Exit 1 means nothing was found, which is an answer, not a failure.
   if (result.code !== 0 && result.code !== 1) return errorResult(failure('get', result));
   if (result.code === 1 && !/=== /.test(result.stdout)) return errorResult(failure('get', result));
   const { records, missing } = parseGetOutput(result.stdout);
 
   const lines = [`get — ${records.length} fetched, ${missing.length} missing${callId ? ` · call_id ${callId}` : ''}`];
-  for (const record of records) lines.push(...recordLines(record));
+  for (const record of records) {
+    const [blank, head, ...rest] = recordLines(record);
+    const look = explorerUp && recordLink(record);
+    lines.push(blank, head, ...(look ? [`  look: ${look}`] : []), ...rest);
+  }
   if (missing.length) {
     lines.push('');
     lines.push(`missing: ${missing.join(', ')} — aged out, never existed, or a transcript turn (turn-…) that lives only`
@@ -843,7 +876,7 @@ async function toolOrient(args, { signal }) {
     related: await graphLens('--related', project, signal),
     maneuvers: await graphLens('--maneuvers', project, signal),
   }))();
-  const [familyResult, search, graph] = await Promise.all([family, recent, lenses]);
+  const [familyResult, search, graph, explorerUp] = await Promise.all([family, recent, lenses, explorer.isUp()]);
   if (search.result.code !== 0) return errorResult(failure('orient', search.result));
 
   const members = familyResult.code === 0
@@ -869,6 +902,7 @@ async function toolOrient(args, { signal }) {
     lines.push(...graph.maneuvers);
   }
   lines.push('');
+  if (explorerUp && search.hits.length) lines.push(recalledLine(search.callId));
   lines.push(`Next: get/mark_used take call_id "${search.callId}"; standup(project="${project}") shows who else is working here now.`);
   return okResult(lines.join('\n'));
 }
@@ -953,9 +987,97 @@ async function toolStandup(args, { signal }) {
   // roster. "unknown" is the pipeline's own spelling of absence (sentinels.js).
   if (sessionAttribution(childEnv()).attribution_status === 'no_session') cli.push('--me', 'unknown');
 
-  const result = await run('node', cli, { signal, timeoutMs: QUICK_TIMEOUT_MS });
+  const [result, explorerUp] = await Promise.all([
+    run('node', cli, { signal, timeoutMs: QUICK_TIMEOUT_MS }), explorer.isUp()]);
   if (result.code !== 0) return errorResult(failure('standup', result));
-  return okResult(result.stdout.trimEnd());
+  const text = result.stdout.trimEnd();
+  if (!explorerUp || !/Same file, different sessions/.test(text)) return okResult(text);
+  return okResult([text, ...await collisionLinks(cli, signal)].join('\n'));
+}
+
+/**
+ * Both sides of the first few files two sessions edited. A file edited in
+ * separate worktrees is skipped: standup does not say which session used which
+ * path, and a wrong pairing would open "not recorded as edited".
+ */
+async function collisionLinks(cli, signal) {
+  const result = await run('node', [...cli, '--json'], { signal, timeoutMs: QUICK_TIMEOUT_MS });
+  let files = [];
+  try { files = JSON.parse(result.stdout).contention.files; } catch { return []; }
+  const lines = [];
+  for (const file of files.filter((f) => !f.worktree_split && f.paths?.length === 1).slice(0, 3)) {
+    for (const session of file.sessions.slice(0, 2)) {
+      lines.push(`  ${path.basename(file.path)} · ${session.slice(0, 8)}: ${explorer.url('diff', { session, file: file.paths[0] })}`);
+    }
+  }
+  return lines.length ? ['', 'look (each session\'s changes; give the user the ones worth checking):', ...lines] : [];
+}
+
+const SHOW_KINDS = ['session', 'conversation', 'web', 'diff', 'file', 'recall', 'search', 'commit', 'day', 'train'];
+const OF_SESSION = new Set(['session', 'conversation', 'web', 'diff', 'file']);
+
+/** A full session id from what the model has: nothing (this session), an id, or a prefix standup printed. */
+async function sessionFor(id, signal) {
+  const env = childEnv();
+  if (!id) {
+    const own = SESSION_CHAIN.map((name) => env[name]).find(isResolved);
+    if (!own) throw new ToolInputError('this client gave the server no session id, so "this session" is unknown: pass id, as standup prints it.');
+    return own;
+  }
+  if (!SESSION_ID.test(id)) throw new ToolInputError(`id is not a session id: ${id}`);
+  if (id.length >= 32) return id;
+  const result = await run('node', [STANDUP, '--since', '2d', '--roster', '--json', '--all', '--no-fold'], { signal, timeoutMs: QUICK_TIMEOUT_MS, env });
+  let sessions = [];
+  try { sessions = JSON.parse(result.stdout).sessions || []; } catch {}
+  const matches = sessions.map((s) => String(s.id)).filter((full) => full.toLowerCase().startsWith(id.toLowerCase()));
+  if (matches.length > 1) throw new ToolInputError(`"${id}" matches ${matches.length} sessions; give more of the id.`);
+  // Not in the last two days: some providers' ids are short, so let the Explorer judge it.
+  return matches[0] || id;
+}
+
+/**
+ * The recorded 40-character sha behind a short one. Commits are logged in full
+ * and search matches whole words, so a short sha finds nothing by itself.
+ */
+async function fullSha(sha, signal) {
+  if (sha.length === 40) return sha;
+  const result = await run('node', [STANDUP, '--commit', sha, '--since', '365d'], { signal, timeoutMs: QUICK_TIMEOUT_MS });
+  const full = result.stdout.match(/^([0-9a-f]{40})\b/m)?.[1];
+  return full?.startsWith(sha) ? full : sha;
+}
+
+/** One checked, labelled link into the Explorer for the person. */
+async function toolShow(args, { signal }) {
+  const what = readString(args, 'what', { required: true, max: 20 });
+  if (!SHOW_KINDS.includes(what)) throw new ToolInputError(`what must be one of: ${SHOW_KINDS.join(', ')}.`);
+  const id = readString(args, 'id', { max: 256 });
+  const words = readString(args, 'query', { max: 300 });
+  const project = readString(args, 'project', { max: 200 });
+  const file = readString(args, 'file', { max: 4096 });
+
+  const target = {};
+  if ((what === 'diff' || what === 'file') && !path.isAbsolute(file)) throw new ToolInputError(`${what} needs file, an absolute path.`);
+  if (OF_SESSION.has(what)) Object.assign(target, { session: await sessionFor(id, signal), file, words });
+  else if (what === 'recall') target.call = readString({ id }, 'id', { required: true, max: 128, pattern: /^[\w.:-]{1,128}$/, hint: 'must be the call_id recall printed' });
+  else if (what === 'commit') target.words = await fullSha(readString({ id }, 'id', { required: true, pattern: /^[0-9a-fA-F]{7,40}$/, hint: 'must be a commit sha of 7 or more characters' }).toLowerCase(), signal);
+  else if (what === 'search') Object.assign(target, { words: readString({ query: words }, 'query', { required: true, hint: 'the words to search for' }), project });
+  else if (what === 'train') target.repo = readString({ id }, 'id', { pattern: /^[\w.-]{1,128}$/, hint: 'must be a repository name' });
+  else {
+    target.day = readString({ id }, 'id', { required: true, pattern: /^\d{4}-\d{2}-\d{2}$/, hint: 'must be a date, YYYY-MM-DD' });
+    const [y, m, d] = target.day.split('-').map(Number);
+    const date = new Date(y, m - 1, d);
+    if (date.getMonth() !== m - 1 || date.getDate() !== d) throw new ToolInputError(`${target.day} is not a calendar date.`);
+    if (date.getTime() > Date.now()) throw new ToolInputError(`${target.day} has not happened yet.`);
+  }
+
+  if (!await explorer.isUp()) {
+    return errorResult('show: the Explorer is not answering for this corpus, so there is no page to link. /carto starts it. Describe the result in words instead.');
+  }
+  const checked = await checkTarget(explorer, what, target, { signal });
+  if (checked.error) return errorResult(`show: ${checked.error}`);
+  const url = explorer.url(what === 'commit' ? 'search' : what, target);
+  return okResult([`[${checked.label.replace(/[[\]]/g, '')}](${url.replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'))})`,
+    'Give the user this link. It opens only on this computer.', ...(checked.note ? [checked.note] : [])].join('\n'));
 }
 
 // The provider a session-chain variable names, for a sender whose provider
@@ -1219,6 +1341,35 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     handler: toolTell,
   },
+  {
+    name: 'show',
+    title: 'Link the user to the Explorer',
+    description: [
+      'Show the user something in the Explorer, the local web view of this history: returns one checked markdown',
+      'link to put in your reply. Use it when seeing the evidence beats reading your summary: after web searches',
+      'or page reads that shaped an answer (what="web"), after edits worth checking (diff), when an earlier',
+      'conversation settled a question (conversation, with exact words in query to land on), or for "what happened',
+      'yesterday" (day). recall and orient already return their own link. Refuses a target the Explorer does not',
+      'have. One or two links a reply, not one per claim. Cost 0.1-1 s, 6-15 s for commit, diff and file; writes nothing.',
+      '',
+      'what: session, conversation, web, diff, file (id = a session, default this one), recall (id = call_id),',
+      'commit (id = sha), day (id = YYYY-MM-DD), train (id = repository), search (query, project).',
+    ].join('\n'),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        what: { type: 'string', enum: SHOW_KINDS, description: 'What to show.' },
+        id: { type: 'string', description: 'Which one: a session id or the prefix standup prints, a call_id, a commit sha, a date or a repository. Omit for this session.' },
+        file: { type: 'string', description: 'diff and file: the absolute path of a file that session edited.' },
+        query: { type: 'string', description: 'search: the words. conversation: exact words to highlight.' },
+        project: { type: 'string', description: 'search only: scope to a project.' },
+      },
+      required: ['what'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    handler: toolShow,
+  },
 ];
 
 const TOOL_BY_NAME = new Map(TOOLS.map((tool) => [tool.name, tool]));
@@ -1238,6 +1389,10 @@ const INSTRUCTIONS = [
   'you up on a project; standup shows who else is working now and which files collide; thread traces how an event',
   'came about; facts counts what happened (census, tempo, delta) instead of ranking it; tell leaves a note for a',
   'session standup lists, delivered on its next prompt.',
+  '',
+  'The user wants to look at the evidence. When recalled information shaped your answer, include the `look` link',
+  'recall printed. When web searches or page reads did, call show(what="web") and include its link. show also',
+  'links a diff, conversation, day, commit or train.',
 ].join('\n');
 
 // ─── Results ───
@@ -1370,7 +1525,7 @@ async function handle(message) {
     case 'ping':
       return { jsonrpc: '2.0', id, result: {} };
     case 'tools/list':
-      // One page: seven tools need no cursor.
+      // One page: nine tools need no cursor.
       return { jsonrpc: '2.0', id, result: { tools: TOOLS.map(listedTool) } };
     case 'tools/call':
       return requestContext.run(contextForCall(params), () => callTool(id, params));

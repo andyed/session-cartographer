@@ -1042,6 +1042,19 @@ async function port() {
     }
     await timelineInspector.close();
     await assertResultRowContrast(deskPage, '.fw-task-row[data-selected]', 'selected task row');
+    // A commit note is a comma-joined list of paths with nowhere to break. On 2026-12-29
+    // 12 of 57 live rows ran past their column, the longest by 2,534 px, across the inspector.
+    const spill = await deskPage.evaluate(() => {
+      const row = document.querySelector('.fw-workbench[data-inspecting=true] .fw-task-row');
+      const note = row?.querySelector('.fw-result-open > span');
+      if (!note) return null;
+      const kept = note.textContent;
+      note.textContent = 'Build/Mac/Resources/Sandbox.NoNet.entitlements,'.repeat(20);
+      const px = note.getBoundingClientRect().right - row.getBoundingClientRect().right;
+      note.textContent = kept;
+      return px;
+    });
+    assert.ok(spill !== null && spill <= 1, `a long note leaves its task row by ${spill}px`);
     await deskPage.getByRole('button', { name: 'Back to results' }).click();
 
     // Markdown remains inert while the source and actual session-bounded diff
