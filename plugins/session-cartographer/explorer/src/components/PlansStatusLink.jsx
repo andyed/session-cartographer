@@ -48,6 +48,12 @@ function startSharedSubscription() {
   if (typeof EventSource !== 'undefined') {
     const es = new EventSource(`${BASE}api/plans/stream`);
     eventSource = es;
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', () => {
+        es.close();
+        if (eventSource === es) eventSource = null;
+      }, { once: true });
+    }
     es.onopen = () => {
       streamState = 'live';
       notify();
