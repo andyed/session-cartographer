@@ -6,6 +6,10 @@ import {
   HEALTH_WORD, elapsedVerdict, formatAgo, formatDuration, fullGateFailure, fullGateHeadline, healthDetail, healthHeadline,
   heldGroupLabel, readTrainsRepo, short, trainStateLabel, trainsHref,
 } from './release-trains-route.js';
+import { plansHref } from './plans-route.js';
+import { plainLinkClick } from './memory-route.js';
+
+export { trainsHref };
 
 const BASE = import.meta.env.BASE_URL || '/';
 // The gate runs ~40–55 min; a 10 s poll moves the elapsed bar visibly and
@@ -56,17 +60,21 @@ function RoadmapChips({ repo, items, locales }) {
     <span className="flex flex-wrap gap-1">
       {items.map((item) => {
         const loc = locales?.[item];
-        const query = loc?.id || item.split('/').pop();
-        const params = new URLSearchParams();
-        if (repo) params.set('project', repo);
-        if (query) params.set('q', query);
+        const itemId = loc?.id || item.split('/').pop();
+        const to = repo && itemId ? plansHref({ repo, item: itemId }, BASE) : `${BASE}?${new URLSearchParams({ ...(repo ? { project: repo } : {}), ...(itemId ? { q: itemId } : {}) })}`;
         const tip = loc
           ? `${loc.title ? `${loc.title} · ` : ''}${loc.locale}`
           : 'Roadmap-Item trailer on this branch';
         return (
           <a
             key={item}
-            href={`${BASE}?${params}`}
+            href={to}
+            onClick={(e) => {
+              if (!plainLinkClick(e) || !repo || !itemId) return;
+              e.preventDefault();
+              window.history.pushState({ tab: 'plans' }, '', to);
+              window.dispatchEvent(new PopStateEvent('popstate', { state: { tab: 'plans' } }));
+            }}
             className="inline-flex min-h-11 items-center rounded border border-gray-700 px-1.5 font-mono text-xs text-link hover:underline"
             title={tip}
           >

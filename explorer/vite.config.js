@@ -11,6 +11,8 @@ const explorerUiUrl = new URL('./server/explorer-ui.js', import.meta.url).href;
 const { explorerUiPlugin } = await import(explorerUiUrl);
 const trainsRouteUrl = new URL('./server/trains-route.js', import.meta.url).href;
 const { trainsUiPlugin } = await import(trainsRouteUrl);
+const plansRouteUrl = new URL('./server/plans-route.js', import.meta.url).href;
+const { plansUiPlugin } = await import(plansRouteUrl);
 
 const isDemo = process.env.VITE_DEMO === 'true';
 // Keep the proxy target in step with the API server, which reads the same var
@@ -19,7 +21,7 @@ const isDemo = process.env.VITE_DEMO === 'true';
 const apiPort = process.env.CARTOGRAPHER_API_PORT || '2526';
 
 export default defineConfig({
-  plugins: [react(), ...(!isDemo ? [turboEntryPlugin(), internalsUiPlugin(), trainsUiPlugin(), explorerUiPlugin()] : [])],
+  plugins: [react(), ...(!isDemo ? [turboEntryPlugin(), internalsUiPlugin(), trainsUiPlugin(), plansUiPlugin(), explorerUiPlugin()] : [])],
   base: isDemo ? '/session-cartographer/' : '/',
   resolve: {
     // The split diff view never highlights syntax; see src/lib/lowlight-stub.js

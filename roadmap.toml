@@ -59,7 +59,25 @@ ended = 2026-12-20
 title = "Archival recall is buried by recency weighting"
 kind = "fix"
 spec = "docs/ARCHIVAL_RECALL.md"
-notes = "Shipped: trim-before-decay, lookup exemption, lift 3. Open: frecency and interleaving. Spec docs/ARCHIVAL_RECALL.md; measurements docs/SCORING.md. Frecency measured 2026-12-28 on local branch feat/archival-frecency-probe: as specified it reaches 12 of 830 used records with no signal (AUC 0.497); counting file mentions, 0.542. Not enough for a ranking arm; Andy to decide whether to drop it."
+notes = "Shipped: trim-before-decay, lookup exemption, lift 3. Open: frecency and interleaving. Spec docs/ARCHIVAL_RECALL.md; measurements docs/SCORING.md. Frecency measured 2026-12-28 on local branch feat/archival-frecency-probe: as specified it reaches 12 of 830 used records with no signal (AUC 0.497); counting file mentions, 0.542. Not enough for a ranking arm; Andy to decide whether to drop it. Correction 2026-12-29: the frecency probe is on main (75f973f, d13c59e), not only on a local branch."
+done_when = [
+  { id = "frecency-ruling", text = "Andy accepts or drops frecency for ranking after reading the 2026-12-28 result (no useful signal: AUC 0.497 as specified, 0.542 counting file mentions), and docs/ARCHIVAL_RECALL.md says which. Needs Andy." },
+  { id = "interleaving", text = "Interleaving old and recent results is measured on the labelled queries (scripts/eval-search.js) with hit@5 beside the current ranking, then kept or dropped with the numbers in docs/SCORING.md." },
+]
+
+[[item.archival-recall.receipt]]
+kind = "commit"
+ref = "75f973f"
+at = 2026-12-28
+by = "agent"
+note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
+
+[[item.archival-recall.receipt]]
+kind = "commit"
+ref = "d13c59e"
+at = 2026-12-29
+by = "agent"
+note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
 
 # ---- Gardener: a periodic reconciliation pass (added 2026-11-18, needs planning) ----
 
@@ -67,31 +85,66 @@ notes = "Shipped: trim-before-decay, lookup exemption, lift 3. Open: frecency an
 title = "Gardener: a periodic reconciliation pass"
 kind = "area"
 notes = "TODO.md section, dated 2026-11-18."
+done_when = [
+  { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan. Planning comes first: Andy, 2026-11-18, quoted in TODO.md: \"backlog the gardener, that needs some planning.\"" },
+]
 
 [item.decide-what-it-writes-where]
 title = "Decide what it writes, and where"
 kind = "decision"
+origin = "TODO.md:227"
 parent = "area-gardener-periodic-reconciliation-pass"
+notes = "The other four Gardener items wait on this choice."
+done_when = [
+  { id = "ruling", text = "Andy picks where the pass writes: a report only, proposals to the owning roadmap.toml, or a page under .carto/. The choice is recorded here with one example of the output. Needs Andy." },
+]
 
 [item.reconciliation-findings-part-nothing-does-today]
 title = "Reconciliation findings, the part nothing does today"
 kind = "feature"
+origin = "TODO.md:231"
+depends_on = ["decide-what-it-writes-where"]
+relates = ["supersession-resolution-inside-pass"]
 parent = "area-gardener-periodic-reconciliation-pass"
+done_when = [
+  { id = "four-kinds", text = "Run on fixture logs, the pass finds one of each: two sessions that concluded opposite things, a wrapup decision with no commit, an open /investigate hypothesis whose fix landed, and a next step repeated in three wrapups." },
+  { id = "no-winner", text = "Each contradiction shows both sides with session ids and does not choose one." },
+  { id = "real-week", text = "One run over a real week: Andy or an agent labels each finding right or wrong, and the share that is right is recorded here." },
+]
 
 [item.window-tracking]
 title = "Window tracking"
 kind = "feature"
+origin = "TODO.md:236"
+depends_on = ["decide-what-it-writes-where"]
 parent = "area-gardener-periodic-reconciliation-pass"
+notes = "scripts/wrapup-coverage.js already applies the same rule to wrapups (window.end)."
+done_when = [
+  { id = "marker", text = "One tested function starts the window where the last landed pass said its own window ended, not at its merge time; a unit test covers a pass that waited days for review." },
+  { id = "fallback", text = "With no marker it uses the opening time of the last pass and prints a warning (unit test)." },
+]
 
 [item.guard-scheduling]
 title = "Guard and scheduling"
 kind = "feature"
+origin = "TODO.md:243"
+depends_on = ["decide-what-it-writes-where"]
 parent = "area-gardener-periodic-reconciliation-pass"
+done_when = [
+  { id = "one-at-a-time", text = "A second pass does not start while the last one waits for review (test with a fixture marker)." },
+  { id = "clean-tree", text = "The pass runs in its own worktree and leaves the shared checkout unchanged (git status before and after)." },
+  { id = "missed-week", text = "The scheduler is chosen and recorded here. When a scheduled run is missed, the next one covers both weeks." },
+]
 
 [item.coverage-cross-check]
 title = "Coverage cross-check"
 kind = "feature"
+origin = "TODO.md:246"
 parent = "area-gardener-periodic-reconciliation-pass"
+notes = "Mostly built: scripts/wrapup-coverage.js already answers this for a date range. What remains is calling it from the pass."
+done_when = [
+  { id = "listed", text = "The pass lists sessions that did real work and left no wrapup, or kept working after it. Its list equals the output of scripts/wrapup-coverage.js for the same dates." },
+]
 
 # ---- [x] Indexing outcomes are unobservable — reject vs fail vs skip (resolved 2026-08-30) ----
 
@@ -113,46 +166,94 @@ closed = { resolution = "done", at = 2026-08-30, by = "agent", reason = "Checked
 title = "Trustmap follow-ups"
 kind = "area"
 notes = "TODO.md section, dated 2026-08-15."
+done_when = [
+  { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan." },
+]
 
 [item.log-classifier-denials-make-trustmap-self]
 title = "Log classifier denials, and make `/trustmap` self-correcting"
 kind = "feature"
+origin = "TODO.md:349"
+spec = "docs/DENIAL_LOG.md"
 parent = "area-trustmap-follow-ups"
+notes = "Measured 2026-12-29: 8 denials in 2,710 Claude transcript files over 14 days, in 6 sessions, subagents not counted. Transcripts already record them, so the first slice needs no hook."
+done_when = [
+  { id = "denials-listed", text = "trust-digest.js lists denials from transcripts. A fixture with one real denial and one quoted denial lists one." },
+  { id = "proposals-marked", text = "Each proposal shows how many denials it would have covered, or \"no denial recorded\" (unit test)." },
+  { id = "before-after", text = "The digest prints the denial rate before and after /trustmap last applied entries, and says when there are too few to compare (unit test)." },
+  { id = "no-secrets", text = "A denied command that holds a fake token never prints the token (unit test)." },
+]
 
 [item.validate-against-second-corpus]
 title = "Validate against a second corpus"
 kind = "feature"
+origin = "TODO.md:350"
 parent = "area-trustmap-follow-ups"
+done_when = [
+  { id = "second-run", text = "trust-digest.js runs on another person's logs, with their consent and on their machine. The proposals they call wrong are listed here by kind, with no private names. Needs a person outside this machine." },
+  { id = "fixed", text = "Each kind of wrong proposal has a fixture test that failed before its fix." },
+]
 
 [item.recommend-skills-plugins-from-same-corpus]
 title = "Recommend skills and plugins from the same corpus"
 kind = "feature"
+origin = "TODO.md:351"
+relates = ["skill-outcome-telemetry-starting-with-muriel"]
 parent = "area-trustmap-follow-ups"
+done_when = [
+  { id = "unused", text = "A --suggest mode lists installed skills with no recorded use in the window, with the window and event count beside them. A fixture with one used and one unused skill lists one." },
+  { id = "uncovered", text = "It lists tools used often that no installed skill mentions, each with its count (same fixture)." },
+  { id = "worth-it", text = "Andy removes or adds at least one skill because of the list, or says it was no help. Needs Andy." },
+]
 
 [item.audit-permissions-allow-classifier-bypassing-rules]
 title = "Audit `permissions.allow` for classifier-bypassing rules"
 kind = "feature"
+origin = "TODO.md:352"
 parent = "area-trustmap-follow-ups"
+done_when = [
+  { id = "finds", text = "The digest reports allow rules that end in a wildcard after an interpreter, such as python3 -c, in every settings file Claude Code reads and not only settings.json (one fixture per file)." },
+  { id = "proposes-only", text = "It prints the rule and the file and removes nothing without a yes (test that no file changed)." },
+]
 
 [item.classify-foreign-environment-entries-by-slot]
 title = "Classify foreign environment entries by slot, and flag collisions"
 kind = "feature"
+origin = "TODO.md:353"
 parent = "area-trustmap-follow-ups"
+done_when = [
+  { id = "conflicts", text = "--json includes provenance.conflicts, pairing each proposal with an existing entry for the same slot. A fixture for each of Trusted repo, Primary use of Claude Code and Source control gives one conflict." },
+  { id = "kept", text = "Existing entries stay exactly as written (byte comparison in the test)." },
+]
 
 [item.fold-worktree-cwds-into-their-parent]
 title = "Fold worktree cwds into their parent project"
 kind = "feature"
+origin = "TODO.md:354"
 parent = "area-trustmap-follow-ups"
+notes = "Largely built, found 2026-12-29: cartographer_project() in plugins/session-cartographer/hooks/common.sh resolves a worktree to its parent, with the test above. Whether trust-digest.js uses the same rule was not checked."
+done_when = [
+  { id = "attributed", text = "An event from a linked worktree gets the parent repository's project name (tests/unit/worktree-project-attribution.test.js)." },
+  { id = "trust-digest", text = "trust-digest.js counts a worktree's transcripts under the parent project, and a deleted worktree is not reported as a deleted project (unit test)." },
+]
 
 [item.test-that-every-script-skill-references]
 title = "Test that every script a skill references exists under the plugin root"
 kind = "feature"
+origin = "TODO.md:355"
 parent = "area-trustmap-follow-ups"
+done_when = [
+  { id = "missing-fails", text = "A unit test collects every scripts/ path named in a plugin skill and fails when one is absent under plugins/session-cartographer/. Removing a referenced script from a fixture makes it fail." },
+]
 
 [item.reconsider-git-overleaf-com-org-grouping]
 title = "Reconsider the `git.overleaf.com` org grouping"
 kind = "feature"
+origin = "TODO.md:356"
 parent = "area-trustmap-follow-ups"
+done_when = [
+  { id = "host-rule", text = "Two Overleaf remotes with different ids are reported as one host and not as two organisations; GitHub grouping is unchanged (unit test in the trust-digest suite)." },
+]
 
 # ---- Memory research — borrowable ideas + benchmark context (added 2026-04-24) ----
 
@@ -160,60 +261,117 @@ parent = "area-trustmap-follow-ups"
 title = "Memory research — borrowable ideas + benchmark context"
 kind = "area"
 notes = "TODO.md section, dated 2026-04-24."
+done_when = [
+  { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan." },
+]
 
 [item.stored-block-reconstruction-independent-transcript-ttl]
 title = "Stored-block reconstruction independent of transcript TTL"
 kind = "feature"
+origin = "TODO.md:371"
+relates = ["trace-decay-distill-before-transcript-ttl", "transcript-expiry-countdown"]
 parent = "area-memory-research-borrowable-ideas"
-notes = "TODO.md: Borrowable ideas from Funes (huggingface/funes)."
+notes = "TODO.md: Borrowable ideas from Funes (huggingface/funes). Urgency on this Mac is low: cleanupPeriodDays is 365 in the user settings, and 534 of 3,279 transcripts were older than 31 days on 2026-12-29. It matters for people on the default setting. Overlaps trace-decay-distill-before-transcript-ttl."
+done_when = [
+  { id = "reads-without-file", text = "With its transcript removed from a fixture, get returns the turn's stored text and says it came from the index." },
+  { id = "original-first", text = "When the transcript exists, get uses it (same test)." },
+]
 
 [item.source-adapter-boundary]
 title = "Source-adapter boundary"
 kind = "feature"
+origin = "TODO.md:372"
 parent = "area-memory-research-borrowable-ideas"
-notes = "TODO.md: Borrowable ideas from Funes (huggingface/funes)."
+notes = "TODO.md: Borrowable ideas from Funes (huggingface/funes). Four or more readers exist now (hermes-source.js, cursor-source.js, the Codex awk reader and Antigravity)."
+done_when = [
+  { id = "one-interface", text = "Codex, Hermes and Cursor history are read through one interface that lists sources, gives each a signature and returns turns. One contract test runs against all three." },
+  { id = "same-turns", text = "Turn ids for the existing fixtures are identical before and after." },
+]
 
 [item.progressive-text-tool-tool-result-indexing]
 title = "Progressive text/tool/tool-result indexing"
 kind = "feature"
+origin = "TODO.md:373"
 parent = "area-memory-research-borrowable-ideas"
 notes = "TODO.md: Borrowable ideas from Funes (huggingface/funes)."
+done_when = [
+  { id = "order", text = "A first index stores messages first, tool calls second and tool results last, within a set time limit (test with a small limit)." },
+  { id = "honest-status", text = "When a later stage did not finish, status says which one, and the next run resumes there (same test)." },
+]
 
 [item.temporal-reasoning-since-before-filters-recency]
 title = "Temporal reasoning — `--since` / `--before` filters + recency-aware ranking"
 kind = "feature"
+origin = "TODO.md:392"
 parent = "area-memory-research-borrowable-ideas"
-notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb). The filters and recency weighting shipped earlier on both engines. Checked 2026-12-28: the portable CLI ignored UTC offsets in records and in absolute bounds; fixed on local branch fix/cli-timestamp-offsets, not landed."
+notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb). The filters and recency weighting shipped earlier on both engines. Checked 2026-12-28: the portable CLI ignored UTC offsets in records and in absolute bounds; fixed on local branch fix/cli-timestamp-offsets, not landed. Correction 2026-12-29: f352b6c is on main, so the offset fix has landed. It is in the Unreleased part of CHANGELOG.md. The item looks complete apart from a recorded check."
+done_when = [
+  { id = "filters", text = "--since and --before return the same records on both engines for a fixture that includes UTC offsets." },
+  { id = "relative-words", text = "\"last week\" and \"yesterday\" work as a since value in the recall tool (unit test)." },
+  { id = "temporal-cases", text = "The labelled queries that depend on time are scored with and without recency weighting, and the numbers are in docs/SCORING.md." },
+]
+
+[[item.temporal-reasoning-since-before-filters-recency.receipt]]
+kind = "commit"
+ref = "f352b6c"
+at = 2026-12-28
+by = "agent"
+note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
 
 [item.delta-serving-track-what-remember-already]
 title = "Delta serving: send only results `/remember` has not already returned this session"
 kind = "feature"
+origin = "TODO.md:393"
 parent = "area-memory-research-borrowable-ideas"
-notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb)."
+notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb). Built, found 2026-12-29: scripts/cartographer-search.sh has --all and --reset-served, and the recall tool has include_seen. Only the measurement is missing."
+done_when = [
+  { id = "hides-seen", text = "A second recall in one session leaves out results already returned, and --all brings them back (unit test)." },
+  { id = "cost", text = "The tokens saved in repeated recalls are measured over a week of real calls and recorded here." },
+]
 
 [item.u-curve-context-assembly-when-remember]
 title = "U-curve context assembly: strongest results at the start and end of the returned block"
 kind = "feature"
+origin = "TODO.md:394"
 parent = "area-memory-research-borrowable-ideas"
-notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb)."
+notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb). The benefit is a claim from another project and has not been tested here."
+done_when = [
+  { id = "measured", text = "On at least 30 labelled questions, an agent answers from the same ten results in ranked order and with the strongest first and last. The order is adopted only if answers improve; the result is recorded here either way." },
+]
 
 [item.phantom-detection-when-remember-query-mentions]
 title = "Phantom detection: flag a query about something Cartographer holds nothing on"
 kind = "feature"
+origin = "TODO.md:395"
 parent = "area-memory-research-borrowable-ideas"
-notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb)."
+notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb). Partly built, found 2026-12-29: cartographer-search.sh detects unknown event ids and file paths on empty portable results only. knowledge-gaps.jsonl does not exist, so it has never recorded one."
+done_when = [
+  { id = "says-nothing-found", text = "A query naming something no record mentions returns \"nothing recorded about X\" in place of weak matches, on both engines (fixture)." },
+  { id = "no-false-gap", text = "On the labelled queries with known answers, it never says that (scripts/eval-search.js)." },
+]
 
 [item.pain-signals-emotional-valence-auto-memory]
 title = "Pain signals + emotional valence on auto-memory feedback entries"
 kind = "feature"
+origin = "TODO.md:396"
 parent = "area-memory-research-borrowable-ideas"
-notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb)."
+notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb). Test before building: ordinary recall may already do this."
+done_when = [
+  { id = "repeat-shown", text = "A question about an approach that a feedback memory records as failed returns that memory in the first three results (five labelled cases from existing memories)." },
+  { id = "decision", text = "If those five cases already pass, close this without a new field." },
+]
 
 [item.knowledge-update-edges-when-memory-contradicted]
 title = "Knowledge-update edges: mark a memory as superseded or contradicted"
 kind = "feature"
+origin = "TODO.md:397"
+relates = ["supersession-resolution-inside-pass"]
 parent = "area-memory-research-borrowable-ideas"
-notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb)."
+notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb). Partly present: scripts/backfill-codex-memories.js writes supersedes for Codex memories. Shares its core with supersession-resolution-inside-pass."
+done_when = [
+  { id = "marked", text = "A record can name the record it replaces, and recall ranks the replaced one lower and labels it (fixture, both engines)." },
+  { id = "kept", text = "The replaced record still opens by id." },
+]
 
 # ---- Topic tracks — the missing pyramid layer (added 2026-08-14) ----
 
@@ -221,37 +379,73 @@ notes = "TODO.md: Borrowable ideas from MenteDB (nambok/mentedb)."
 title = "Topic tracks — the missing pyramid layer"
 kind = "area"
 notes = "TODO.md section, dated 2026-08-14."
+done_when = [
+  { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan." },
+]
 
 [item.carto-tracks-slug-md-capped-at]
 title = "`.carto/tracks/<slug>.md`, capped at ~20 files"
 kind = "feature"
+origin = "TODO.md:429"
 parent = "area-topic-tracks-missing-pyramid"
+done_when = [
+  { id = "regenerates", text = "Deleting .carto/tracks and running the pass recreates at most 20 files, each within its length limit and with links that open real events." },
+  { id = "useful", text = "For five questions about a topic's history, an agent answers from the track with fewer tool calls than from recall. Record both counts." },
+]
 
 [item.topic-selection-via-cohesion-filter]
 title = "Topic selection via the cohesion filter"
 kind = "feature"
+origin = "TODO.md:430"
+relates = ["topics-facet-explorer", "stopword-model-refinement"]
 parent = "area-topic-tracks-missing-pyramid"
+notes = "Same method as step 3 of topics-facet-explorer; build it once."
+done_when = [
+  { id = "labels", text = "On this corpus the filter returns topic names, and Andy or an agent marks at least 15 of the first 20 as real topics. The list is saved beside the result." },
+]
 
 [item.dream-pass-that-runs-cadence-not]
 title = "A dream pass that runs on a cadence, not on every session end"
 kind = "feature"
+origin = "TODO.md:431"
+depends_on = ["carto-tracks-slug-md-capped-at"]
+relates = ["guard-scheduling"]
 parent = "area-topic-tracks-missing-pyramid"
+notes = "Its scheduling question is the same as guard-scheduling."
+done_when = [
+  { id = "cadence", text = "The pass runs weekly or nightly without a session being open and records when it last ran." },
+  { id = "no-change", text = "A run with no new events rewrites no files (test)." },
+]
 
 [item.supersession-resolution-inside-pass]
 title = "Supersession resolution inside the pass"
 kind = "feature"
+origin = "TODO.md:432"
+depends_on = ["carto-tracks-slug-md-capped-at"]
 parent = "area-topic-tracks-missing-pyramid"
+notes = "Overlaps knowledge-update-edges-when-memory-contradicted and the contradiction part of reconciliation-findings-part-nothing-does-today."
+done_when = [
+  { id = "both-linked", text = "For a fixture with two contradictory events, the track states the later claim and links both." },
+]
 
 [item.read-file-shaped-entry-point]
 title = "A `read_file`-shaped entry point"
 kind = "feature"
+origin = "TODO.md:433"
+depends_on = ["carto-tracks-slug-md-capped-at"]
 parent = "area-topic-tracks-missing-pyramid"
+done_when = [
+  { id = "opens", text = "/remember with a track's name prints that file; an unknown name lists the nearest names (unit test)." },
+]
 
 # ---- Explorer UI ----
 
 [item.area-explorer-ui]
 title = "Explorer UI"
 kind = "area"
+done_when = [
+  { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan." },
+]
 
 [item.internals-recall-origin]
 title = "Internals: who started recall, per agent"
@@ -266,27 +460,53 @@ closed = { resolution = "done", at = 2026-11-27, by = "agent" }
 [item.image-wall-image-s-size-ignores]
 title = "Image wall: an image's size ignores its rotation flag"
 kind = "feature"
+origin = "TODO.md:440"
 parent = "area-explorer-ui"
+notes = "Confirmed open 2026-12-29: explorer/server/image-probe.js has no orientation handling."
+done_when = [
+  { id = "orientation", text = "imageDimensions returns the displayed size for a JPEG and a PNG with a rotation flag (unit test, one fixture each)." },
+  { id = "card", text = "In the Explorer, a rotated portrait gets a portrait place and size label (screenshot)." },
+]
 
 [item.facet-brushing]
 title = "Facet brushing"
 kind = "feature"
+origin = "TODO.md:441"
 parent = "area-explorer-ui"
+done_when = [
+  { id = "hover", text = "Pointing at or focusing a facet pill shrinks the non-matching results to thin bars and leaves the page height unchanged (browser test measures it)." },
+  { id = "keyboard", text = "The same works by keyboard focus, and with reduced motion there is no animation (browser test)." },
+]
 
 [item.contrast-audit]
 title = "Contrast audit"
 kind = "feature"
+origin = "TODO.md:442"
 parent = "area-explorer-ui"
+notes = "Greys still under the floor on 2026-12-29: TranscriptViewer.jsx 15 uses, SearchInput.jsx 6, ReleaseTrains.jsx 5, and others."
+done_when = [
+  { id = "eight-to-one", text = "A script computes contrast for all readable text on each Explorer page, at 1440 and 390 px wide, and reports nothing under 8:1. It runs in the Explorer checks." },
+]
 
 [item.loading-skeletons-instead-text-spinners]
 title = "Loading skeletons instead of text spinners"
 kind = "feature"
+origin = "TODO.md:443"
 parent = "area-explorer-ui"
+done_when = [
+  { id = "no-jump", text = "While search, timeline and session pages load, placeholders hold the space and the layout does not move when data arrives (browser test measures positions before and after)." },
+]
 
 [item.infinite-scroll-auto-load-scroll-vs]
 title = "Infinite scroll: load on scroll instead of a show-more button"
 kind = "feature"
+origin = "TODO.md:444"
 parent = "area-explorer-ui"
+notes = "Partly there: Search.jsx already loads more on keyboard movement near the bottom and keeps a \"show more\" button."
+done_when = [
+  { id = "loads", text = "Scrolling near the end of search results loads the next page, once per page (browser test)." },
+  { id = "reachable", text = "The end of the page stays reachable, and going back returns to the same position (browser test)." },
+]
 
 [item.error-boundary]
 title = "Error boundary"
@@ -297,7 +517,12 @@ closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked
 [item.transcript-match-display]
 title = "Transcript match display"
 kind = "feature"
+origin = "TODO.md:446"
 parent = "area-explorer-ui"
+notes = "Origin is TODO.md. Whether raw JSON still appears was not checked in the running Explorer."
+done_when = [
+  { id = "readable", text = "A search that matches inside a transcript shows the message text and speaker, never raw JSON, for Claude and Codex (browser or unit test with one fixture each)." },
+]
 
 # ---- Session flow map (`/flow` and the pane, added 2026-11-13) ----
 
@@ -306,126 +531,221 @@ title = "Session flow map"
 kind = "area"
 docs = ["docs/FLOW_MAP.md"]
 notes = "The Explorer Flow map and live desktop pane shipped in v0.9.0 (a86a872). The Explorer center node shows context fill at the selected replay moment, including below 70% and on narrow maps."
+done_when = [
+  { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan." },
+]
 
 [item.slot-ribbon-controls-have-not-been]
 title = "The slot ribbon and its controls have not been seen in the app"
 kind = "feature"
+origin = "TODO.md:454"
 parent = "area-session-flow-map"
-notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`). Built for Andy's request of 2026-11-14, quoted in TODO.md: \"make the ribbon blocks clickable to filter by station\"."
+done_when = [
+  { id = "seen", text = "In the desktop app, pressing the control under a block filters the feed to that station and pressing it again clears it. A screenshot of each state is saved. Needs the desktop app." },
+]
 
 [item.decide-lot-map-s-own-drawing]
 title = "Decide: lot-map's own drawing"
 kind = "decision"
+origin = "TODO.md:455"
+relates = ["decide-options"]
 parent = "area-session-flow-map"
-notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`). Removing it would also retire six of the 18 options in decide-options."
+done_when = [
+  { id = "ruling", text = "Andy keeps or removes the older lot-map drawing, about 2,100 lines used only by a terminal picture that no terminal shows today. Needs Andy." },
+]
 
 [item.decide-options]
 title = "Decide: the options"
 kind = "decision"
+origin = "TODO.md:456"
+depends_on = ["decide-lot-map-s-own-drawing"]
 parent = "area-session-flow-map"
 notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+done_when = [
+  { id = "ruling", text = "Each of the 18 options is marked keep or remove, with a reason. Needs Andy." },
+  { id = "documented", text = "The options left are the ones the plugin manifest lists, and each changes something visible." },
+]
 
 [item.terminal-s-claude-2-1-277]
 title = "The terminal's `claude` (2.1.277 on this Mac) refuses the pane's module"
 kind = "feature"
+origin = "TODO.md:457"
 parent = "area-session-flow-map"
-notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`). The version in the title is old. The terminal on this Mac had Claude 2.1.340 on 2026-12-29."
+done_when = [
+  { id = "retested", text = "The probe in TODO.md is repeated on the terminal Claude installed now, and the result is recorded with its version: the pane loads, or it is refused and the other hooks still run." },
+]
 
 [item.one-copy-drawing-too-many]
 title = "One copy of the drawing too many"
 kind = "feature"
+origin = "TODO.md:458"
 parent = "area-session-flow-map"
-notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`). The copies were still byte-identical on 2026-12-29."
+done_when = [
+  { id = "one-copy", text = "The pane imports explorer/shared/flowmap and the copies, the sync script and the drift test are gone; the pane still draws in the desktop app. If the import is refused, record that and close." },
+]
 
 [item.ring-memory-what-recall-backed-by]
 title = "A ring on Memory for what recall is backed by"
 kind = "feature"
+origin = "TODO.md:459"
 parent = "area-session-flow-map"
-notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`). Owner's words, 2026-11-14, quoted in TODO.md: \"this is the gateway into explorer (and even the ram cache.... maybe we shoudl a sizable ring around memorty if session carto is installed and bigger if turbo is on\"."
+done_when = [
+  { id = "states", text = "The ring on Memory differs for Explorer not answering, Explorer answering, and Turbo warm (unit test for each state)." },
+  { id = "seen", text = "Andy sees the three states in the app and says whether the sizes read as intended. Needs Andy." },
+]
 
 [item.not-measured]
 title = "Not measured"
 kind = "feature"
+origin = "TODO.md:460"
 parent = "area-session-flow-map"
-notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`). The title comes from a TODO.md heading. It means: contrast not yet measured for the app's link and accent colours."
+done_when = [
+  { id = "measured", text = "The contrast of the app's link blue and of its accent on a running row is computed from a saved capture, light and dark, and recorded in docs/FLOW_MAP.md. Text under 8:1 is fixed or reported to the app's owner." },
+]
 
 [item.folded-row-links-newest-call-only]
 title = "A folded row links to its newest call only"
 kind = "feature"
+origin = "TODO.md:461"
 parent = "area-session-flow-map"
 notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+done_when = [
+  { id = "edit-link", text = "A folded row that contains an edit links to that edit's review even when a read came later (unit test)." },
+  { id = "no-empty", text = "A file outside the Explorer's folder shows no review link, or one that says why it cannot open (unit test)." },
+]
 
 [item.your-screen-background-task-reported-are]
 title = "\"Your screen\" and \"background task reported\" are English only"
 kind = "feature"
+origin = "TODO.md:462"
 parent = "area-session-flow-map"
 notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+done_when = [
+  { id = "translated", text = "Both phrases exist in the six other languages in text.ts, and a test fails when a phrase is missing from any language. A speaker checks each translation, or it is marked unreviewed." },
+]
 
 [item.pane-s-old-one-row-ribbon]
 title = "The pane's old one-row ribbon (`ribbonPicture` in `hubview.ts`) is no longer drawn"
 kind = "feature"
+origin = "TODO.md:463"
 parent = "area-session-flow-map"
-notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`). Confirmed 2026-12-29: only its test uses it."
+done_when = [
+  { id = "removed", text = "ribbonPicture and its test are deleted, and the plugin tests pass." },
+]
 
 [item.explorer-s-flow-ribbon-does-not]
 title = "The Explorer's `/flow` ribbon does not filter"
 kind = "feature"
+origin = "TODO.md:464"
+relates = ["slot-ribbon-controls-have-not-been"]
 parent = "area-session-flow-map"
 notes = "TODO.md: the pane (`plugins/session-cartographer/hooks/carto-flow`)."
+done_when = [
+  { id = "filters", text = "Pressing a block on the /flow ribbon filters the feed to that station, works from the keyboard and clears on a second press (tests/browser/session-map.cjs)." },
+]
 
 [item.board-layout-still-reads-session-old]
 title = "The Board layout still reads the session the old way"
 kind = "feature"
+origin = "TODO.md:468"
+relates = ["levels-detail-board-layout-tape"]
 parent = "area-session-flow-map"
 notes = "TODO.md: the map page."
+done_when = [
+  { id = "same-reading", text = "The Board layout shows the same stations and directions as the ribbon for one fixture session, or the layout is removed (unit test, or its absence)." },
+]
 
 [item.your-screen-seated-browser-not-server]
 title = "\"Your screen\" is seated in the browser, not on the server"
 kind = "feature"
+origin = "TODO.md:469"
 parent = "area-session-flow-map"
-notes = "TODO.md: the map page."
+notes = "TODO.md: the map page. Still open 2026-12-29: seatScreen is in explorer/shared/flowmap/kinds.js:187."
+done_when = [
+  { id = "server", text = "/api/flowmap names the Your screen station, and the page no longer moves calls itself (unit test on the response)." },
+  { id = "codex-names", text = "Codex's names for browser and computer tools go to the same station (fixture)." },
+]
 
 [item.lot-map-s-live-motion-gone]
 title = "lot-map's live motion is gone from the main view"
 kind = "feature"
+origin = "TODO.md:470"
 parent = "area-session-flow-map"
 notes = "TODO.md: the map page."
+done_when = [
+  { id = "ruling", text = "Andy watches a live session on the main view and says whether the lost motion is missed. If yes, name which of the pulses, clock hands and subagent orbit returns; if no, drop it. Needs Andy." },
+]
 
 [item.arrivals-at-one-station-are-not]
 title = "Arrivals at one station are not fanned out round its rim"
 kind = "feature"
+origin = "TODO.md:471"
 parent = "area-session-flow-map"
 notes = "TODO.md: the map page."
+done_when = [
+  { id = "separate", text = "At 64 px, five arrivals at one station can be told apart, the ribbon marks the current moment, and under 32 px the arrowhead is smaller than the gap it sits in (captures at 64, 32 and 24 px, checked by eye)." },
+]
 
 [item.decide-small-form]
 title = "Decide: the small form"
 kind = "decision"
+origin = "TODO.md:472"
 parent = "area-session-flow-map"
-notes = "TODO.md: the map page."
+notes = "TODO.md: the map page. Nothing outside the comparison page draws the hub small yet, so this can wait until something does."
+done_when = [
+  { id = "ruling", text = "Andy picks the small drawing for the place that will use it, after seeing the candidates move at that size. The choice and size are recorded in docs/FLOW_MAP.md. Needs Andy." },
+]
 
 [item.files-station-name-notes-as-their]
 title = "Files station: name notes as their own subtypes"
 kind = "feature"
+origin = "TODO.md:473"
+relates = ["p1-documents-as-reviewable-work"]
 parent = "area-session-flow-map"
 notes = "TODO.md: the map page."
+done_when = [
+  { id = "subtypes", text = "Image and Markdown calls are named as such in the row and in the Files count (unit test)." },
+  { id = "links", text = "An image row opens the image wall at that image, and a Markdown row opens the document preview (browser test)." },
+]
 
 [item.levels-detail-board-layout-tape]
 title = "Levels of detail, a board layout and a tape"
 kind = "feature"
+origin = "TODO.md:474"
 parent = "area-session-flow-map"
-notes = "TODO.md: the map page."
+notes = "TODO.md: the map page. Four separate problems share this item. Any proposal to the lot-map project needs Andy's yes first, as TODO.md says."
+done_when = [
+  { id = "tape", text = "Pressing a mark on the tape opens that call (browser test)." },
+  { id = "incremental", text = "Following a live session reads only new transcript lines (test counts bytes read on the second poll)." },
+  { id = "steady", text = "Replaying frames does not restart the hub's animation (browser test)." },
+]
 
 [item.portrait-head-profile-shelved]
 title = "Portrait (head in profile) is shelved"
 kind = "feature"
+origin = "TODO.md:475"
 parent = "area-session-flow-map"
-notes = "TODO.md: the map page."
+notes = "TODO.md: the map page. TODO.md calls it shelved. It is recorded work, not a task, so it may not belong among open items."
+done_when = [
+  { id = "keep-or-delete", text = "Andy says whether portrait.js stays as a comparison on the Sizes and Directions pages or is deleted. Needs Andy." },
+]
 
 [item.codex-subagent-threads]
 title = "Codex subagent threads"
 kind = "feature"
+origin = "TODO.md:476"
 parent = "area-session-flow-map"
 notes = "TODO.md: the map page."
+done_when = [
+  { id = "joined", text = "A Codex parent session's map shows its subagent threads as Claude's are shown, joined by the parent id in the rollout and never by time (fixture with one parent and two children)." },
+]
 
 [item.tests-page]
 title = "Tests for the page"
@@ -439,31 +759,60 @@ closed = { resolution = "done", at = 2026-11-24, by = "agent", reason = "The v0.
 [item.area-search]
 title = "Search"
 kind = "area"
+done_when = [
+  { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan." },
+]
 
 [item.stemming-lemmatization]
 title = "Stemming / lemmatization"
 kind = "feature"
+origin = "TODO.md:496"
 parent = "area-search"
+done_when = [
+  { id = "one-entry", text = "Autocomplete shows one entry for refactor, refactored and refactoring, and choosing it finds all three (unit test)." },
+  { id = "no-loss", text = "hit@5 on the labelled queries is no lower, and indexing time is recorded before and after." },
+]
 
 [item.stopword-model-refinement]
 title = "Stopword model refinement"
 kind = "feature"
+origin = "TODO.md:497"
+relates = ["topic-selection-via-cohesion-filter", "topics-facet-explorer"]
 parent = "area-search"
+notes = "The cohesion filter in topics-facet-explorer may solve this; try that first."
+done_when = [
+  { id = "less-noise", text = "For 20 common queries, the related-terms list is labelled useful or noise before and after. The share of noise falls and the labels are saved." },
+]
 
 [item.list-types]
 title = "`--list-types`"
 kind = "feature"
+origin = "TODO.md:498"
 parent = "area-search"
+notes = "Not built 2026-12-29. The facts census already counts events by type, so check whether that answers the need before adding a flag."
+done_when = [
+  { id = "lists", text = "cartographer-search.sh --list-types prints each event type in the logs with its count, and matches a fixture." },
+]
 
 [item.wildcard-expansion-feedback]
 title = "Wildcard expansion feedback"
 kind = "feature"
+origin = "TODO.md:499"
 parent = "area-search"
+done_when = [
+  { id = "count", text = "A wildcard query says how many terms it matched and whether the list was cut, on the command line and in the Explorer (unit test)." },
+]
 
 [item.phrase-matching]
 title = "Phrase matching"
 kind = "feature"
+origin = "TODO.md:500"
+relates = ["ordered-bigram-phrases", "query-rewrite"]
 parent = "area-search"
+notes = "Ordered word pairs were tried and reverted: no gain on 9 queries and 33% slower indexing. A new attempt needs a different method."
+done_when = [
+  { id = "diff-shape", text = "\"diff shape\" returns a right answer in the first five, where it returned none, hit@5 on the other labelled queries is no lower, and indexing takes no more than 10% longer." },
+]
 
 [item.eval-matcher-fix-shipped]
 title = "Eval matcher fix"
@@ -480,12 +829,24 @@ closed = { resolution = "done", at = 2026-10-17, by = "agent", reason = "Checked
 [item.query-rewrite]
 title = "Query rewrite"
 kind = "feature"
+origin = "TODO.md:517"
+relates = ["phrase-matching"]
 parent = "area-search"
+notes = "TODO.md says it builds on phrase-matching, which has no working method yet."
+done_when = [
+  { id = "measured", text = "Synonym expansion is scored on the labelled queries and the ten recall misses. It is kept only if hit@5 rises without a loss on exact-name queries." },
+]
 
 [item.transcript-bm25-speed-vs-recall-tradeoff]
 title = "Transcript BM25 speed vs recall tradeoff"
 kind = "feature"
+origin = "TODO.md:518"
 parent = "area-search"
+notes = "Written before conversation turns were indexed, so its premise may be out of date."
+done_when = [
+  { id = "still-needed", text = "Count how often a used result came only from the transcript search over 30 days. If close to none, record that and close." },
+  { id = "faster", text = "If needed: a query found only in transcripts returns in under 2 s on this corpus and still finds the known case (\"facets\")." },
+]
 
 [item.turn-off-local-turbo-holdout-once]
 title = "Turn off the local Turbo holdout once the CLI cohort reaches 50"
@@ -496,11 +857,50 @@ closed = { resolution = "done", at = 2026-09-24, by = "agent", reason = "Checked
 [item.live-remember-precision-pass-from-explicit]
 title = "Live `/remember` precision pass from explicit-use evidence"
 kind = "feature"
+origin = "TODO.md:520"
+spec = "docs/RECALL_PRECISION_PASS.md"
 parent = "area-search"
+notes = "Measured 2026-12-29: 15,417 of 36,735 rows in session-milestones.jsonl are plan items describing 1,711 items, because the id in scripts/roadmap-source.js includes line numbers. In five recalls these copies took 7 to 9 of ten slots."
+done_when = [
+  { id = "one-slot", text = "The five queries in the spec return each plan item at most once, on both engines." },
+  { id = "no-copies", text = "Moving lines in a plan writes no new rows; changing an item's title writes one (tests/unit/roadmap-source.test.js)." },
+  { id = "no-loss", text = "hit@5 on the ten recall misses and the labelled queries is no lower than a baseline run at the same time." },
+  { id = "ownership-query", text = "\"another agent checked in my changes\" returns a commit in the first five." },
+]
+
+[[item.live-remember-precision-pass-from-explicit.receipt]]
+kind = "commit"
+ref = "7186317"
+at = 2026-12-09
+by = "agent"
+note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
+
+[[item.live-remember-precision-pass-from-explicit.receipt]]
+kind = "commit"
+ref = "3139d1d"
+at = 2026-12-09
+by = "agent"
+note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
+
+[[item.live-remember-precision-pass-from-explicit.receipt]]
+kind = "commit"
+ref = "5b3d8ca"
+at = 2026-12-09
+by = "agent"
+note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
+
+[[item.live-remember-precision-pass-from-explicit.receipt]]
+kind = "commit"
+ref = "4040f9d"
+at = 2026-12-09
+by = "agent"
+note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
 
 [item.recall-producer-opt-in]
 title = "Per-query opt-in to recall an excluded producer's records"
 kind = "feature"
+origin = "TODO.md:38"
+spec = "docs/RECALL_PRODUCER_OPT_IN.md"
 parent = "area-search"
 asked = "Andy, 2026-12-09, after Hermes was measured and the exclusion setting was built: \"Right, for day to day use maybe we need n opt-in? Backlog that, add exclusion.\""
 notes = "Since 5b3d8ca, recall.exclude_providers = [\"hermes\"] in the user config leaves Hermes records (molts, learnings, cron output, Hermes turns) out of every recall, on both engines. Replayed 123 calls with an explicitly used result: MRR 0.337 kept, 0.336 excluded, so day-to-day recall loses nothing measurable. What it loses is the question only Hermes answers: what FrakBot itself wrote or concluded. Today the only way back is CARTOGRAPHER_EXCLUDE_PROVIDERS= on one CLI call, which Turbo does not see because it reads the config, and the MCP recall tool has no way to say it. Detail in TODO.md."
@@ -516,126 +916,249 @@ kind = "measurement"
 phase = "v0-11-0"
 parent = "area-search"
 asked = "Andy, 2026-12-10: \"Cartographer retrieval bake-off. Take 10 real recall misses and compare BM25, vectors, and fusion on whether the right original session makes the top five. Use Junglivity as the first case: a hit on the lookup itself scores zero. No tuning until the baseline is scored.\""
-notes = "Baseline scored 2026-12-10 with scripts/bakeoff-recall-misses.js on 10 labeled misses from the 2026-12-09 abandonment coding. hit@5 as of each call (issued filters): bm25 3, vectors 5, fusion 5; query alone: 4 / 4 / 5; against today's corpus 1 / 1 / 1, because later sessions on the same topic bury the origin. No lookup record reached any top five. Labels, per-case ranks and caveats stay in the private report under .carto/reports/bakeoff-2026-12-10/. First tuning arm run 2026-12-10 evening on branch feat/bakeoff-semantic-weight (664b60e): semantic ladder RRF weight 2 (fusion-sw2), beside a rerun baseline. issued hit@5 fusion 6 vs fusion-sw2 5, MRR@50 0.375 vs 0.435 (D 4 -> 1, C 4 -> 10). Within noise on ten cases; not adopted, the knob defaults to 1. The rerun baseline itself drifted from the morning (fusion issued 5 -> 6, G off the top 50), so each arm reruns its baseline in the same run. Detail in TODO.md. Second arm run 2026-12-28 on local branch eval/bakeoff-tuning-arm-2: one record per session (fusion-ses1). hit@5 against rerun fusion: issued 6 vs 5, open 5 vs 5, today 0 vs 0. It would have hidden 280 of 830 explicitly used records. Not adopted."
+notes = "Baseline scored 2026-12-10 with scripts/bakeoff-recall-misses.js on 10 labeled misses from the 2026-12-09 abandonment coding. hit@5 as of each call (issued filters): bm25 3, vectors 5, fusion 5; query alone: 4 / 4 / 5; against today's corpus 1 / 1 / 1, because later sessions on the same topic bury the origin. No lookup record reached any top five. Labels, per-case ranks and caveats stay in the private report under .carto/reports/bakeoff-2026-12-10/. First tuning arm run 2026-12-10 evening on branch feat/bakeoff-semantic-weight (664b60e): semantic ladder RRF weight 2 (fusion-sw2), beside a rerun baseline. issued hit@5 fusion 6 vs fusion-sw2 5, MRR@50 0.375 vs 0.435 (D 4 -> 1, C 4 -> 10). Within noise on ten cases; not adopted, the knob defaults to 1. The rerun baseline itself drifted from the morning (fusion issued 5 -> 6, G off the top 50), so each arm reruns its baseline in the same run. Detail in TODO.md. Second arm run 2026-12-28 on local branch eval/bakeoff-tuning-arm-2: one record per session (fusion-ses1). hit@5 against rerun fusion: issued 6 vs 5, open 5 vs 5, today 0 vs 0. It would have hidden 280 of 830 explicitly used records. Not adopted. 2026-12-29: both criteria look covered by evidence on main (the replay in scripts/bakeoff-recall-misses.js and the second arm in e432397). Left open for Andy."
 done_when = [
   { id = "baseline", text = "Ten real misses, each labeled with its original session from transcript evidence, scored on BM25, vectors and fusion for hit@5 before any ranking change, with a hit on the lookup itself scoring zero" },
   { id = "tuning-against-baseline", text = "Any ranking or retrieval change motivated by the bake-off is rerun on the same cases and windows and reported beside the baseline" },
 ]
 
+[[item.recall-miss-retrieval-bakeoff.receipt]]
+criterion = "tuning-against-baseline"
+kind = "commit"
+ref = "e432397"
+at = 2026-12-28
+by = "agent"
+note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
+
 [item.skill-outcome-telemetry-starting-with-muriel]
 title = "Skill-outcome telemetry, starting with Muriel deltas"
 kind = "feature"
+origin = "TODO.md:526"
+relates = ["recommend-skills-plugins-from-same-corpus"]
 parent = "area-search"
+done_when = [
+  { id = "record", text = "A handoff with a structured Muriel section gives one skill_outcome record with skill, what it did, files and proof (fixture)." },
+  { id = "report", text = "A report separates skills that were only mentioned from those that changed something with proof, over 30 real days." },
+  { id = "agreed", text = "The fields are agreed with the Muriel repository and the same in both docs." },
+]
 
 # ---- Documentation ----
 
 [item.area-documentation]
 title = "Documentation"
 kind = "area"
+done_when = [
+  { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan." },
+]
 
 [item.cold-start-data-coverage-guide]
 title = "Cold start data coverage guide"
 kind = "feature"
+origin = "TODO.md:529"
 parent = "area-documentation"
+notes = "Partly written: docs/SETUP.md covers backfill near line 392. Compare that with the TODO.md text and add what is missing."
+done_when = [
+  { id = "table", text = "docs/SETUP.md has a table of what each backfill recovers and what only live hooks capture, and every script it names exists (checked by a test or by hand)." },
+]
 
 [item.doc-sync-agent]
 title = "Doc-sync agent"
 kind = "feature"
+origin = "TODO.md:530"
 parent = "area-documentation"
+notes = "Partly built: scripts/docs-list.mjs --check validates routing metadata (63 indexed, 0 errors on 2026-12-29) but does not compare docs with code. TODO.md says \"agent\"; a test may be enough."
+done_when = [
+  { id = "drift", text = "A check fails when a script, flag or setting named in the docs no longer exists; removing one from a fixture makes it fail." },
+]
 
 [item.changelog-spec]
 title = "LOG_SCHEMAS"
 kind = "feature"
+origin = "TODO.md:531"
 parent = "area-documentation"
+notes = "The title comes from TODO.md. It means: keep the type table in docs/LOG_SCHEMAS.md in step with what the hooks write."
+done_when = [
+  { id = "in-sync", text = "A test lists every event type the hooks and scripts write and fails when docs/LOG_SCHEMAS.md lacks one or names one that is gone." },
+]
 
 [item.uninstall-script-scripts-uninstall-sh]
 title = "Uninstall script (`scripts/uninstall.sh`)"
 kind = "feature"
+origin = "TODO.md:532"
 parent = "area-documentation"
+done_when = [
+  { id = "removes", text = "In a temporary home folder with a full install, the script removes the hooks, plugin copies and background services for every supported agent and leaves other settings byte-identical." },
+  { id = "keeps-logs", text = "The logs stay unless asked for by name, and a dry run prints every change first (same test)." },
+]
 
 # ---- Project Registry ----
 
 [item.area-project-registry]
 title = "Project Registry"
 kind = "area"
+done_when = [
+  { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan." },
+]
 
 [item.registry-skill]
 title = "`/registry` skill"
 kind = "feature"
+origin = "TODO.md:535"
 parent = "area-project-registry"
+notes = "Partly built: scripts/bootstrap-project-registry.js --update scans and merges. What is missing is the conversation about new and removed projects."
+done_when = [
+  { id = "new-and-gone", text = "Against a fixture folder, the skill names repositories missing from the registry and entries whose folder is gone, and asks before each change." },
+  { id = "valid", text = "The file it writes passes the registry's own check and keeps hand-written fields." },
+]
 
 [item.setup-docs-registry]
 title = "Setup docs for registry"
 kind = "feature"
+origin = "TODO.md:536"
 parent = "area-project-registry"
+notes = "Looks written, found 2026-12-29: docs/ADOPTING.md lines 147-176 and docs/BRIEFINGS.md. Check for a link from docs/SETUP.md, then close."
+done_when = [
+  { id = "answers", text = "A new user can find what the registry does, how to fill it and what happens when it is empty, linked from docs/SETUP.md." },
+]
 
 # ---- Board View (tend-cli-inspired) ----
 
 [item.area-board-view-tend-cli]
 title = "Board View (tend-cli-inspired)"
 kind = "area"
+done_when = [
+  { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan." },
+]
 
 [item.board-view-explorer]
 title = "Board view in Explorer"
 kind = "feature"
+origin = "TODO.md:542"
+depends_on = ["five-state-vocabulary-working-done-stuck"]
 parent = "area-board-view-tend-cli"
+notes = "TODO.md credits the layout to tend. Andy said on 2026-12-29 that the train page is the Explorer page in use, so check demand before building another page."
+done_when = [
+  { id = "one-row", text = "The Explorer shows one row per project with its state, last activity and age, newest first, and matches standup for the same moment (fixture)." },
+  { id = "chosen", text = "Andy uses it for a week and says whether it earns a page beside Memory and Trains. Needs Andy." },
+]
 
 [item.five-state-vocabulary-working-done-stuck]
 title = "Five-state vocabulary: working / done / stuck / waiting / idle"
 kind = "feature"
+origin = "TODO.md:549"
+relates = ["hint-line", "stale-threshold-detection", "board-view-explorer"]
+spec = "docs/WAITING_SESSIONS.md"
 parent = "area-board-view-tend-cli"
+notes = "Spec written 2026-12-29 around the waiting state, because Andy found that overnight sessions finished within an hour and then waited for a yes. On the night of 2026-12-28, four sessions sat for an hour or more on a question, two of them for over six hours (text pattern match, so approximate)."
+done_when = [
+  { id = "waiting-list", text = "Standup lists sessions that ended on a question, with the question and how long they have waited. An answered question is not listed (one fixture per kind of evidence)." },
+  { id = "overnight-replay", text = "Run on 2026-12-28 21:00 to 2026-12-29 10:00, it finds the sessions a hand-labelled list says were waiting, with at most one wrong entry." },
+  { id = "cost", text = "Standup's time with and without the list is measured over five runs each on this Mac and recorded here." },
+  { id = "useful", text = "Andy uses it for a week and says whether it found sessions that would have been missed. Needs Andy." },
+]
 
 [item.stale-threshold-detection]
 title = "Stale-threshold detection"
 kind = "feature"
+origin = "TODO.md:550"
 parent = "area-board-view-tend-cli"
+notes = "Standup already uses a 20-minute mark, and the Memory desk uses 15. Pick one number for both."
+done_when = [
+  { id = "unknown", text = "A session with no event and no transcript growth for 30 minutes is shown as unknown and not as working, in standup and the Explorer (fixture)." },
+]
 
 [item.aggregate-counters-footer]
 title = "Aggregate counters footer"
 kind = "feature"
+origin = "TODO.md:551"
 parent = "area-board-view-tend-cli"
+done_when = [
+  { id = "counts", text = "A footer gives active hours, sessions finished today and this week, and open plan items. Each number equals the facts tool's for the same dates (fixture)." },
+]
 
 [item.hint-line]
 title = "Hint line"
 kind = "feature"
+origin = "TODO.md:552"
+depends_on = ["five-state-vocabulary-working-done-stuck"]
 parent = "area-board-view-tend-cli"
+notes = "Most useful late in the evening: it can say which sessions are already waiting before anyone leaves."
+done_when = [
+  { id = "one-line", text = "Standup ends with at most one suggestion, such as two sessions waiting for an answer, and nothing when there is none to make (unit test)." },
+  { id = "off", text = "One setting turns it off (same test)." },
+]
 
 [item.td-add-equivalent-cross-project-todo]
 title = "`td add` equivalent — cross-project TODO aggregation"
 kind = "feature"
+origin = "TODO.md:553"
 parent = "area-board-view-tend-cli"
+notes = "Written before projects moved to roadmap.toml. Reading plans now matters more than reading TODO.md."
+done_when = [
+  { id = "counted", text = "The board shows the number of open plan items per project, and open TODO.md boxes where a project has no plan (fixture with one of each)." },
+]
 
 [item.live-watch-mode]
 title = "Live `watch` mode"
 kind = "feature"
+origin = "TODO.md:554"
 parent = "area-board-view-tend-cli"
+done_when = [
+  { id = "appears", text = "A new output shows without a reload, and the selection, scroll position and row order stay the same (browser test)." },
+  { id = "reconnect", text = "After the server restarts, the page says it is reconnecting and then catches up (browser test)." },
+]
 
 # ---- Topics Facet (mindmap-mcp-inspired) ----
 
 [item.area-topics-facet-mindmap-mcp]
 title = "Topics Facet (mindmap-mcp-inspired)"
 kind = "area"
+done_when = [
+  { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan." },
+]
 
 [item.topics-facet-explorer]
 title = "Topics facet in Explorer"
 kind = "feature"
+origin = "TODO.md:572"
+relates = ["topic-selection-via-cohesion-filter", "stopword-model-refinement"]
 parent = "area-topics-facet-mindmap-mcp"
+notes = "TODO.md marks this as the maintainer's pick, 2026-06-12."
+done_when = [
+  { id = "facet", text = "The Explorer shows a row of topic pills, and choosing one filters the results to events with that topic (browser test)." },
+  { id = "real-topics", text = "At least 15 of the first 20 topics are real ones, judged by Andy or an agent, with the list saved." },
+]
 
 [item.trace-decay-distill-before-transcript-ttl]
 title = "Trace-on-decay — distill before transcript TTL"
 kind = "feature"
+origin = "TODO.md:578"
+relates = ["stored-block-reconstruction-independent-transcript-ttl", "transcript-expiry-countdown"]
 parent = "area-topics-facet-mindmap-mcp"
+notes = "TODO.md says to start with stored-block reconstruction. If that works, this may not be needed."
+done_when = [
+  { id = "short-record", text = "An event whose transcript is about to expire gets a one-line record, and recall still returns something readable after the file is gone (fixture)." },
+]
 
 [item.transcript-expiry-countdown]
 title = "Transcript-expiry countdown"
 kind = "feature"
+origin = "TODO.md:579"
+relates = ["stored-block-reconstruction-independent-transcript-ttl"]
 parent = "area-topics-facet-mindmap-mcp"
+notes = "cleanupPeriodDays is 365 on this Mac, so it would rarely appear here."
+done_when = [
+  { id = "days-left", text = "A session page and a recall result show the days left when a transcript has under 14, using cleanupPeriodDays from the settings and not a fixed 30 (unit test with both values)." },
+]
 
 # ---- Co-occurrence Graph / Maneuver Map (lume-inspired) ----
 
 [item.area-co-occurrence-graph-maneuver]
 title = "Co-occurrence Graph / Maneuver Map (lume-inspired)"
 kind = "area"
+done_when = [
+  { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan." },
+]
 
 [item.project-co-activity-graph]
 title = "Project co-activity graph"
@@ -658,7 +1181,13 @@ closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked
 [item.actual-command-recipe-reconstruction]
 title = "Actual-command recipe reconstruction"
 kind = "feature"
+origin = "TODO.md:594"
 parent = "area-co-occurrence-graph-maneuver"
+notes = "Deferred on purpose, 2026-06-19, quoted in TODO.md: \"todo the actual commands; see how efficient we can be without it\"."
+done_when = [
+  { id = "needed", text = "A task shows that the co-occurrence map was not enough and the command sequence was, recorded here as the reason to start." },
+  { id = "no-secrets", text = "A sequence built from a fixture with an account id and a token contains neither." },
+]
 
 [item.wire-related-maneuvers-into-focus]
 title = "Wire `--related` + `--maneuvers` into `/focus`"
@@ -675,7 +1204,13 @@ closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked
 [item.sequence-order-edges-only-if-revisited]
 title = "Sequence/order edges (only if revisited)"
 kind = "feature"
+origin = "TODO.md:598"
+relates = ["actual-command-recipe-reconstruction"]
 parent = "area-co-occurrence-graph-maneuver"
+notes = "TODO.md marks it low priority and only if revisited."
+done_when = [
+  { id = "needed", text = "A question that needs the order of steps, and that the current map got wrong, is recorded here first. Then a fixture of tag, release, deploy gives edges in that order." },
+]
 
 # ---- Infrastructure ----
 
@@ -722,12 +1257,20 @@ kind = "bug"
 phase = "v0-11-0"
 parent = "area-infrastructure"
 asked = "Andy, 2026-12-10: \"Taking a look at how our agents are using Session Cartographer. And if you have opportunities identified, you can make those changes and likely validate that they were successful today\""
-notes = "Measured 2026-12-10 over 30 days of search-calls.jsonl: 13 of 1,389 recalls fell back to the portable CLI (median 94 s, longest 1,071 s). Six raced a cold start begun by a sibling recall in the same message, and server.log shows about 50 restarts, nearly all at a switch between agents, because Antigravity's plugin is 0.10.2 beside 0.10.3 and controllers replaced any server not exactly their own version. 2d0b0bb fixes both: a caller joins a start in flight, start.lock serializes spawns, a same-or-newer server is kept, and server.log records each replacement. Still open: three fallbacks were HTTP answers slower than the 4,000 ms budget, four followed a start killed at the 20 s ready deadline with load average 27-113, and Antigravity's installed 0.10.2 controller still replaces a 0.10.3 server until that install is updated. Remeasured 2026-12-28: 4 fallbacks in 1,501 recalls since 2026-12-10, 53-116 s each, three of them slow answers. Local branch fix/recall-fallback-under-load waits up to 12 s more for a slow answer and leaves a start loading at 20 s to finish; not landed or installed."
+notes = "Measured 2026-12-10 over 30 days of search-calls.jsonl: 13 of 1,389 recalls fell back to the portable CLI (median 94 s, longest 1,071 s). Six raced a cold start begun by a sibling recall in the same message, and server.log shows about 50 restarts, nearly all at a switch between agents, because Antigravity's plugin is 0.10.2 beside 0.10.3 and controllers replaced any server not exactly their own version. 2d0b0bb fixes both: a caller joins a start in flight, start.lock serializes spawns, a same-or-newer server is kept, and server.log records each replacement. Still open: three fallbacks were HTTP answers slower than the 4,000 ms budget, four followed a start killed at the 20 s ready deadline with load average 27-113, and Antigravity's installed 0.10.2 controller still replaces a 0.10.3 server until that install is updated. Remeasured 2026-12-28: 4 fallbacks in 1,501 recalls since 2026-12-10, 53-116 s each, three of them slow answers. Local branch fix/recall-fallback-under-load waits up to 12 s more for a slow answer and leaves a start loading at 20 s to finish; not landed or installed. Correction 2026-12-29: 6d3663d is on main, so the slow-answer fix has landed. It is Unreleased, and the installed copies are 0.11.3 without it."
 done_when = [
   { id = "join-and-keep-newer", text = "Concurrent callers share one start and a controller keeps a same-or-newer server (tests/unit/turbo-concurrent-start.test.js)" },
   { id = "no-switch-restarts", text = "With every agent on a build that has 2d0b0bb, server.log shows no replacement at an agent switch across a day of mixed Claude, Codex and Antigravity recall" },
   { id = "load-fallbacks", text = "The slow-answer and killed-start fallbacks are either removed or bounded well under the portable CLI's 20-100 s" },
 ]
+
+[[item.recall-cli-fallback-under-load.receipt]]
+criterion = "load-fallbacks"
+kind = "commit"
+ref = "6d3663d"
+at = 2026-12-28
+by = "agent"
+note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
 
 [item.plugin-copies-out-of-step-notice]
 title = "Tell the user when agents run different builds of the plugin, and update them together"
@@ -735,13 +1278,20 @@ kind = "feature"
 phase = "v0-11-0"
 parent = "area-infrastructure"
 asked = "Andy, 2026-12-10: \"So this in-sync bug has bitten us many times. Are we really committed to having the agent restart the server if the model is not correct? Alternatively, it feels like maybe we need to notify and document this issue for our end users so that they don't get bit by it as often as we have.\""
-notes = "Decided 2026-12-10 with Andy: keep replace-only-when-older (2d0b0bb) and add a notice, documentation and an update command. Built in scripts/installs.js: a copy records itself in installs.json at session start; copies that differ by release or by build are named in the session-start context, in turbo status and by the setup skill; installs.js update refreshes the others from the copy it runs in. docs/RELEASE_INSTALL.md has the section for users. A single shared runtime for all agents was set aside as a separate packaging decision."
+notes = "Decided 2026-12-10 with Andy: keep replace-only-when-older (2d0b0bb) and add a notice, documentation and an update command. Built in scripts/installs.js: a copy records itself in installs.json at session start; copies that differ by release or by build are named in the session-start context, in turbo status and by the setup skill; installs.js update refreshes the others from the copy it runs in. docs/RELEASE_INSTALL.md has the section for users. A single shared runtime for all agents was set aside as a separate packaging decision. 2026-12-29: installs.js status listed Codex, Cursor, Antigravity and Claude Code on one build, 0.11.3 e7c5973ca319, which supports seen-in-use. It still printed \"out of step\" when run from a checkout with a different build."
 done_when = [
   { id = "notice", text = "A session started while copies differ is told which copy is behind, and the notice stops once they match (tests/unit/installs.test.js, turbo-awareness-hook.test.js)" },
   { id = "update-command", text = "One command brings Antigravity, Codex and Claude Code copies to the same build and refuses to run from the older copy" },
   { id = "documented", text = "The install doc tells users to update every agent together, with the symptom and the check" },
   { id = "seen-in-use", text = "On this machine, after a day of mixed use, installs.js status lists all three agents on one build" },
 ]
+
+[[item.plugin-copies-out-of-step-notice.receipt]]
+kind = "commit"
+ref = "58045b0"
+at = 2026-12-19
+by = "agent"
+note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
 
 [item.installs-build-covers-explorer]
 title = "A copy's build counts its Explorer code and version, so update never skips a stale copy"
@@ -769,11 +1319,18 @@ note = "CI passed on 616011f"
 title = "Session viewer competitive review"
 kind = "area"
 notes = "TODO.md section, dated 2026-10-29."
+done_when = [
+  { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan." },
+]
 
 [item.compare-review-tasks-not-feature-counts]
 title = "Compare review tasks, not feature counts"
 kind = "feature"
+origin = "TODO.md:612"
 parent = "area-session-viewer-competitive-review"
+done_when = [
+  { id = "table", text = "The same tasks are done in Cartographer and at least three of the named viewers on the same synthetic sessions, with success, steps and time for each, saved in docs/. No real session content is used." },
+]
 
 # ---- Make Explorer useful: prioritized review work (2026-10-29) ----
 
@@ -781,31 +1338,68 @@ parent = "area-session-viewer-competitive-review"
 title = "Make Explorer useful: prioritized review work"
 kind = "area"
 notes = "TODO.md section, dated 2026-10-29."
+done_when = [
+  { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan." },
+]
 
 [item.p0-outcome-first-session-summary]
 title = "P0 — Outcome-first session summary"
 kind = "feature"
+origin = "TODO.md:629"
+relates = ["ia-02-summary-usefulness"]
 parent = "area-make-explorer-useful-prioritized"
+notes = "TODO.md records a first pass as built. What is open is the human check, which ia-02-summary-usefulness also asks for."
+done_when = [
+  { id = "no-raw", text = "Summary pages for ten recent sessions, Claude and Codex, show no raw JSON or wrapper text, source view included (script plus a look at each)." },
+  { id = "judged", text = "For those ten, a person reads only the summary and says what was asked, produced and left open; answers are compared with the transcript and misses listed here. Needs Andy or another reader." },
+]
 
 [item.p1-documents-as-reviewable-work]
 title = "P1 — Documents as reviewable work"
 kind = "feature"
+origin = "TODO.md:639"
 parent = "area-make-explorer-useful-prioritized"
+notes = "Partly built: docs/WORK_DESK.md describes the preview and session diff in Memory. Opening from a session card and paths outside the indexed folder were not checked."
+done_when = [
+  { id = "find-and-read", text = "From a session card, a person opens a document, reads it rendered and sees what that session changed, without the transcript (browser test)." },
+  { id = "versions", text = "The page says whether it shows the file as it is now or as it was then (browser test with a file changed later)." },
+]
 
 [item.p1-github-destinations]
 title = "P1 — GitHub destinations"
 kind = "feature"
+origin = "TODO.md:644"
 parent = "area-make-explorer-useful-prioritized"
+done_when = [
+  { id = "commit-links", text = "A recorded commit links to its GitHub page and diff when the remote has it, and says \"local only\" when it does not (fixture with both)." },
+  { id = "no-inference", text = "A pull request's state shows when it was checked, and a commit is never described as merged or deployed without evidence (unit test)." },
+]
 
 [item.p2-changes-since-my-last-review]
 title = "P2 — Changes since my last review"
 kind = "feature"
+origin = "TODO.md:649"
+relates = ["five-state-vocabulary-working-done-stuck"]
+spec = "docs/CHANGES_SINCE_REVIEW.md"
 parent = "area-make-explorer-useful-prioritized"
+notes = "Related work exists: one return point for the whole Memory desk, kept in the browser (explorer/src/hooks/useSavedFocus.js)."
+done_when = [
+  { id = "mark-is-explicit", text = "Opening, reloading and waiting leave a project's mark alone; the button moves only that project's (browser test)." },
+  { id = "no-gap", text = "An event that arrives after the page loaded and before the button is pressed appears next time (unit test)." },
+  { id = "collapsed", text = "Ten edits of one file and three runs of one check show as two rows (fixture)." },
+  { id = "same-lists", text = "The page and the command give the same lists for one fixture." },
+  { id = "morning", text = "Andy uses it after an overnight run and says what was missing. Needs Andy." },
+]
 
 [item.p2-keep-useful-outputs]
 title = "P2 — Keep useful outputs"
 kind = "feature"
+origin = "TODO.md:653"
 parent = "area-make-explorer-useful-prioritized"
+done_when = [
+  { id = "survives", text = "A scratch file the person chose to keep still opens after its original is deleted, with its first path, checksum and session (test)." },
+  { id = "only-chosen", text = "Nothing is copied without that choice, and a second version is kept beside the first with neither called final (same test)." },
+]
 
 # ---- Interaction audit follow-through (2026-10-29) ----
 
@@ -814,6 +1408,9 @@ title = "Interaction audit follow-through"
 kind = "area"
 docs = ["docs/INTERACTION_STYLE_GUIDE.md", "docs/INTERACTION_AUDIT_2026-10-29.md", "docs/INTERACTION_FIXES_2026-10-29.md"]
 notes = "TODO.md section, dated 2026-10-29."
+done_when = [
+  { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan." },
+]
 
 [item.ia-01-whole-commit-header-target]
 title = "IA-01 — Whole commit header target"
@@ -848,7 +1445,13 @@ closed = { resolution = "done", at = 2026-10-29, by = "agent", reason = "Checked
 [item.ia-02-summary-usefulness]
 title = "IA-02 — Summary usefulness"
 kind = "feature"
+origin = "TODO.md:669"
+relates = ["p0-outcome-first-session-summary"]
 parent = "area-interaction-audit-follow-through"
+notes = "Likely duplicate: TODO.md says its acceptance belongs to p0-outcome-first-session-summary."
+done_when = [
+  { id = "judged", text = "The human check in p0-outcome-first-session-summary is done, and each finding or open issue missed by the summary is fixed or listed there. Needs Andy or another reader." },
+]
 
 # ---- Extend review patterns (2026-10-29 opportunity sweep) ----
 
@@ -912,23 +1515,45 @@ title = "Self-serve recall dogfood"
 kind = "area"
 docs = ["docs/RECALL_PRESENTATION_EXPERIMENT.md"]
 notes = "TODO.md section, dated 2026-10-20."
+done_when = [
+  { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan." },
+]
 
 [item.evaluate-bounded-expanded-mcp-recall]
 title = "Evaluate bounded expanded MCP recall"
 kind = "measurement"
+origin = "TODO.md:251"
 parent = "area-self-serve-recall-dogfood"
 spec = "docs/RECALL_PRESENTATION_EXPERIMENT.md"
 notes = "Compare detail: compact with detail: expanded on comparable real tasks; ranking and fetch/use accounting unchanged. Cohorts are recall_presentation on canonical search-call rows."
+done_when = [
+  { id = "enough-calls", text = "search-calls rows hold at least 30 comparable tasks for each of compact and expanded, or the count so far is recorded with a stop decision." },
+  { id = "compared", text = "Results applied, repeated searches, follow-up reads and response size are reported for both, and the default is chosen from them (docs/RECALL_PRESENTATION_EXPERIMENT.md)." },
+]
+
+[[item.evaluate-bounded-expanded-mcp-recall.receipt]]
+kind = "commit"
+ref = "6ea3de8"
+at = 2026-12-01
+by = "agent"
+note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
 
 [item.review-preserving-decisions-when-they-settle]
 title = "Architecture review: preserve decisions when they settle"
 kind = "decision"
+origin = "TODO.md:259"
+relates = ["wrapup-searchable-handoff-receipt"]
 parent = "area-self-serve-recall-dogfood"
-notes = "Authorizes a review proposal for a small MCP decision-capture write surface, not its implementation."
+notes = "Authorizes a review proposal for a small MCP decision-capture write surface, not its implementation. TODO.md authorises the review only, not the build."
+done_when = [
+  { id = "proposal", text = "A written proposal covers who may write a decision, duplicates, corrections, and how later use is measured, using the existing event and wrapup paths. Andy accepts or declines it. Needs Andy." },
+]
 
 [item.wrapup-searchable-handoff-receipt]
 title = "One searchable handoff receipt per /wrapup"
 kind = "feature"
+origin = "TODO.md:268"
+spec = "docs/HANDOFF_RECEIPT.md"
 parent = "area-self-serve-recall-dogfood"
 docs = ["TODO.md", "https://github.com/IronAdamant/Mem-Harness"]
 notes = "Prototype one receipt in the existing wrapup and recall path before adding hooks or a separate store. Record machine, worktree, commit and clean/dirty state, verified evidence, and what remains open. Acceptance is not shipping; no automatic promotion of model summaries to facts."
@@ -943,6 +1568,7 @@ done_when = [
 [item.antigravity-history-continuity]
 title = "Verify new Antigravity turns after historical backfill"
 kind = "feature"
+origin = "TODO.md:149"
 docs = ["docs/PROVIDERS.md", "docs/TRAIN_PROVIDER_AUDIT_2026-12-27.md"]
 asked = "land both, update the installed carto plugin, backfill grok and AGY and verify live"
 notes = "2026-12-27. Main de2b12f and eef9cc7 restored prompt extraction, retryable catch-up, SQLite locators and speaker separation. Live readback covered 1,441 JSONL turns and 233 SQLite chunks. One stale prefix was repaired in place. The remaining check requires a fresh client session."
@@ -967,6 +1593,28 @@ done_when = [
   { id = "notes", text = "A note told to a live Cursor composer is shown to its model on its next prompt, or tell says it cannot be and leaves it waiting; the sender never gets Codex /hooks advice for a Cursor session." },
 ]
 
+[[item.cursor-history.receipt]]
+criterion = "fixture"
+kind = "commit"
+ref = "99bb3f9"
+at = 2026-12-19
+by = "agent"
+note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
+
+[[item.cursor-history.receipt]]
+kind = "commit"
+ref = "67ad47f"
+at = 2026-12-20
+by = "agent"
+note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
+
+[[item.cursor-history.receipt]]
+kind = "commit"
+ref = "db85cd9"
+at = 2026-12-20
+by = "agent"
+note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
+
 # ---- XERJ effectiveness evaluation (backlogged 2026-10-29) ----
 
 [item.area-xerj-effectiveness-evaluation]
@@ -974,35 +1622,59 @@ title = "XERJ effectiveness evaluation"
 kind = "area"
 docs = ["https://github.com/xerj-org/xerj", "https://github.com/xerj-org/xerj/blob/main/docs/case-studies/reference-coding/CASE_STUDY.md", "docs/RECALL_PRESENTATION_EXPERIMENT.md"]
 notes = "TODO.md section, backlogged 2026-10-29. Backlog only: no installation, integration or comparative run performed."
+done_when = [
+  { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan. No trial had been run on 2026-12-29." },
+]
 
 [item.trial-xerj-psychodeli]
 title = "Trial XERJ for coding work, starting with Psychodeli"
 kind = "measurement"
+origin = "TODO.md:293"
+relates = ["xerj-measure-task-outcomes"]
 parent = "area-xerj-effectiveness-evaluation"
+done_when = [
+  { id = "ran", text = "One bounded slice of Psychodeli is indexed locally from a named commit, with index time, memory and disk recorded, and no network use beyond the install. The install needs Andy's yes." },
+  { id = "kept-or-not", text = "The same held-out tasks are done with and without it, and the result says continue or stop." },
+]
 
 [item.xerj-measure-task-outcomes]
 title = "Measure XERJ task outcomes before adopting"
 kind = "measurement"
+origin = "TODO.md:303"
+depends_on = ["trial-xerj-psychodeli"]
 parent = "area-xerj-effectiveness-evaluation"
+done_when = [
+  { id = "measured", text = "At least ten held-out tasks run in fresh sessions with and without XERJ, same model and budget. Correct completion, rework, tokens, time and index cost are reported for each, simple tasks included." },
+]
 
 [item.trial-xerj-scrutinizer]
 title = "Use Scrutinizer as the second, research-to-code XERJ trial"
 kind = "measurement"
+origin = "TODO.md:312"
 parent = "area-xerj-effectiveness-evaluation"
 depends_on = ["trial-xerj-psychodeli"]
+done_when = [
+  { id = "traced", text = "For at least five model assumptions, the result connects the implementation, source and validation script, and is scored on whether stated limits were kept." },
+]
 
 [item.xerj-full-turn-retrieval-comparison]
 title = "Compare full-turn XERJ retrieval for Cartographer separately"
 kind = "measurement"
+origin = "TODO.md:317"
+relates = ["recall-miss-retrieval-bakeoff"]
 parent = "area-xerj-effectiveness-evaluation"
+done_when = [
+  { id = "same-corpus", text = "On one frozen copy of the logs, current recall and XERJ over the same records are scored on the ten recall misses and the labelled queries, with ids and exact fetch still working. Changing the engine is a separate decision." },
+]
 
 # ---- Cross-agent notes (added 2026-11-26) ----
 
 [item.cross-agent-notes]
 title = "Send a note to another live session, across Claude Code, Codex and Antigravity"
 kind = "feature"
+origin = "TODO.md:208"
 asked = "Is comms with AGY something we could enable in session cartographer? … generally can we make standup enable comms between all 3 model environements?"
-notes = "Design 2026-11-26: a mailbox under .carto/mailbox that the prompt-time hook in each provider reads, addressed by the session ids standup lists. A direct push through Antigravity's agentapi send-message was tried and needs a CSRF token only Antigravity's own agent environment holds, so it is not used. Detail in TODO.md."
+notes = "Design 2026-11-26: a mailbox under .carto/mailbox that the prompt-time hook in each provider reads, addressed by the session ids standup lists. A direct push through Antigravity's agentapi send-message was tried and needs a CSRF token only Antigravity's own agent environment holds, so it is not used. Detail in TODO.md. 2026-12-29: the mailbox shows delivered notes for all three agents this month: many to Claude Code, 16 to Codex and about 23 to Antigravity."
 done_when = [
   { id = "tell-tool", text = "An MCP tool queues a note for a session standup lists, and refuses any other recipient" },
   { id = "delivered-all-three", text = "A queued note reaches a Claude Code, a Codex and an Antigravity recipient on its next prompt or step, framed as a peer's note naming its sender" },
@@ -1012,9 +1684,10 @@ done_when = [
 [item.tell-reply-address]
 title = "Give Claude a safe reply address when Codex sends a tell through sessionless MCP"
 kind = "bug"
+origin = "TODO.md:168"
 relates = ["cross-agent-notes", "tell-reaches-silent-sessions"]
 asked = "Andy, 2026-12-26, after relaying Claude's response to the ENS wave pool handoff on cylon, “file a issue in cartographer roadmaiP?”"
-notes = "Delivery worked but the Codex sender had no reply address. See TODO.md under Cross-agent notes for the receipt, reproduction and identity constraint."
+notes = "Delivery worked but the Codex sender had no reply address. See TODO.md under Cross-agent notes for the receipt, reproduction and identity constraint. 2026-12-29: a7c237b (2026-12-27) gives each Codex request its own session id, and all five Codex notes sent since 2026-12-28 carry one. So the cause looks fixed in code. No reply has been seen to arrive, so round-trip and isolation are unchecked."
 done_when = [
   { id = "round-trip", text = "Send from Codex Desktop to Claude Code via MCP, reply from the delivered note, and verify the originating Codex thread receives the reply once without a human relay." },
   { id = "isolation", text = "With two Codex threads on the same project, each reply reaches only the actual sender. Never infer a sender from project, recency or a shared MCP process." },
@@ -1026,7 +1699,7 @@ title = "Cartographer's tools hand over Explorer links: recalled information, we
 kind = "feature"
 relates = ["release-train-view", "area-make-explorer-useful-prioritized", "folded-row-links-newest-call-only"]
 asked = "Andy, 2026-12-29: \"Session Cartographer has that really cool Explorer app that I never use. I've been using the train page lately. So I think I would use it more if my agents were to give me links using the tooling. So let's look for opportunities or even verbs that we could implement that would allow for interactive Explorer use as we could.\" Then: \"Build first batch. Roadmap item, tool links, show, localhost switch and layout fix; no review page\". While it was being built: \"i definitely want to have the opportunity to go look at recalled info\", \"and web searches\""
-notes = "Unplaced. Measured 2026-12-29 over 14 days of Claude transcripts (2,700 files, subagents excluded, Codex not counted): agents' replies mentioned a Memory link in 19 files and a train link in 3. No MCP tool returned an Explorer link; the recipes were only in the carto and standup skills. Two later verbs were proposed and are not part of this item: a review page the user marks up and the agent reads back, and a button in the Explorer that sends the current view to a running session through tell."
+notes = "Unplaced. Measured 2026-12-29 over 14 days of Claude transcripts (2,700 files, subagents excluded, Codex not counted): agents' replies mentioned a Memory link in 19 files and a train link in 3. No MCP tool returned an Explorer link; the recipes were only in the carto and standup skills. Two later verbs were proposed and are not part of this item: a review page the user marks up and the agent reads back, and a button in the Explorer that sends the current view to a running session through tell. Built and installed 2026-12-29: on main as 2e248e1, and installed for Claude Code, Codex, Cursor and Antigravity as fc4c71c on install/links-and-start-session, which combines main with the unmerged feat/start-session. Each installed copy was started and returned a recall link and a web research link. Live Memory page: 12 of 57 task rows ran past their column before the fix, 0 of 56 after. Andy clicked a recall link and a web research link in the desktop app on 2026-12-29 and both opened, so the localhost criterion is confirmed. Still open: the used criterion. A day link is not checked against the Explorer, because the digest takes about 10 s to build."
 done_when = [
   { id = "recall-link", text = "Every recall and orient that served results, while the Explorer is up, returns a link that opens those ranked results, and the tool guidance tells the agent to hand it over when it relies on them" },
   { id = "web-link", text = "One call returns a link listing a session's web searches and the pages it read, subagents included" },
@@ -1054,7 +1727,8 @@ done_when = [
 [item.tell-codex-idle-notice]
 title = "Offer an opt-in inbox notice for an idle Codex thread"
 kind = "feature"
-relates = ["cross-agent-notes", "tell-reply-address", "tell-reaches-silent-sessions"]
+origin = "TODO.md:177"
+relates = ["cross-agent-notes", "tell-reply-address", "tell-reaches-silent-sessions", "five-state-vocabulary-working-done-stuck"]
 notes = "Investigate native codex queue using the agmsg example and test cases in TODO.md under Cross-agent notes. Keep the mailbox authoritative and delivery deferred by default."
 done_when = [
   { id = "target", text = "Notify only an opted-in, verified idle Codex thread with a verified sender. Never guess either identity from project or recency." },
@@ -1065,8 +1739,10 @@ done_when = [
 [item.standup-gate-coordination]
 title = "Standup surfaces active release/gate locks and a single release leader to prevent multi-agent gate pileups"
 kind = "feature"
+relates = ["five-state-vocabulary-working-done-stuck"]
+spec = "docs/GATE_LEASES.md"
 asked = "Andy, 2026-11-29 (mavericks 1.0b deploy pileup): \"our deployment is taking hours nad hours and hours :-) ... and log an epic fail for future process optimziation / standup should have avoided this / but we had no leader?\""
-notes = "Epic fail 2026-11-29: during mavericks 1.0b landing, 5+ concurrent sessions independently launched full scripts/gate.sh runs (b48fe17, d4e0c2a, cc37331, bed0445, 4df65fb — ~60 min each on BIGFU/local Metal) within minutes of one another. Standup only flagged file-edit contention, not shared-resource / long-running gate contention, and no session held an explicit release-leader lease. Fix: (1) expose active heavy-job / gate leases (commit, owner session, start time, host) in standup CONTENTION so peers see an in-flight gate before starting another; (2) support a single-flight release/gate leader role (or automatic supersede-older-gate policy) so only one gate runs against the latest merged commit."
+notes = "Epic fail 2026-11-29: during mavericks 1.0b landing, 5+ concurrent sessions independently launched full scripts/gate.sh runs (b48fe17, d4e0c2a, cc37331, bed0445, 4df65fb — ~60 min each on BIGFU/local Metal) within minutes of one another. Standup only flagged file-edit contention, not shared-resource / long-running gate contention, and no session held an explicit release-leader lease. Fix: (1) expose active heavy-job / gate leases (commit, owner session, start time, host) in standup CONTENTION so peers see an in-flight gate before starting another; (2) support a single-flight release/gate leader role (or automatic supersede-older-gate policy) so only one gate runs against the latest merged commit. Changed since this was filed: mavericks scripts/gate.sh now refuses a second gate and only the release train may start a full one. Its lock file already holds the process, commit and start time, and standup does not read it (seen 2026-12-29 with a gate running)."
 done_when = [
   { id = "gate-lease", text = "Standup reports active long-running gate/deploy leases (repo, commit, session, elapsed time) alongside file contention" },
   { id = "release-leader", text = "A lightweight release-leader / single-flight lease prevents concurrent sessions from stacking redundant gates on superseded commits" },
@@ -1080,6 +1756,9 @@ title = "Codex transcript evidence"
 kind = "area"
 docs = ["docs/MCP_CALL_ATTRIBUTION.md", "docs/COMPRESSED_ROLLOUTS.md"]
 notes = "What Codex rollouts prove that the telemetry and the resolver could not see. Neither piece came from TODO.md: both were session work on 2026-11-13, recorded here so the plan names them."
+done_when = [
+  { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan." },
+]
 
 [item.mcp-call-attribution-from-rollouts]
 title = "Attribute sessionless MCP recall calls from the Codex rollout that minted them"
@@ -1103,10 +1782,14 @@ kind = "feature"
 parent = "area-codex-transcript-evidence"
 relates = ["mcp-call-attribution-from-rollouts", "internals-recall-origin"]
 notes = "Only the Memory Desk passes `callEvidence` to `buildRecallIndex`. Internals' who-started-recall view (afa7cda) reads rollout evidence to place a Codex call in its session, but `session-digest.js` and the Internals aggregate still count use marks from the record alone, so a Codex session's recall line counts none of its MCP calls and none of their marks (362 results marked used per transcript in the 2026-11-13 window). Whether those readers should report the derived counts beside the exact ones is undecided."
+done_when = [
+  { id = "same-count", text = "For one Codex session whose recall marks exist only in its transcript, the session digest, Internals and the Memory desk report the same number of used results (fixture)." },
+]
 
 [item.mcp-calls-with-no-rollout-row]
 title = "Trace unassigned Codex searches through ambient suggestions and ChatGPT Dot"
 kind = "research"
+origin = "TODO.md:10"
 parent = "area-codex-transcript-evidence"
 relates = ["mcp-call-attribution-from-rollouts"]
 asked = "dig into the 430 with no observed match. where are those searches coming from and why can't we find their sessions? go deep, delegate"
@@ -1124,6 +1807,10 @@ kind = "research"
 parent = "area-codex-transcript-evidence"
 relates = ["read-compressed-codex-rollouts", "codex-subagent-threads"]
 notes = "Spot check 2026-12-02: of 40 archived rollouts sampled across 708, 22 have turn 1 in Qdrant and 18 do not. The four missing ones looked up have no turn at indexes 0 to 5, and the two opened are subagent threads with one user message. The backfill note counts 3,032 of 3,032 expected turns, which holds if such threads yield none. Whether they should be searchable is undecided."
+done_when = [
+  { id = "cause", text = "The reason these threads have no turns is found on at least four of them and written here: skipped on purpose, missed or failed." },
+  { id = "settled", text = "If it was a mistake, a repeat of the 40-file sample finds turns for all of them; if on purpose, docs/COMPRESSED_ROLLOUTS.md says so." },
+]
 
 [item.standup-orca-dogfood]
 title = "Dogfood Orca for cross-device standup handoffs"
@@ -1161,11 +1848,25 @@ phase = "v0-11-0"
 parent = "area-documentation"
 asked = "Andy, 2026-12-10: \"fix session-cartographer: no npm test script, so a newcomer can't run the tests in one command. and add a contributing to this\". Earlier the same day: \"there is an opportunity for our open source projects to create tickets that others could help us on the project with. I've had one ask for that from a coder\"."
 docs = ["CONTRIBUTING.md", "docs/TESTING.md"]
-notes = "GitHub issues are for bug reports, proposals and work scoped for outside contributors; this file stays the plan. No contributor issues have been opened yet: Andy decides which to open."
+notes = "GitHub issues are for bug reports, proposals and work scoped for outside contributors; this file stays the plan. No contributor issues have been opened yet: Andy decides which to open. 2026-12-29: both criteria look met on main: CI runs npm test, and README links CONTRIBUTING.md. Not run from a fresh clone."
 done_when = [
   { id = "npm-test", text = "`npm run setup && npm test` runs the public unit suite from a fresh clone, removes inherited session ids, and is the command CI runs" },
   { id = "guide", text = "CONTRIBUTING.md covers setup, checks, layout, invariants and where help is wanted, and README links to it" },
 ]
+
+[[item.contributor-onramp.receipt]]
+kind = "commit"
+ref = "599df89"
+at = 2026-12-10
+by = "agent"
+note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
+
+[[item.contributor-onramp.receipt]]
+kind = "commit"
+ref = "a967a7d"
+at = 2026-12-10
+by = "agent"
+note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
 
 # ---- tell cannot reach a session standup lists as SILENT (added 2026-12-18) ----
 
@@ -1182,16 +1883,25 @@ done_when = [
   { id = "delivered", text = "A note told to a Codex Desktop session that standup had listed as SILENT is shown to it on its next prompt" },
 ]
 
+[[item.tell-reaches-silent-sessions.receipt]]
+criterion = "delivered"
+kind = "commit"
+ref = "81d667b"
+at = 2026-12-19
+by = "agent"
+note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
+
 # ---- Parallel-session failure classes (added 2026-12-17 from the feedback-memory audit) ----
 
 [item.wrapup-feedback-accounting]
 title = "/wrapup accounts for every piece of the user's feedback: where it landed, or that it landed nowhere"
 kind = "feature"
+spec = "docs/WRAPUP_FEEDBACK.md"
 phase = "v0-11-0"
 relates = ["standup-gate-coordination"]
 asked = "Andy, 2026-12-17, after an audit of the feedback memories sorted by what parallel sessions cause (item 4 there: 'Get your feedback out of the conversation where it was given'): \"2 and 4\""
 docs = ["scripts/session-prompts.js", "plugins/session-cartographer/skills/wrapup/SKILL.md", "docs/TRAIN_PROVIDER_AUDIT_2026-12-27.md"]
-notes = "The MAJOR FAIL of 2026-11-20 (memory feedback-parallel-burst-drops-andys-feedback): in a burst of parallel sessions Andy's icon feedback never left its conversation and a board default shipped as the app icon. scripts/session-prompts.js lists the messages the user typed in a session from its transcript (plain entries, slash-command arguments, mid-turn queued_command attachments marked human, Codex user_message events); wrapup Step 0.6 reads it, sorts out the judgments, and names where each landed or lands it before the synthesis. Not enforceable: whether a message is a judgment stays the agent's call. Shown to work on its own session (8 of 8 messages, 3 mid-turn); tested in a real wrapup on 2026-12-27. The installed reader recovered AGY prompts in the audit, but returned zero messages for a Codex rollout with response_item/message user rows and no event_msg/user_message rows. Manual transcript inspection recovered the requests. A fallback needs to exclude injected context, skill bodies and duplicate messages."
+notes = "The MAJOR FAIL of 2026-11-20 (memory feedback-parallel-burst-drops-andys-feedback): in a burst of parallel sessions Andy's icon feedback never left its conversation and a board default shipped as the app icon. scripts/session-prompts.js lists the messages the user typed in a session from its transcript (plain entries, slash-command arguments, mid-turn queued_command attachments marked human, Codex user_message events); wrapup Step 0.6 reads it, sorts out the judgments, and names where each landed or lands it before the synthesis. Not enforceable: whether a message is a judgment stays the agent's call. Shown to work on its own session (8 of 8 messages, 3 mid-turn); tested in a real wrapup on 2026-12-27. The installed reader recovered AGY prompts in the audit, but returned zero messages for a Codex rollout with response_item/message user rows and no event_msg/user_message rows. Manual transcript inspection recovered the requests. A fallback needs to exclude injected context, skill bodies and duplicate messages. Checked 2026-12-29: session-prompts.js found no messages in any of the 14 newest Codex rollouts, three of them main threads. Codex now records a typed prompt as item_completed with an item of type UserMessage. prompts-from-log is therefore not met for Codex."
 done_when = [
   { id = "prompts-from-log", text = "A script lists the user's own messages in a session from its transcript, mid-turn messages included, Claude and Codex" },
   { id = "wrapup-step", text = "/wrapup has a step that names where each judgment landed and lands or records the ones that landed nowhere" },
@@ -1201,6 +1911,7 @@ done_when = [
 [item.shared-checkout-write-guard]
 title = "A hook refuses whole-tree writes in a shared main checkout that holds other sessions' uncommitted work"
 kind = "feature"
+spec = "docs/CHECKOUT_WRITE_GUARD.md"
 relates = ["standup-gate-coordination"]
 asked = "Andy, 2026-12-17: \"backlog 3\" (item 3 of the parallel-failure audit: 'Every session writes in its own worktree. A PreToolUse hook would refuse git commit -a, git stash and plugin installs in a shared main checkout that has changes from other sessions.')"
 notes = "Five feedback memories are one failure class, all prose rules today: no commit -am in the shared mavericks checkout (swept peer WIP to main 12-07), never stash someone else's WIP, copy-plugin-runtime and plugin installs from a dirty checkout copy peer WIP into the plugin caches, push the tested sha (a peer's merge landed on local main mid-run), audit an origin snapshot rather than the checkout. On 2026-12-17 the mavericks main checkout held 10 files of other sessions' uncommitted edits and this repo's held peer edits to roadmap.toml and TODO.md. Shape to decide: which commands the hook refuses (commit -a/-am, commit with no pathspec over a tree with unattributed changes, stash, checkout/switch/reset that touch them, copy-plugin-runtime.sh, plugin install), how it attributes a dirty path to a session (standup's edit events; unattributed counts as someone else's), and the override (naming the paths stays allowed)."
@@ -1208,20 +1919,23 @@ done_when = [
   { id = "refuses", text = "In a checkout with another session's uncommitted edits, git commit -a, git stash and copy-plugin-runtime.sh are refused with the paths and the session that owns them" },
   { id = "named-paths", text = "git commit -- <named paths> and work in the session's own worktree pass untouched" },
   { id = "attribution", text = "A dirty path is attributed to the session whose edit event last touched it; a path no session claims counts as someone else's" },
+  { id = "log-only-week", text = "For one week the hook only records what it would have refused. Every entry is labelled right or wrong before it is switched on." },
 ]
 
 [item.project-foundational-state-at-start]
 title = "A session starts knowing the project's foundational state: what is shipped on each platform and what release is next"
 kind = "feature"
+spec = "docs/PROJECT_FOUNDATION.md"
 parent = "area-project-registry"
 asked = "Andy, 2026-12-18, after a six-hour El Niño Surfer session asked whether the next release was 1.5 or 1.6 when 1.5 had shipped: \"log epic session carto fail -- prevalent with fable, a basic inocmpetence at foundational knowledge. we should be supporting this brilliant senile ai\", \"it's pretty foudnational\", \"shouold be documented in multiple ways\", \"age of worktree is plausible\", then \"file the carto item\""
 docs = ["docs/FACTS.md", "docs/BRIEFINGS.md"]
-notes = "Unplaced. The failing session (Claude 279460e7, mavericks, wrapup evt-4cjzviea3rss) ran one recall, never oriented, and read release state off one roadmap field: the app-1-5 phase had no released entry, as 1.3 and 1.4 also did not. The repository recorded the fact four ways on main (MARKETING_VERSION = 1.5 in the iOS xcconfig, What's New (version 1.5) in both store listing docs, roadmap notes that iOS 1.5 (92) and Mac 1.5 (61) were submitted 2026-12-15, a feat/1.5 branch), and a targeted recall for the release returned six wrapups, none of which states that 1.5 shipped. So nothing put the fact in front of the agent, and the agent did not go and get it. Andy's framing is that this is prevalent with Fable (strong reasoning over missing basics) and that the tooling should carry the basics. Proposed shape, the filing agent's and not accepted by Andy: a small per-project facts card (shipped version per platform with date and evidence, next release, live URLs, default branch and whether the checkout is behind origin or the worktree is old) that the SessionStart note and orient print first; filled from evidence that already exists (version strings in the repo, roadmap phases and receipts, release wrapups, store or TestFlight records) and never from a guess; a fact with no evidence prints as unknown, with where to look, and never as a default. Related gap seen the same day: a delegated session that the user then drove directly sent no note to the session that started it, and its branch was merged by name with an unreviewed commit on it."
+notes = "Unplaced. The failing session (Claude 279460e7, mavericks, wrapup evt-4cjzviea3rss) ran one recall, never oriented, and read release state off one roadmap field: the app-1-5 phase had no released entry, as 1.3 and 1.4 also did not. The repository recorded the fact four ways on main (MARKETING_VERSION = 1.5 in the iOS xcconfig, What's New (version 1.5) in both store listing docs, roadmap notes that iOS 1.5 (92) and Mac 1.5 (61) were submitted 2026-12-15, a feat/1.5 branch), and a targeted recall for the release returned six wrapups, none of which states that 1.5 shipped. So nothing put the fact in front of the agent, and the agent did not go and get it. Andy's framing is that this is prevalent with Fable (strong reasoning over missing basics) and that the tooling should carry the basics. Proposed shape, the filing agent's and not accepted by Andy: a small per-project facts card (shipped version per platform with date and evidence, next release, live URLs, default branch and whether the checkout is behind origin or the worktree is old) that the SessionStart note and orient print first; filled from evidence that already exists (version strings in the repo, roadmap phases and receipts, release wrapups, store or TestFlight records) and never from a guess; a fact with no evidence prints as unknown, with where to look, and never as a default. Related gap seen the same day: a delegated session that the user then drove directly sent no note to the session that started it, and its branch was merged by name with an unreviewed commit on it. Found 2026-12-29: a first version is written but not committed, in the carto-foundational-state worktree (scripts/project-foundation.js, 598 lines, three tests). Run against the real repositories it gave \"Next: 1.6\" for mavericks while 1.7 was in TestFlight, and 0.11.2 for this repository although v0.11.3 was tagged on 2026-12-22. The spec has the fix."
 done_when = [
   { id = "card", text = "orient and the SessionStart note open with shipped version per platform and the next release for the project, each with its evidence and date, or unknown with where to look" },
   { id = "sourced", text = "The card is derived from recorded evidence (repo version strings, roadmap phases and receipts, release wrapups); a missing roadmap released field alone never reads as unshipped" },
   { id = "stale", text = "The card says when the checkout is behind its remote or the worktree predates the latest release record" },
   { id = "replay", text = "Replayed on the 2026-12-18 mavericks session, the start note states that 1.5 is shipped except Apple TV and 1.6 is next" },
+  { id = "real-cards", text = "The cards for mavericks, icemelt, psychodeli and this repository each match that project's store, tag or release record. Andy confirms the mavericks one." },
 ]
 
 [item.release-train-view]

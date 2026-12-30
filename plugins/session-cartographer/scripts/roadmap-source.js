@@ -197,12 +197,19 @@ export function parseRoadmapFile(content, filePath) {
   const rawLines = String(content || '').split(/\r?\n/);
 
   const roadmap = {};
+  const references = [];
   const lines = [];
   const phases = [];
+  const areas = [];
+  const personas = [];
+  const useCases = [];
+  const extraTopKeys = [];
+  let schema;
   const items = new Map();
   const locales = new Map();
 
   let currentTarget = null;
+  let activeTop = true;
   let activeItemId = null;
   let activeStart = 0;
   let lastNonBlank = 0;
@@ -220,11 +227,15 @@ export function parseRoadmapFile(content, filePath) {
         rel_file: relFile,
         start_line: activeStart,
         end_line: endLine,
+        spans: [{ start_line: activeStart, end_line: endLine }],
         deeplink: `${baseUrl}#L${activeStart}-L${endLine}`,
       });
     } else {
-      prev.end_line = endLine;
-      prev.deeplink = `${baseUrl}#L${prev.start_line}-L${endLine}`;
+      // Non-contiguous subtable (e.g., [[item.x.receipt]] pasted below other items):
+      // keep start_line/end_line bounded to the primary block and record every span.
+      prev.spans.push({ start_line: activeStart, end_line: endLine });
+      prev.extra_spans = prev.spans.slice(1);
+      prev.deeplink = `${baseUrl}#${prev.spans.map((s) => `L${s.start_line}-L${s.end_line}`).join(',')}`;
     }
     activeItemId = null;
   };
@@ -251,6 +262,7 @@ export function parseRoadmapFile(content, filePath) {
     if (trimmed.startsWith('[')) {
       const hm = /^(\[\[?)([^\]]+?)(\]\]?)\s*(?:#.*)?$/.exec(trimmed);
       if (hm && hm[1].length === hm[3].length) {
+        activeTop = false;
         const isArrayTable = hm[1] === '[[';
         const header = hm[2].trim();
         const itemMatch = /^item\.(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_-]+))(?:\.([A-Za-z0-9_.-]+))?$/.exec(header);
@@ -278,8 +290,12 @@ export function parseRoadmapFile(content, filePath) {
           }
         } else {
           closeActive();
-          if (header === 'roadmap') {
+          if (header === 'roadmap' && !isArrayTable) {
             currentTarget = roadmap;
+          } else if (header === 'roadmap.reference' && isArrayTable) {
+            const entry = {};
+            references.push(entry);
+            currentTarget = entry;
           } else if (header === 'line' && isArrayTable) {
             const entry = {};
             lines.push(entry);
@@ -288,7 +304,21 @@ export function parseRoadmapFile(content, filePath) {
             const entry = {};
             phases.push(entry);
             currentTarget = entry;
+          } else if (header === 'area' && isArrayTable) {
+            const entry = {};
+            areas.push(entry);
+            currentTarget = entry;
+          } else if (header === 'persona' && isArrayTable) {
+            const entry = {};
+            personas.push(entry);
+            currentTarget = entry;
+          } else if (header === 'use_case' && isArrayTable) {
+            const entry = {};
+            useCases.push(entry);
+            currentTarget = entry;
           } else {
+            const topName = header.split('.')[0];
+            if (!extraTopKeys.includes(topName)) extraTopKeys.push(topName);
             currentTarget = null;
           }
         }
@@ -297,7 +327,7 @@ export function parseRoadmapFile(content, filePath) {
     }
 
     if (activeItemId) lastNonBlank = lineNo;
-    if (!currentTarget) continue;
+    if (!currentTarget && !activeTop) continue;
 
     const eq = rawLine.indexOf('=');
     if (eq <= 0) continue;
@@ -306,8 +336,14 @@ export function parseRoadmapFile(content, filePath) {
     const rhsRaw = rawLine.slice(eq + 1);
     const bal = expressionBalance(rhsRaw);
     if (bal.complete) {
-      currentTarget[key] = parseTomlScalar(stripTrailingComment(rhsRaw));
-    } else {
+      const val = parseTomlScalar(stripTrailingComment(rhsRaw));
+      if (activeTop) {
+        if (key === 'schema') schema = val;
+        else if (!extraTopKeys.includes(key)) extraTopKeys.push(key);
+      } else if (currentTarget) {
+        currentTarget[key] = val;
+      }
+    } else if (currentTarget) {
       pendingKey = key;
       pendingExpr = rhsRaw;
     }
@@ -317,10 +353,11 @@ export function parseRoadmapFile(content, filePath) {
   }
   closeActive();
 
-  return { roadmap, lines, phases, items, locales };
+  if (references.length && !roadmap.reference) roadmap.reference = references;
+  return { schema, roadmap, lines, phases, areas, personas, useCases, extraTopKeys, items, locales };
 }
 
-function deriveStateAndStage(item, phaseHorizons) {
+export function deriveStateAndStage(item, phaseHorizons, { workCommits = 0 } = {}) {
   let state = 'Backlogged';
   if (item.closed && typeof item.closed === 'object') {
     state = `Closed: ${item.closed.resolution || 'done'}`;
@@ -328,7 +365,7 @@ function deriveStateAndStage(item, phaseHorizons) {
     state = 'Parked';
   } else if (item.waiting_on) {
     state = 'Waiting';
-  } else if (Array.isArray(item.receipt) && item.receipt.length > 0) {
+  } else if ((Array.isArray(item.receipt) && item.receipt.length > 0) || workCommits > 0) {
     state = 'In progress';
   } else {
     const placements = [];
@@ -336,7 +373,7 @@ function deriveStateAndStage(item, phaseHorizons) {
     if (Array.isArray(item.ships)) {
       for (const sh of item.ships) {
         if (sh?.phase) placements.push(phaseHorizons.get(sh.phase) || 'later');
-        else if (sh?.line) placements.push('now');
+        else if (sh?.line) placements.push(sh.with ? (phaseHorizons.get(sh.with) || 'now') : 'now');
       }
     }
     const live = placements.filter((h) => h !== 'past');
@@ -447,7 +484,10 @@ export function loadProjectRoadmap(repoDir) {
       ...(item.parent ? [`parent:${item.parent}`] : []),
     ];
 
-    const locShort = `${locale.rel_file}#L${locale.start_line}-L${locale.end_line}`;
+    const locSpans = Array.isArray(locale.spans) && locale.spans.length
+      ? locale.spans.map((s) => `L${s.start_line}-L${s.end_line}`).join(',')
+      : `L${locale.start_line}-L${locale.end_line}`;
+    const locShort = `${locale.rel_file}#${locSpans}`;
     const contentSig = JSON.stringify({
       title, state, stage, area, kind, asked, notes, criteria, docs, links,
       closed: item.closed || null, waiting_on: item.waiting_on || null, parked: item.parked || null,

@@ -102,6 +102,16 @@ export async function fetchTrains({ repo = '', signal } = {}) {
   return apiFetch(`/api/trains${repo ? `?${new URLSearchParams({ repo })}` : ''}`, { signal });
 }
 
+export async function fetchPlans({ repo = '', signal } = {}) {
+  if (isDemoMode) throw new Error('Plans are not included in the static demo');
+  return apiRequest(`/api/plans${repo ? `?${new URLSearchParams({ repo })}` : ''}`, { signal });
+}
+
+export async function fetchPlanDoc({ repo, item, slot, signal } = {}) {
+  if (isDemoMode) throw new Error('Plan documents are not included in the static demo');
+  return apiRequest(`/api/plans/doc?${new URLSearchParams({ repo, item, slot })}`, { signal });
+}
+
 export async function fetchInternalsOrigins({ window = '30d', signal } = {}) {
   if (isDemoMode) {
     throw new Error('Internals telemetry is not included in the static demo');

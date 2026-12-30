@@ -18,6 +18,7 @@ import { linkPath, explorerBases } from '../../scripts/explorer-links.js';
 import { parseMemoryRoute } from '../../explorer/src/components/memory-route.js';
 import { readMapRoute, MAP_PATH } from '../../explorer/src/components/session-map.js';
 import { isTrainsUrl, readTrainsRepo } from '../../explorer/src/components/release-trains-route.js';
+import { isPlansUrl, readPlansRoute } from '../../explorer/src/components/plans-route.js';
 import { STATIONS } from '../../explorer/shared/flowmap/setup.js';
 import { NO_INDEXER_ROOT, OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
 
@@ -61,6 +62,11 @@ test('every address is one the Explorer reads back as the same target', () => {
   assert.equal(readTrainsRepo(train.search), 'mavericks');
   assert.equal(linkPath.train({}), '/trains');
 
+  const plan = at('plan', { repo: 'roadmaip', item: 'validate' });
+  assert.ok(isPlansUrl(plan.pathname, plan.search));
+  assert.deepEqual([readPlansRoute(plan.search).repo, readPlansRoute(plan.search).item], ['roadmaip', 'validate']);
+  assert.equal(linkPath.plan({}), '/plans');
+
   const talk = at('conversation', { session: SID, words: 'a & b' });
   assert.equal(talk.pathname, `/session/${SID}`);
   assert.equal(talk.searchParams.get('highlight'), 'a & b');
@@ -74,7 +80,7 @@ test('links say localhost while requests go to the bound address', () => {
 });
 
 test('no document or skill hands a person a 127.0.0.1 Explorer link', () => {
-  const files = ['README.md', 'docs/RELEASE_INSTALL.md', 'docs/EXPLORER_SPEC.md', 'docs/PERMALINK_SPEC.md', 'docs/RELEASE_TRAINS.md',
+  const files = ['README.md', 'docs/RELEASE_INSTALL.md', 'docs/EXPLORER_SPEC.md', 'docs/PERMALINK_SPEC.md', 'docs/RELEASE_TRAINS.md', 'docs/PLANS.md',
     ...['carto', 'standup', 'wrapup', 'remember'].map((name) => `plugins/session-cartographer/skills/${name}/SKILL.md`)];
   for (const file of files) {
     const bad = fs.readFileSync(path.join(ROOT, file), 'utf8').split('\n')
@@ -103,6 +109,9 @@ async function withStub(corpus, fn, { slowFile = false } = {}) {
       // Meaning-based search answers any words, so results alone prove nothing.
       case '/api/search': return reply(200, { results: [{ summary: url.searchParams.get('q') === SHA ? `Commit ${SHA}: fix` : 'something similar' }] });
       case '/api/trains': return reply(url.searchParams.get('repo') === 'nope' ? 404 : 200, {});
+      case '/api/plans': return url.searchParams.get('repo') === 'nope'
+        ? reply(404, {})
+        : reply(200, { plan: { items: [{ id: 'validate' }] } });
       default: return reply(404, {});
     }
   });
@@ -197,6 +206,9 @@ test('show links what exists, refuses what does not, and defaults to the calling
       await bad({ what: 'day', id: '2026-02-30' }, /not a calendar date/);
       await good({ what: 'train', id: 'mavericks' });
       await bad({ what: 'train', id: 'nope' }, /No release train/);
+      await good({ what: 'plan', id: 'roadmaip/validate' });
+      await bad({ what: 'plan', id: 'roadmaip/missing' }, /has no item/);
+      await bad({ what: 'plan', id: 'nope' }, /No roadmap plan/);
       await good({ what: 'search', query: 'zz' });
       await bad({ what: 'search' }, /query is required/);
     }));
