@@ -2020,3 +2020,42 @@ title = "Ordered-bigram phrase matching in BM25"
 kind = "decision"
 closed = { resolution = "reverted", at = 2026-04-12, by = "agent", reason = "Unproven, not disproven: no P@5 change on 9 queries, and the 2026-08-14 re-diagnosis found that test could not have shown a gain." }
 notes = "Reopen if: A larger truth set where word order matters, with time decay off. Source: TODO.md, Phrase matching. Recorded 2026-12-22 from history."
+
+[item.explorer-plans]
+title = "Live SSE /plans desk in Explorer joining roadmaip plans, Git Roadmap-Item trailers, release trains, and read-only triage prompts"
+kind = "feature"
+spec = "docs/PLANS.md"
+docs = ["explorer/server/plans-model.js", "explorer/server/plans-route.js", "explorer/src/components/Plans.jsx", "explorer/src/components/TriagePills.jsx"]
+relates = ["release-train-view", "roadmap-locales-and-train-fixes"]
+asked = "Andy, 2026-12-30: \"i'm not actually using the obsidian option\", \"we have all aht explorer footprint in carto for real time support\", \"yes! ... SSE-live Plans route inside Cartographer Explorer\", \"and yeah we can scale back obsidian\"; approved keeping the 6-tab 360px header via PlansStatusLink beside TrainsStatusLink and keeping the server read-only with one-click copyable #Lstart-Lend triage prompts."
+notes = "Shipped on main (2a96c30, 4aa140f): worker-isolated carto.plans/1 model (/api/plans, repo-confined /api/plans/doc, debounced fs.watch /api/plans/stream SSE), PlansStatusLink diamond indicator beside TrainsStatusLink preserving the single-row 6-tab bar at 360px, Portfolio Triage Desk + Single-Project Releases/Areas/Triage/Closed lenses + Item Inspector + TriagePills, MCP show(what=\"plan\"), and cross-links from ReleaseTrains chips, EventCard plan-* hits (suppressing roadmap.toml in TranscriptViewer), and MemoryRecall rows."
+done_when = [
+  { id = "contract", text = "Off-thread plans-worker serves carto.plans/1 (/api/plans, repo-confined /api/plans/doc, debounced /api/plans/stream SSE) joining TOML, archive, legacy JSON, Git Roadmap-Item trailers, and release trains under loopback/read-only guards and a 15s stall timeout" },
+  { id = "ui", text = "/plans renders Portfolio and Single-Project lenses with Item Inspector and zero-server-write TriagePills while keeping all 6 nav tabs on one row at 360px and passing >=8:1 contrast, >=16px/500 type, >=44px targets, and <=5% excess repeated copy" },
+  { id = "routing", text = "ReleaseTrains chips, EventCard plan-* hits, MemoryRecall rows, and MCP show(what=\"plan\") link directly to /plans?repo=<repo>&item=<id> without opening roadmap.toml in TranscriptViewer" },
+]
+closed = { resolution = "done", at = 2026-12-30, by = "agent", reason = "Verified in tests/unit/plans.test.js (BIGFU 111/111), tests/browser/plans.cjs, and live on http://localhost:2527/plans across all 27 workspace plans." }
+
+[[item.explorer-plans.receipt]]
+criterion = "contract"
+kind = "commit"
+ref = "2a96c30"
+result = "met"
+at = 2026-12-30
+by = "agent"
+
+[[item.explorer-plans.receipt]]
+criterion = "ui"
+kind = "test"
+ref = "tests/browser/plans.cjs"
+result = "met"
+at = 2026-12-30
+by = "agent"
+
+[[item.explorer-plans.receipt]]
+criterion = "routing"
+kind = "test"
+ref = "tests/unit/plans.test.js"
+result = "met"
+at = 2026-12-30
+by = "agent"
