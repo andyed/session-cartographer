@@ -1265,6 +1265,7 @@ done_when = [
   { id = "measured", text = "A real before and after run reports turns sent and wall time" },
   { id = "installed", text = "The installed plugin copies have the change, and transcript-catch-up.jsonl shows later sweeps sending only new turns" },
 ]
+closed = { resolution = "done", at = 2026-12-30, by = "andy", reason = "Andy asked to close it. Installed in Claude Code, Codex, Cursor and Antigravity; live sweeps send only new and changed turns." }
 
 [[item.catch-up-sends-only-new-turns.receipt]]
 satisfies = ["only-changed", "no-loss"]
@@ -1281,6 +1282,14 @@ ref = "5971580"
 at = 2026-12-30
 by = "agent"
 note = "Live transcripts, live index, separate checkpoint state with each session set one turn behind. New code: 3 sessions, 3 turns, 15 s; 17 sessions, 20 turns sent and 4,932 held back, 94 s. Old code from the 3-session state: 980 turns, 700 s, over 5 sessions because two grew during the run, at higher machine load."
+
+[[item.catch-up-sends-only-new-turns.receipt]]
+criterion = "installed"
+kind = "observation"
+ref = "transcript-catch-up.jsonl"
+at = 2026-12-30
+by = "agent"
+note = "All four installed copies carry scripts/turn-ledger.js, identical to main. Second full Claude sweep after install: 24 turns sent, 179 held back, 19 s, 0 failures. Codex sweep at 22:34 UTC: 2 sent, 26 held back, 18 s."
 
 [item.recall-cli-fallback-under-load]
 title = "Recall still drops to the portable CLI under load: slow answers and starts killed at the deadline"

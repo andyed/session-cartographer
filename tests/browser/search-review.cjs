@@ -54,7 +54,11 @@ const response = {
         '/api/session/artifacts':{artifacts:[],documents:[],commits:[]},
         // The header's train status asks on every page; no train here, so no dot.
         '/api/trains':{contract:'carto.release-train/1',trains:[]},
+        // So does its roadmap status; no plans here, so no diamond.
+        '/api/plans':{contract:'carto.plans/1',plans:[],broken:[]},
       };
+      // A stream with no changes to announce; the retry keeps it from reconnecting mid-test.
+      if(url.pathname === '/api/plans/stream'){await route.fulfill({contentType:'text/event-stream',body:'retry: 60000\n\n'}); return;}
       if(!(url.pathname in bodies)){unexpected.push(url.pathname);await route.fulfill({status:501,contentType:'application/json',body:'{"error":"Unexpected fixture API"}'});return;}
       await route.fulfill({contentType:'application/json',body:JSON.stringify(bodies[url.pathname])});
     });

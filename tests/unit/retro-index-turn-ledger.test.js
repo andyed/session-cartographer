@@ -18,6 +18,7 @@ import { OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
 import { withoutTrialGates } from './helpers/trial-gates.js';
 
 const SCRIPT = fileURLToPath(new URL('../../scripts/retro-index.sh', import.meta.url));
+const LEDGER_SCRIPT = fileURLToPath(new URL('../../scripts/turn-ledger.js', import.meta.url));
 const SID = '5f0c2a52-7d8e-4a51-9f6d-0d6f6b1f7c11';
 
 function fixture(t) {
@@ -174,12 +175,28 @@ test('without a planner every turn is sent and the session still checkpoints', (
   assert.deepEqual(run.sent, [1, 2, 3]);
 });
 
-test('payload bytes reach the indexer intact, line separators included', (t) => {
+test('quotes, backslashes and accents reach the indexer intact', (t) => {
   const f = fixture(t);
-  f.write('before\u2028after \\ "quoted" é', 'two');
+  f.write('before after \\ "quoted" é', 'two');
   const { rows } = f.run();
   assert.equal(rows.length, 2);
-  assert.match(rows[0].summary, /before\u2028after \\ "quoted" é/);
+  assert.match(rows[0].summary, /before after \\ "quoted" é/);
+});
+
+// Asked of the planner, not of a whole run: the turn grouper blanks control
+// characters, and U+2028 is one on Linux but not on macOS.
+test('the planner passes payload bytes through, line separators included', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'carto-turn-plan-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const turns = path.join(dir, 'turns.jsonl');
+  const payloads = ['a\u2028b\u2029c é', 'two'].map((summary, i) => JSON.stringify({ event_id: `turn-${i}`, summary }));
+  assert.ok(payloads[0].includes('\u2028'), 'the separator is unescaped in the payload');
+  fs.writeFileSync(turns, payloads.join('\n') + '\n');
+  const result = spawnSync(process.execPath, [LEDGER_SCRIPT, 'plan', turns, path.join(dir, 'ledger.tsv')], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const rows = result.stdout.trimEnd().split('\n').map((row) => row.split('\t'));
+  assert.deepEqual(rows.slice(0, 2).map(([id, , payload]) => [id, payload]), [['turn-0', payloads[0]], ['turn-1', payloads[1]]]);
+  assert.deepEqual(rows[2], ['#end', '2']);
 });
 
 test('a repeated event id is judged by its last payload', () => {
