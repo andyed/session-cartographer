@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backlog</title>
+<!--
+  Drawn by an MCP Apps host from the snapshot tool's result (backlog-snapshot.js).
+  No network, no dependencies. Every string from a plan file goes in as text.
+  Colours are this page's own, on its own ground, so the 8:1 text floor does not
+  depend on the host's theme (tests/browser/backlog-snapshot.cjs measures it).
+-->
+<style>
+  :root { color-scheme: light; --ground: #ffffff; --ink: #1b1f24; --soft: #434a54; --line: #d5d9df; --strong: #14509f; --weak: #7ba5de; --link: #083b80; --hover: #f0f3f7; }
+  :root[data-theme="dark"] { color-scheme: dark; --ground: #14171d; --ink: #eceef1; --soft: #b9c0cb; --line: #333a45; --strong: #77b5ff; --weak: #456f9e; --link: #9ccbff; --hover: #1d222a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: transparent; color: var(--ink); font: 500 15px/1.45 var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); }
+  main { background: var(--ground); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  main:empty { display: none; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  h1 { font-size: 17px; font-weight: 650; margin: 0; }
+  h2 { font-size: 15px; font-weight: 650; margin: 18px 0 6px; }
+  dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 10px 16px; margin: 10px 0 0; }
+  dl div { display: flex; flex-direction: column-reverse; }
+  dt { color: var(--soft); }
+  dd { margin: 0; font-size: 24px; font-weight: 650; line-height: 1.2; }
+  button { font: inherit; font-weight: 600; color: var(--link); background: none; border: 1px solid transparent; border-radius: 8px; padding: 0 12px; min-height: 44px; min-width: 44px; cursor: pointer; text-align: left; }
+  button:hover { background: var(--hover); }
+  button:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+  button.act { border-color: var(--link); flex: none; text-align: center; }
+  button.name { padding: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--soft); font-weight: 500; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .bar { display: grid; grid-template-columns: minmax(96px, 30%) 1fr auto; gap: 12px; align-items: center; min-height: 32px; }
+  .bar.link { min-height: 44px; }
+  .bar > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .track { display: flex; gap: 2px; height: 14px; }
+  .track i { display: block; min-width: 2px; }
+  .track i:last-child { border-radius: 0 4px 4px 0; }
+  .value { font-variant-numeric: tabular-nums; }
+  .rest { color: var(--soft); margin: 4px 0 0; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+  li p { margin: 0; overflow-wrap: anywhere; }
+  li .from { color: var(--soft); }
+  main > button { margin-left: -12px; }
+  [role="status"] { margin: 0; }
+  [role="status"]:not(:empty) { margin-top: 10px; }
+</style>
+</head>
+<body>
+<main></main>
+<script>
+(() => {
+  const KEY = 'session-cartographer/snapshot';
+  const main = document.querySelector('main');
+  const waiting = new Map();
+  let nextId = 0;
+
+  const post = (message) => window.parent.postMessage({ jsonrpc: '2.0', ...message }, '*');
+  const request = (method, params) => new Promise((resolve, reject) => {
+    const id = ++nextId;
+    waiting.set(id, { resolve, reject });
+    post({ id, method, params });
+  });
+
+  const el = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter((child) => child !== null && child !== undefined && child !== ''));
+    return node;
+  };
+  const number = (n) => Number(n || 0).toLocaleString('en-US');
+  const swatch = (token) => { const i = el('i'); i.style.background = `var(${token})`; return i; };
+
+  function draw(data) {
+    const status = el('p');
+    status.setAttribute('role', 'status');
+    const say = (text) => { status.textContent = text; };
+    const open = (query) => {
+      say('');
+      request('ui/open-link', { url: data.page + query })
+        .then((r) => { if (r?.isError) throw new Error(); })
+        .catch(() => say(`The app did not open ${data.page + query}`));
+    };
+    const pageButton = (label, query, className = '') => el('button', { type: 'button', className, onclick: () => open(query) }, label);
+    const forItem = (row) => `?repo=${encodeURIComponent(row.repo)}&item=${encodeURIComponent(row.id)}`;
+    const whole = data.repo ? `?repo=${encodeURIComponent(data.repo)}` : '';
+    const t = data.totals;
+    const tile = (value, label) => el('div', {}, el('dt', {}, label), el('dd', {}, number(value)));
+
+    main.replaceChildren(
+      el('header', {},
+        el('h1', {}, data.scope === 'all' ? `Backlog, ${data.plans} plans` : `${data.title} backlog`),
+        pageButton('Open plans', whole)),
+      el('dl', {},
+        tile(t.open, 'open'), tile(t.inProgress, 'in progress'), tile(t.waiting, 'waiting on you'),
+        t.waitingOther ? tile(t.waitingOther, 'waiting on others') : null, tile(t.ready, 'ready to close')),
+    );
+    if (data.broken.length) main.append(el('p', { className: 'rest' }, `Unreadable plan files: ${data.broken.join(', ')}`));
+
+    if (data.bars.rows.length) {
+      const most = Math.max(...data.bars.rows.map((row) => row.open));
+      main.append(el('h2', {}, `By ${data.by}`), el('div', { className: 'legend' },
+        el('span', {}, swatch('--strong'), 'in progress'), el('span', {}, swatch('--weak'), 'not started or waiting')));
+      for (const row of data.bars.rows) {
+        const track = el('div', { className: 'track' });
+        track.setAttribute('aria-hidden', 'true');
+        for (const [count, token] of [[row.inProgress, '--strong'], [row.open - row.inProgress, '--weak']]) {
+          if (count <= 0) continue;
+          const part = swatch(token);
+          part.style.width = `${(count / most) * 100}%`;
+          track.append(part);
+        }
+        const name = row.repo
+          ? pageButton(row.name, `?repo=${encodeURIComponent(row.repo)}`, 'name')
+          : el('span', {}, row.name);
+        name.title = row.name;
+        main.append(el('div', { className: row.repo ? 'bar link' : 'bar' }, name, track,
+          el('span', { className: 'value' }, `${number(row.inProgress)} of ${number(row.open)}`)));
+      }
+      const { count, open: left } = data.bars.rest;
+      if (count) main.append(el('p', { className: 'rest' }, `${count} more ${data.by}s, ${number(left)} open`));
+    }
+
+    if (data.waiting.rows.length) {
+      main.append(el('h2', {}, 'Waiting on you, oldest first'), el('ul', {}, ...data.waiting.rows.map((row) => {
+        const ask = row.question || row.title;
+        const decide = el('button', { type: 'button', className: 'act' }, 'Decide');
+        decide.setAttribute('aria-label', `Decide ${row.ref}`);
+        decide.onclick = () => {
+          say('');
+          request('ui/message', { role: 'user', content: [{ type: 'text', text: `Help me decide ${row.ref}: ${ask}` }] })
+            .then((r) => { if (r?.isError) throw new Error(); })
+            .catch(() => say(`The app did not take that. Type: decide ${row.ref}`));
+        };
+        return el('li', {}, el('div', {}, el('p', {}, ask),
+          el('p', { className: 'from' }, [row.ref, row.since && `since ${row.since}`].filter(Boolean).join(', '))), decide);
+      })));
+      if (data.waiting.more) main.append(pageButton(`${data.waiting.more} more waiting`, data.repo ? `${whole}&lens=triage` : ''));
+    }
+
+    if (data.active.rows.length) {
+      main.append(el('h2', {}, 'In progress, latest first'), el('ul', {}, ...data.active.rows.map((row) =>
+        el('li', {}, el('div', {}, el('p', {}, row.title), row.last ? el('p', { className: 'from' }, row.last) : null),
+          Object.assign(pageButton('Open', forItem(row), 'act'), { ariaLabel: `Open ${row.id}` })))));
+      if (data.active.more) main.append(pageButton(`${data.active.more} more in progress`, `${whole}&lens=triage`));
+    }
+    main.append(status);
+  }
+
+  function result(params) {
+    const data = params?._meta?.[KEY];
+    if (data) return draw(data);
+    // An error, or a host that drops _meta: the text is the whole answer.
+    const text = (params?.content || []).filter((part) => part.type === 'text').map((part) => part.text).join('\n');
+    const plain = el('p', {}, text || 'No snapshot arrived.');
+    plain.style.cssText = 'margin:0;white-space:pre-wrap;overflow-wrap:anywhere';
+    main.replaceChildren(plain);
+  }
+
+  function context(host) {
+    if (host?.theme) document.documentElement.dataset.theme = host.theme;
+    const sans = host?.styles?.variables?.['--font-sans'];
+    if (sans) document.documentElement.style.setProperty('--font-sans', sans);
+  }
+
+  window.addEventListener('message', (event) => {
+    if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
+    const { id, method, params, error } = event.data;
+    if (!method) {
+      const call = waiting.get(id);
+      waiting.delete(id);
+      if (call) error ? call.reject(new Error(error.message)) : call.resolve(event.data.result);
+    } else if (method === 'ui/notifications/tool-result') result(params);
+    else if (method === 'ui/notifications/tool-cancelled') result({ content: [{ type: 'text', text: 'Snapshot cancelled.' }] });
+    else if (method === 'ui/notifications/host-context-changed') context(params);
+    else if (id !== undefined) post(['ping', 'ui/resource-teardown'].includes(method) ? { id, result: {} } : { id, error: { code: -32601, message: 'Method not found' } });
+  });
+
+  let sent = '';
+  new ResizeObserver(() => {
+    const height = Math.ceil(document.documentElement.getBoundingClientRect().height);
+    const width = Math.ceil(document.documentElement.getBoundingClientRect().width);
+    if (sent !== (sent = `${width}x${height}`)) post({ method: 'ui/notifications/size-changed', params: { width, height } });
+  }).observe(document.documentElement);
+
+  if (window.matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'dark';
+  request('ui/initialize', {
+    protocolVersion: '2026-01-26',
+    appInfo: { name: 'session-cartographer-backlog', version: '1' },
+    appCapabilities: { availableDisplayModes: ['inline'] },
+  }).then((r) => { context(r?.hostContext); post({ method: 'ui/notifications/initialized' }); }).catch(() => {});
+})();
+</script>
+</body>
+</html>

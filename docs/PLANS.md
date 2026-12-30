@@ -27,6 +27,10 @@ intent with real-time operational evidence.
   or `show(what="plan", id="repo/item")` verifies the target against `/api/plans`
   and returns a `http://localhost:2527/plans?...` link.
 
+- **Someone asking an agent where things stand.** The MCP tool `snapshot` puts
+  the same counts and the oldest waiting questions in the conversation, drawn as
+  a panel in the Claude desktop app ([MCP.md](MCP.md)).
+
 ## Read-only boundary and triage prompts
 
 Cartographer reads plan files and Git history and never writes to a repository.

@@ -33,9 +33,10 @@ its arguments cannot be put in the wrong order.
 | `facts(verb, …)` | Counts: census, tempo, delta | `cartographer-facts.js --format json` | 0.1–0.5 s, needs Turbo | nothing |
 | `standup(window?, project?, commit?)` | Who else is working, which files collide | `cartographer-standup.js` | ~0.2 s | nothing |
 | `show(what, id?, file?, query?, project?)` | One checked link into the Explorer for the user | the Explorer's own endpoints on `127.0.0.1:2527` | 0.1–1 s; 6–15 s for `commit`, `diff` and `file` | nothing |
+| `snapshot(project?)` | The backlog at a glance, drawn as a panel where the client can | the Explorer's `/api/plans` | 1–5 s, ~400 tokens | nothing |
 | `tell(to, note)` | Leaves a note for a session standup lists | `mailbox.js`, after a standup roster check | ~0.2 s | one note file + one `milestone_note_sent` event |
 
-Every answer is text and nothing else. Compact recall uses one line per hit
+Every answer the model reads is text and nothing else. Compact recall uses one line per hit
 (`date · project · agent · event type · summary · event_id`), and always names
 the `call_id`. A conversation-turn hit (`turn-…`) also prints its transcript
 path on the next line. `get` fetches the whole turn from the semantic index
@@ -194,6 +195,26 @@ tools/call, cancellation and batches: newline-delimited JSON-RPC, a few hundred
 lines, matching the zero-dependency runtime (`bm25-search.awk` is the
 exemplar). `@modelcontextprotocol/sdk` would have added the plugin's first
 `node_modules`, for nothing this surface uses.
+
+**Snapshot: one tool with a panel.** `snapshot` answers with the backlog for
+one project or all, read from the Explorer's `/api/plans`, so it needs the
+Explorer running and its counts are the plans page's counts. Every client gets
+the same short text. Clients that draw MCP Apps panels also get
+`ui://session-cartographer/backlog-snapshot`
+(`scripts/backlog-snapshot-panel.html`), named in the tool's `_meta.ui` and
+served by `resources/read`, the server's only resource.
+
+- **The panel's data travels in the result's `_meta`, never in
+  `structuredContent`.** Claude Code passes `_meta` to the desktop app and
+  documents it as "never sent to the model" (read in 2.1.358), so drawing costs
+  the model nothing. `structuredContent` would replace the text. The server adds
+  `_meta` only for Claude Code and for clients that announce the
+  `io.modelcontextprotocol/ui` extension.
+- **The panel only asks.** Decide sends one question to the conversation
+  (`ui/message`), and the other buttons ask the app to open the plans page
+  (`ui/open-link`). It fetches nothing and writes nothing.
+- `node tests/browser/backlog-snapshot.cjs [screenshot-dir]` runs it in a
+  stand-in host: contrast, target size, what each button sends.
 
 **Input errors are tool errors.** A bad argument comes back as an `isError`
 result naming the fix, so the model can retry. An unparseable `since` carries

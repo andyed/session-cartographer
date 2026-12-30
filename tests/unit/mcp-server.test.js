@@ -267,7 +267,7 @@ const freshSid = (label) => `sid-mcp-${label}-${process.pid}-${++counter}`;
 
 // ─── Contract ───
 
-test('tools/list names nine tools whose descriptions say when to call them', async () => {
+test('tools/list names ten tools whose descriptions say when to call them', async () => {
   const fx = makeFixture();
   try {
     const client = new Client(cleanEnv(fx));
@@ -282,7 +282,7 @@ test('tools/list names nine tools whose descriptions say when to call them', asy
 
       const { result } = await client.request('tools/list', {});
       assert.deepEqual(result.tools.map((t) => t.name),
-        ['recall', 'get', 'mark_used', 'thread', 'orient', 'facts', 'standup', 'tell', 'show']);
+        ['recall', 'get', 'mark_used', 'thread', 'orient', 'facts', 'standup', 'tell', 'show', 'snapshot']);
       for (const tool of result.tools) {
         assert.ok(tool.description.trim().length >= 200, `${tool.name}: description is the product; it is too thin`);
         assert.ok(tool.description.length <= 4096, `${tool.name}: Claude Code cuts descriptions at 4,096`);

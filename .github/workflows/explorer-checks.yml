@@ -43,6 +43,7 @@ jobs:
           node tests/browser/command-review.cjs
           node tests/browser/image-wall.cjs --preview
           node tests/browser/session-map.cjs --preview
+          node tests/browser/backlog-snapshot.cjs
       - name: Preserve browser screenshots on failure
         if: failure()
         uses: actions/upload-artifact@v4

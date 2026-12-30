@@ -63,6 +63,9 @@ import { renderExpandedRecall, EXPANDED_MAX_HITS } from './recall-presentation.j
 import { planItemRead, planItemReadLine } from './plan-item-read.js';
 import { beginInvocation, finishInvocation } from './mcp-invocation.js';
 import { createExplorer, checkTarget, SESSION_ID } from './explorer-links.js';
+import {
+  PANEL_DATA_KEY, PANEL_MIME, PANEL_URI, panelHtml, pickPlan, planSnapshot, portfolioSnapshot, renderText,
+} from './backlog-snapshot.js';
 
 // Resolve physically, as cartographer-search.sh does: a skills symlink into the
 // checkout makes a lexical `..` point somewhere else than the kernel's.
@@ -1088,6 +1091,35 @@ async function toolShow(args, { signal }) {
     'Give the user this link. It opens only on this computer.', ...(checked.note ? [checked.note] : [])].join('\n'));
 }
 
+/**
+ * The backlog as text for the model and, in clients that draw MCP Apps panels,
+ * as a panel for the person. The panel's data goes in the result's _meta, which
+ * Claude Code hands to the app and keeps from the model. Clients not known to
+ * do that get the text alone.
+ */
+async function toolSnapshot(args, { signal }) {
+  const project = readString(args, 'project', { max: 200 });
+  if (!await explorer.isUp()) {
+    return errorResult('snapshot: the Explorer is not answering for this corpus, and it holds the plans. /carto starts it.');
+  }
+  const read = async (query) => {
+    const { status, body } = await explorer.getJson(`/api/plans${query}`, { signal });
+    if (status !== 200 || !body) throw new Error(body?.error || 'the Explorer did not return the plans in time. Try again.');
+    return body;
+  };
+  const all = await read('');
+  let snapshot;
+  if (project) {
+    const picked = pickPlan(all.plans || [], project);
+    if (picked.error) throw new ToolInputError(`snapshot: ${picked.error}`);
+    snapshot = planSnapshot(await read(`?repo=${encodeURIComponent(picked.plan.repo)}`));
+  } else snapshot = portfolioSnapshot(all);
+
+  const result = okResult(renderText(snapshot, explorer.url('plan', { repo: snapshot.repo })));
+  if (handshake.panels) result._meta = { [PANEL_DATA_KEY]: { ...snapshot, page: explorer.url('plan', {}) } };
+  return result;
+}
+
 // The provider a session-chain variable names, for a sender whose provider
 // nothing else states. CARTOGRAPHER_SESSION_ID names no agent.
 /**
@@ -1378,6 +1410,29 @@ const TOOLS = [
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     handler: toolShow,
   },
+  {
+    name: 'snapshot',
+    title: 'Show the backlog',
+    description: [
+      'The backlog at a glance, from every roadmap.toml or one project\'s: how much is open, in progress, waiting on',
+      'the owner and ready to close, where the open work sits, and the oldest questions waiting for an answer. Use it',
+      'for "show me the backlog", "where do things stand", "what is waiting on me", or when planning across projects.',
+      'Where the client draws panels (the Claude desktop app) the user sees it drawn, with a button on each question:',
+      'do not repeat its numbers there, say what matters in them. Elsewhere, summarize and give the look link.',
+      'Counts match the Explorer\'s plans page. Needs the Explorer running. Cost 1-5 s, about 400 tokens; writes nothing.',
+      'For one item in full use roadmaip; to link one item use show(what="plan").',
+    ].join('\n'),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'One project: its repository name, plan id or words from its title. Omit for all.' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    _meta: { ui: { resourceUri: PANEL_URI, visibility: ['model'] } },
+    handler: toolSnapshot,
+  },
 ];
 
 const TOOL_BY_NAME = new Map(TOOLS.map((tool) => [tool.name, tool]));
@@ -1400,7 +1455,7 @@ const INSTRUCTIONS = [
   '',
   'The user wants to look at the evidence. When recalled information shaped your answer, include the `look` link',
   'recall printed. When web searches or page reads did, call show(what="web") and include its link. show also',
-  'links a diff, conversation, day, commit or train.',
+  'links a diff, conversation, day, commit or train. snapshot shows the backlog, for one project or all.',
 ].join('\n');
 
 // ─── Results ───
@@ -1495,6 +1550,24 @@ function listedTool(tool) {
   return listed;
 }
 
+const PANEL_RESOURCE = {
+  uri: PANEL_URI,
+  name: 'Backlog snapshot panel',
+  mimeType: PANEL_MIME,
+  // It draws its own card and asks for no network.
+  _meta: { ui: { prefersBorder: false } },
+};
+
+/**
+ * Does this client show panels and keep a result's _meta from its model?
+ * Claude Code does (its SDK documents _meta as "never sent to the model") but
+ * does not announce it; other clients announce the MCP Apps extension.
+ */
+function drawsPanels(params, provider) {
+  const ui = params?.capabilities?.extensions?.['io.modelcontextprotocol/ui'];
+  return provider === 'claude' || Boolean(ui?.mimeTypes?.includes?.(PANEL_MIME));
+}
+
 /** Answer one message. Resolves to a response, or null for a notification. */
 async function handle(message) {
   if (!message || typeof message !== 'object' || message.jsonrpc !== '2.0' || typeof message.method !== 'string') {
@@ -1518,13 +1591,13 @@ async function handle(message) {
     case 'initialize': {
       const requested = params?.protocolVersion;
       const provider = providerFromClient(params?.clientInfo?.name) || providerFromClient(params?.clientInfo?.title);
-      handshake = { provider, session: hostSession(params, provider) };
+      handshake = { provider, session: hostSession(params, provider), panels: drawsPanels(params, provider) };
       return {
         jsonrpc: '2.0',
         id,
         result: {
           protocolVersion: PROTOCOL_VERSIONS.includes(requested) ? requested : PROTOCOL_VERSIONS[0],
-          capabilities: { tools: { listChanged: false } },
+          capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
           serverInfo: { name: 'session-cartographer', title: 'Session Cartographer', version: SERVER_VERSION },
           instructions: INSTRUCTIONS,
         },
@@ -1533,10 +1606,18 @@ async function handle(message) {
     case 'ping':
       return { jsonrpc: '2.0', id, result: {} };
     case 'tools/list':
-      // One page: nine tools need no cursor.
+      // One page: ten tools need no cursor.
       return { jsonrpc: '2.0', id, result: { tools: TOOLS.map(listedTool) } };
     case 'tools/call':
       return requestContext.run(contextForCall(params), () => callTool(id, params));
+    // One resource: the panel the snapshot tool names in _meta.ui.
+    case 'resources/list':
+      return { jsonrpc: '2.0', id, result: { resources: [PANEL_RESOURCE] } };
+    case 'resources/templates/list':
+      return { jsonrpc: '2.0', id, result: { resourceTemplates: [] } };
+    case 'resources/read':
+      if (params?.uri !== PANEL_URI) return rpcError(id, -32002, `Resource not found: ${params?.uri}`);
+      return { jsonrpc: '2.0', id, result: { contents: [{ uri: PANEL_URI, mimeType: PANEL_MIME, text: panelHtml(), _meta: PANEL_RESOURCE._meta }] } };
     default:
       return rpcError(id, -32601, `Method not found: ${method}`);
   }
