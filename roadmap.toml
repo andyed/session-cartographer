@@ -2125,3 +2125,12 @@ note = "installs.js status: every recorded copy is the same build. Running sessi
 result = "met"
 at = 2026-12-30
 by = "agent"
+
+[[item.backlog-snapshot-inline.receipt]]
+criterion = "token-cost"
+kind = "session"
+ref = "9ef88091-5bbd-4e69-ae9c-0ff9aa3553fe"
+note = "Transcript of two live calls in the desktop app: the model's tool results hold the text only (1,222 and 886 characters); the panel data is in mcpMeta, on the app's side"
+result = "met"
+at = 2026-12-30
+by = "agent"
