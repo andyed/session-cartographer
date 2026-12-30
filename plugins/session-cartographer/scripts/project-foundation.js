@@ -21,6 +21,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 
+// Evidence ranks: 5 deploy or store log and git tag, written when the release happens;
+// 4 dated plan entry; 3 plan note; 2 listing or wrapup.
+const RECORDED_AT_RELEASE = 5;
+const DATED_PLAN_ENTRY = 4;
+
 const GIT_ENV = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
 
 function runGit(cwd, args) {
@@ -185,6 +190,7 @@ export function collectProjectFoundation({ cwd, project, devDir, asOf } = {}) {
   const shipped = new Map(); // platform -> { version, build, date, source, rank }
   const pending = new Map(); // platform -> { version, build, status, date, source }
   const draftOnly = new Map(); // platform -> { version, note, source }
+  const unconfirmed = new Map(); // platform -> newer version claimed only by weak evidence
   let newestReleaseMs = 0;
   let newestReleaseDate = null;
 
@@ -208,6 +214,14 @@ export function collectProjectFoundation({ cwd, project, devDir, asOf } = {}) {
       return;
     }
     const vCmp = rec.version && cur.version ? cmpVer(rec.version, cur.version) : 0;
+    // A listing or a plan note is often written before the release it describes, so it
+    // cannot raise a version that a log or tag recorded. It can raise a plan entry:
+    // plans trail releases (on 2026-12-18 the plan stopped at 1.2 while 1.5 was on sale).
+    if (vCmp > 0 && rec.rank < DATED_PLAN_ENTRY && cur.rank >= RECORDED_AT_RELEASE) {
+      const prev = unconfirmed.get(plat);
+      if (!prev || cmpVer(rec.version, prev.version) > 0) unconfirmed.set(plat, rec);
+      return;
+    }
     if (vCmp > 0 || (vCmp === 0 && (rec.rank > cur.rank || (!cur.date && rec.date)))) {
       shipped.set(plat, {
         version: rec.version || cur.version,
@@ -402,17 +416,26 @@ export function collectProjectFoundation({ cwd, project, devDir, asOf } = {}) {
       if (typeof pkg.version === 'string' && pkg.version !== '0.0.0' && /^\d+\.\d+/.test(pkg.version)) pkgVer = pkg.version;
     } catch {}
   }
-  const latestTag = runGit(toplevel, ['tag', '--list', 'v[0-9]*', '--sort=-v:refname']).split('\n')[0]?.trim() || '';
-  if (!shipped.size && (latestTag || (pkgVer && roadmap))) {
-    const tagVer = latestTag ? latestTag.replace(/^v/, '') : pkgVer;
-    const tagDate = latestTag ? shortDate(runGit(toplevel, ['log', '-1', '--format=%cI', latestTag])) : null;
-    if (tagDate) noteReleaseTime(tagDate);
+  // Tags count for repos that release as one unit. They are read even when the plan has
+  // ended phases, because the plan can trail the tag.
+  let latestTag = null;
+  if (!shipped.size || shipped.has('release')) {
+    const rows = runGit(toplevel, ['for-each-ref', '--sort=-v:refname', '--format=%(refname:short) %(creatordate:iso-strict)', 'refs/tags/v*']);
+    latestTag = rows.split('\n')
+      .map(row => { const [name, at] = row.split(' '); return { name, at }; })
+      .find(t => /^v\d+\.\d+(?:\.\d+)?[a-z]?$/.test(t.name) && (asOfMs === null || Date.parse(t.at) <= asOfMs)) || null;
+  }
+  if (latestTag) {
+    const version = latestTag.name.slice(1);
+    noteReleaseTime(latestTag.at);
     recordShipped('release', {
-      version: tagVer,
-      date: tagDate,
-      source: latestTag ? `git tag ${latestTag}${pkgVer === tagVer ? ' + package.json' : ''}` : 'package.json',
-      rank: 3,
+      version,
+      date: shortDate(latestTag.at),
+      source: `git tag ${latestTag.name}${pkgVer === version ? ' + package.json' : ''}`,
+      rank: 5,
     });
+  } else if (!shipped.size && pkgVer && roadmap) {
+    recordShipped('release', { version: pkgVer, date: null, source: 'package.json', rank: 3 });
   }
 
   // 5. Release wrapups in `session-milestones.jsonl` (corroborating evidence when present)
@@ -471,14 +494,29 @@ export function collectProjectFoundation({ cwd, project, devDir, asOf } = {}) {
       } else if (l.current_phase) {
         nextPhase = roadmap.phases.find(p => p.id === l.current_phase) || null;
       }
-      if (nextPhase) {
+      // The newest build in testing above what has shipped is stronger evidence than the
+      // plan. When the plan names an older version, show both rather than pick silently.
+      let testing = null;
+      for (const pl of lPlats) {
+        const p = pending.get(pl);
+        if (!p?.version || (highestShipped && cmpVer(p.version, highestShipped) <= 0)) continue;
+        if (!testing || cmpVer(p.version, testing.version) > 0) testing = p;
+      }
+      const planVersion = nextPhase ? extractVersionFromTitle(nextPhase.title) : null;
+      const planSource = nextPhase ? `roadmap.toml#${nextPhase.id}` : null;
+      const planIsBehind = testing && (!planVersion
+        || (/^\d+\.\d+/.test(planVersion) && cmpVer(testing.version, planVersion) > 0));
+      if (planIsBehind) {
         nextReleases.push({
           line: l.id,
           lineTitle: l.title,
-          version: extractVersionFromTitle(nextPhase.title),
-          phaseId: nextPhase.id,
-          source: `roadmap.toml#${nextPhase.id}`,
+          version: testing.version,
+          phaseId: null,
+          source: `${testing.status}, ${testing.source}${testing.date ? ` ${testing.date}` : ''}`
+            + (planVersion ? `; the plan says ${planVersion}, ${planSource}` : ''),
         });
+      } else if (nextPhase) {
+        nextReleases.push({ line: l.id, lineTitle: l.title, version: planVersion, phaseId: nextPhase.id, source: planSource });
       }
     }
   }
@@ -550,7 +588,11 @@ export function collectProjectFoundation({ cwd, project, devDir, asOf } = {}) {
       const nextPend = p && p.version && s.version && cmpVer(p.version, s.version) > 0
         ? `; ${p.status} ${p.version}${p.build ? ` (${p.build})` : ''}`
         : '';
-      platParts.push(`${pl} ${s.version}${bld} [${s.source}${dt}${nextPend}]`);
+      const u = unconfirmed.get(pl);
+      const claim = u && cmpVer(u.version, s.version) > 0
+        ? `; ${/LISTING/.test(u.source) ? 'listing' : u.source} says ${u.version}, no release record`
+        : '';
+      platParts.push(`${pl} ${s.version}${bld} [${s.source}${dt}${claim}${nextPend}]`);
     } else if (dr) {
       platParts.push(`${pl} not yet shipped (${dr.version} draft in ${dr.source})`);
     } else if (p) {

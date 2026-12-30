@@ -240,3 +240,85 @@ test('a repository with no release evidence reports unknown with where to look',
     fs.rmSync(base, { recursive: true, force: true });
   }
 });
+
+/** A committed repo holding `files`, plus an optional local deploy spool. */
+function fixtureRepo(base, files, spool) {
+  git(base, 'init', '-q');
+  for (const [rel, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(base, rel)), { recursive: true });
+    fs.writeFileSync(path.join(base, rel), text);
+  }
+  git(base, 'add', '.');
+  git(base, 'commit', '-q', '-m', 'init');
+  if (spool) fs.writeFileSync(path.join(base, '.git/release-log.jsonl'), spool.map(r => JSON.stringify(r)).join('\n') + '\n');
+}
+
+const TWO_LINE_PLAN = [
+  '[roadmap]', 'id = "surfer"',
+  '[[line]]', 'id = "apps"', 'title = "Apps"', 'platforms = ["ios", "mac"]', 'current_phase = "app-1-3"',
+  '[[line]]', 'id = "apple-tv"', 'title = "TV"', 'platforms = ["tvos"]', 'current_phase = "tvos-1-0"',
+  ...['1.3', '1.5', '1.6', '1.7', '1.8'].flatMap(v => ['[[phase]]', `id = "app-${v.replace('.', '-')}"`, 'line = "apps"', `title = "${v}"`]),
+  '[[phase]]', 'id = "tvos-1-0"', 'line = "apple-tv"', 'title = "tvOS 1.3 (initial Apple TV release)"', '',
+].join('\n');
+
+const STORE_ROWS = [
+  { target: 'appstore', at: '2026-12-17T10:37:15Z', label: 'tvOS 1.3 (11)' },
+  { target: 'appstore', at: '2026-12-18T00:43:28Z', label: '1.5 · iOS (92), Mac (61)' },
+];
+
+test('mavericks 2026-12-29: a build in testing outranks the plan, and a listing draft never overrides the store log', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'carto-foundation-1229-'));
+  try {
+    fixtureRepo(base, {
+      'roadmap.toml': TWO_LINE_PLAN,
+      'apps/capacitor/ios/app-identity.xcconfig': 'MARKETING_VERSION = 1.6\n',
+      'docs/store/LISTING_TVOS.md': '# Surfer for Apple TV, version 1.6\n\n## What\'s New (version 1.6)\n',
+    }, [
+      ...STORE_ROWS,
+      { target: 'testflight', at: '2026-12-26T23:13:57Z', label: 'iOS 1.7 (111)' },
+      { target: 'testflight', at: '2026-12-26T23:17:48Z', label: 'macOS 1.7 (80)' },
+      { target: 'testflight', at: '2026-12-27T23:16:43Z', label: 'tvOS 1.7 (33)', platform: 'tvos' },
+    ]);
+    const res = collectProjectFoundation({ cwd: base, project: 'surfer' });
+    assert.equal(res.shipped.tvos.version, '1.3', 'only 1.3 has a store record');
+    assert.match(res.card, /tvos 1\.3 \(11\) \[.*listing says 1\.6, no release record.*testflight 1\.7 \(33\)\]/);
+    assert.match(res.card, /Next: apps 1\.7 \[testflight, .*; the plan says 1\.6, roadmap\.toml#app-1-6\], apple-tv 1\.7 \[testflight/);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('the plan and testing agreeing on the next version prints no conflict', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'carto-foundation-agree-'));
+  try {
+    fixtureRepo(base, { 'roadmap.toml': TWO_LINE_PLAN }, [
+      ...STORE_ROWS,
+      { target: 'testflight', at: '2026-12-20T00:00:00Z', label: 'iOS 1.6 (100)' },
+    ]);
+    const res = collectProjectFoundation({ cwd: base, project: 'surfer' });
+    assert.match(res.card, /Next: 1\.6 \[roadmap\.toml#app-1-6\]\./);
+    assert.doesNotMatch(res.card, /the plan says/);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('session-cartographer 2026-12-29: a newer release tag outranks the last phase the plan ended', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'carto-foundation-tag-'));
+  try {
+    fixtureRepo(base, {
+      'package.json': '{"version":"0.11.3"}',
+      'roadmap.toml': '[roadmap]\nid = "tool"\ncurrent_phase = "v0-11-2"\n[[phase]]\nid = "v0-11-2"\ntitle = "0.11.2"\nended = 2026-12-20\n',
+    });
+    git(base, 'tag', 'v0.11.3');
+    git(base, 'tag', 'v0.12.0-rc.1');
+    const res = collectProjectFoundation({ cwd: base, project: 'tool' });
+    assert.equal(res.shipped.release.version, '0.11.3');
+    assert.match(res.card, /release 0\.11\.3 \[git tag v0\.11\.3 \+ package\.json, /);
+    // A replay from before the tag existed must not see it.
+    const past = collectProjectFoundation({ cwd: base, project: 'tool', asOf: '2026-12-21T00:00:00Z' });
+    assert.equal(past.shipped.release.version, '0.11.2');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
