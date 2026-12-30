@@ -141,7 +141,7 @@ test('2026-12-18 replay: missing roadmap released field still reports 1.5 shippe
     const note = runStartHook(dev, repo, { env: { CARTOGRAPHER_IGNORE_SPOOL: '1' } });
     const noteLines = note.split('\n');
     assert.equal(noteLines[0], '[carto start note · surfer]');
-    assert.match(noteLines[1], /^Releases: ios 1\.5 .*mac 1\.5 .*tvos not yet shipped .*Next: apps 1\.6/);
+    assert.match(noteLines[1], /^Releases: ios 1\.5; mac 1\.5; tvos not yet shipped \(1\.3 draft\) · Next: apps 1\.6 \(roadmap\.toml\)/);
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
@@ -283,6 +283,14 @@ test('mavericks 2026-12-29: a build in testing outranks the plan, and a listing 
     assert.equal(res.shipped.tvos.version, '1.3', 'only 1.3 has a store record');
     assert.match(res.card, /tvos 1\.3 \(11\) \[.*listing says 1\.6, no release record.*testflight 1\.7 \(33\)\]/);
     assert.match(res.card, /Next: apps 1\.7 \[testflight, .*; the plan says 1\.6, roadmap\.toml#app-1-6\], apple-tv 1\.7 \[testflight/);
+
+    // The full card is too long for the start note, which must still reach Next.
+    const note = runStartHook(path.dirname(base), base);
+    const line = note.split('\n')[1];
+    assert.ok(res.card.length > 240, 'the case that used to be cut');
+    assert.match(line, /tvos 1\.3 \(2026-12-17; listing says 1\.6, no release record; testflight 1\.7\)/);
+    assert.match(line, /Next: apps 1\.7 \(testflight; the plan says 1\.6\), apple-tv 1\.7 \(testflight\)\.$/);
+    assert.ok(note.length <= 800, `note is ${note.length} chars`);
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
@@ -318,6 +326,21 @@ test('session-cartographer 2026-12-29: a newer release tag outranks the last pha
     // A replay from before the tag existed must not see it.
     const past = collectProjectFoundation({ cwd: base, project: 'tool', asOf: '2026-12-21T00:00:00Z' });
     assert.equal(past.shipped.release.version, '0.11.2');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('a platform list too long for the start note is cut before Next, not through it', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'carto-foundation-long-'));
+  try {
+    const platforms = Array.from({ length: 14 }, (_, i) => `platform-number-${i}`);
+    fixtureRepo(base, {
+      'roadmap.toml': ['[roadmap]', 'id = "wide"', '[[line]]', 'id = "all"', `platforms = [${platforms.map(p => `"${p}"`).join(', ')}]`,
+        'current_phase = "v2"', '[[phase]]', 'id = "v2"', 'line = "all"', 'title = "2.0"', ''].join('\n'),
+    });
+    const line = runStartHook(path.dirname(base), base).split('\n')[1];
+    assert.match(line, /^Releases: .*… · Next: 2\.0 \(roadmap\.toml\)\.$/);
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }

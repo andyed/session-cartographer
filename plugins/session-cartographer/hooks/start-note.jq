@@ -117,7 +117,9 @@ def unset: . == null or . == "" or . == "none" or . == "unknown";
 | ($fn.found == true and ($fn.card // "") != "") as $has_fn
 | (($fn.key // "") | if $has_fn then . else "" end) as $fnkey
 | (if ($fn.stale // "") != "" then ($fn.stale | flat) else null end) as $staleline
-| (if $has_fn then ($fn.card | flat | clip(240)) else null end) as $fnline
+# Only the platform list is cut. Next is the part a session acts on; the full
+# card with its sources is in orient.
+| (if $has_fn then "\($fn.brief.releases // "" | flat | clip(240)) · \($fn.brief.next // "" | flat)" else null end) as $fnline
 | (($prior | try fromjson catch null) // {}) as $pr
 | ($wid != "" and $wid != ($pr.wrapup_id // "")) as $new_wrapup
 | ($fnkey != "" and $fnkey != ($pr.foundation_key // "")) as $new_fn

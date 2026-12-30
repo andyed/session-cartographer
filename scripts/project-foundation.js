@@ -514,9 +514,10 @@ export function collectProjectFoundation({ cwd, project, devDir, asOf } = {}) {
           phaseId: null,
           source: `${testing.status}, ${testing.source}${testing.date ? ` ${testing.date}` : ''}`
             + (planVersion ? `; the plan says ${planVersion}, ${planSource}` : ''),
+          basis: testing.status + (planVersion ? `; the plan says ${planVersion}` : ''),
         });
       } else if (nextPhase) {
-        nextReleases.push({ line: l.id, lineTitle: l.title, version: planVersion, phaseId: nextPhase.id, source: planSource });
+        nextReleases.push({ line: l.id, lineTitle: l.title, version: planVersion, phaseId: nextPhase.id, source: planSource, basis: 'roadmap.toml' });
       }
     }
   }
@@ -578,6 +579,7 @@ export function collectProjectFoundation({ cwd, project, devDir, asOf } = {}) {
 
   // Format concise, evidence-attributed platform summary
   const platParts = [];
+  const platBrief = []; // the same values without paths and builds, for the start note
   for (const pl of expectedPlatforms) {
     const s = shipped.get(pl);
     const p = pending.get(pl);
@@ -593,18 +595,27 @@ export function collectProjectFoundation({ cwd, project, devDir, asOf } = {}) {
         ? `; ${/LISTING/.test(u.source) ? 'listing' : u.source} says ${u.version}, no release record`
         : '';
       platParts.push(`${pl} ${s.version}${bld} [${s.source}${dt}${claim}${nextPend}]`);
+      const facts = [s.date, claim.slice(2), nextPend ? `${p.status} ${p.version}` : ''].filter(Boolean);
+      platBrief.push(`${pl} ${s.version}${facts.length ? ` (${facts.join('; ')})` : ''}`);
     } else if (dr) {
       platParts.push(`${pl} not yet shipped (${dr.version} draft in ${dr.source})`);
+      platBrief.push(`${pl} not yet shipped (${dr.version} draft)`);
     } else if (p) {
       platParts.push(`${pl} not yet shipped (${p.status} ${p.version}${p.build ? ` (${p.build})` : ''} in ${p.source})`);
+      platBrief.push(`${pl} not yet shipped (${p.status} ${p.version})`);
     } else {
       platParts.push(`${pl} unknown (check .roadmaip/releases.jsonl or roadmap.toml)`);
+      platBrief.push(`${pl} unknown`);
     }
   }
 
   const nextPart = nextReleases.length
     ? nextReleases.map(n => (nextReleases.length > 1 ? `${n.line} ${n.version} [${n.source}]` : `${n.version} [${n.source}]`)).join(', ')
     : 'unknown (check roadmap.toml current_phase)';
+
+  const nextBrief = nextReleases.length
+    ? nextReleases.map(n => `${nextReleases.length > 1 ? `${n.line} ` : ''}${n.version} (${n.basis})`).join(', ')
+    : nextPart;
 
   const card = `Releases: ${platParts.join('; ')} · Next: ${nextPart}.`;
   const key = crypto.createHash('sha1').update(card).digest('hex').slice(0, 12);
@@ -614,6 +625,8 @@ export function collectProjectFoundation({ cwd, project, devDir, asOf } = {}) {
     project: repoName,
     key,
     card,
+    // Two parts, so the start note can shorten the platform list and keep Next whole.
+    brief: { releases: `Releases: ${platBrief.join('; ')}`, next: `Next: ${nextBrief}.` },
     lines: [card, ...(stale ? [stale] : [])],
     stale,
     behindRemote,
