@@ -2073,3 +2073,19 @@ done_when = [
   { id = "advisory", text = "A claim blocks no write and no commit; it is shown, not enforced" },
   { id = "two-sessions", text = "Tested with two simulated peer sessions: the second sees the first's claim in standup before it edits" },
 ]
+
+[item.backlog-snapshot-inline]
+title = "snapshot: an agent shows the backlog inside the conversation, for one project or all of them"
+kind = "feature"
+asked = "Andy, 2026-12-30: \"Nice if carto could render a backlog snapshot inline\"; then, on the proposed build (count fixes first, a text version for every agent, a drawn panel in the Claude desktop app, then the agent update): \"add it to the roadmap and build it\""
+relates = ["explorer-plans", "explorer-links-from-tools"]
+notes = "Reads carto.plans/1 from the running Explorer, so the snapshot and the /plans page cannot disagree. The two counts are fixed first because the snapshot repeats them: on 2026-12-30 the page said 67 ready to close where 2 were (the other 65 have a receipt that does not say whether its criterion was met), and 27 waiting on owner where 4 waited on someone else. The panel is an MCP Apps resource (ui://). Its data travels in the result's _meta, which Claude Code passes to the app and never to the model; every other tool here answers in text only for the same reason (docs/MCP.md)."
+done_when = [
+  { id = "counts", text = "The plans page counts as ready to close only items whose every criterion has a met receipt, and as waiting on the owner only items that wait on the owner; the rest are listed under their own names" },
+  { id = "text", text = "snapshot answers in every client with a short text version for one project or all, whose numbers equal /api/plans, and a link to the plans page" },
+  { id = "panel", text = "The Claude desktop app draws the snapshot in the conversation, with readable text at 8:1 or better in light and dark" },
+  { id = "decide", text = "A waiting question in the panel has a button that puts that question to the agent" },
+  { id = "token-cost", text = "The drawn version adds nothing to what the model reads beyond the text version" },
+  { id = "installed", text = "Claude Code, Codex, Cursor and Antigravity run a build that has snapshot" },
+  { id = "used", kind = "outcome", text = "Andy uses the snapshot in ordinary work and says whether it earns its place" },
+]
