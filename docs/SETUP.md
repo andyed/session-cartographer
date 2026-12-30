@@ -419,6 +419,9 @@ the backfill attributes the session to the dominant repository workdir found in
 its tool calls. Automatic runs are checkpointed and report their result in
 `$CARTOGRAPHER_DEV_DIR/.carto/transcript-catch-up.jsonl`; indexing failures go
 to `.carto/index-errors.jsonl` and keep the affected session retryable.
+A session that has grown sends only its new or changed turns; the record of
+turns already sent is in `.carto/retro-index-turns/`. Pass `--fresh` after
+rebuilding the Qdrant collection, or nothing already recorded is sent again.
 The first run after installing this attribution change intentionally reprocesses
 recent Codex checkpoints once so deterministic point IDs repair old
 `project=dev` payloads in place.

@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,5 +46,47 @@ describe('transcript catch-up lock', () => {
     utimesSync(lock, sevenHoursAgo, sevenHoursAgo);
     assert.equal(run(), true);
     assert.equal(existsSync(lock), false);
+  });
+});
+
+describe('catch-up of one session', () => {
+  function recorder() {
+    const box = sandbox();
+    const dev = dirname(dirname(box.lock));
+    const scripts = join(dirname(dev), 'scripts');
+    writeFileSync(join(scripts, 'retro-index.sh'), 'echo "$*" >> "$CARTOGRAPHER_DEV_DIR/ran"\necho "Retro-indexing complete!"\n');
+    const run = (...args) => execFileSync('bash', [join(scripts, 'catch-up-transcripts.sh'), '--provider', 'claude', ...args], {
+      env: { ...process.env, ...OFFLINE_INDEX_ENV, CARTOGRAPHER_DEV_DIR: dev },
+    });
+    const ran = () => existsSync(join(dev, 'ran')) ? readFileSync(join(dev, 'ran'), 'utf8').trim().split('\n') : [];
+    return { ...box, dev, run, ran };
+  }
+  const SWEEP = '--provider claude --limit-days 7';
+
+  test('indexes that transcript only, and leaves the sweep cooldown alone', () => {
+    const { dev, run, ran } = recorder();
+    const asked = join(dev, 'my project', 'a.jsonl');
+    run('--transcript', asked);
+    assert.deepEqual(ran(), [`--provider claude --transcript ${asked}`]);
+    const row = JSON.parse(readFileSync(join(dev, '.carto', 'transcript-catch-up.jsonl'), 'utf8'));
+    assert.equal(row.transcript, asked);
+    run();
+    assert.equal(ran().at(-1), SWEEP);
+    // And the sweep's cooldown does not hold a session back.
+    run('--transcript', '/store/b.jsonl');
+    assert.equal(ran().length, 3);
+  });
+
+  test('sessions asked for behind a live lock are each run once by the next worker', () => {
+    const { lock, dev, run, ran } = recorder();
+    mkdirSync(lock);
+    run('--transcript', '/store/a.jsonl');
+    run('--transcript', '/store/a.jsonl');
+    run('--transcript', '/store/b.jsonl');
+    assert.deepEqual(ran(), []);
+    utimesSync(lock, 1, 1);
+    run();
+    assert.deepEqual(ran().sort(), [SWEEP, '--provider claude --transcript /store/a.jsonl', '--provider claude --transcript /store/b.jsonl'].sort());
+    assert.deepEqual(readdirSync(join(dev, '.carto')).filter((name) => /\.(session|pending|force)/.test(name)), []);
   });
 });

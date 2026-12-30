@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Catch-up sends only new and changed turns.** A session that gained one turn used to have all of its turns embedded and stored again. Each session now keeps a record of the turns already indexed. The first run after updating still sends each recently active session once in full, to build that record.
+- **Compaction indexes the session that compacted.** It used to start a sweep of every session changed in the last seven days. The sweep still runs when a session starts.
 - **Agents hand over Explorer links.** `recall` and `orient` return a link to their ranked results, and `get` links each record. The new MCP tool `show` returns one checked link for a session, conversation, web research, diff, file, commit, day, search, recall or train, and refuses a target the Explorer does not have. `show(what="web")` lists a session's web searches and page reads, subagents included. `standup` links both sides of files two sessions edited. Nothing is added when the Explorer is not running.
 - **Shared links use `http://localhost:2527`.** The Claude desktop app makes a link of `localhost`, not of a `127.0.0.1` address. The Explorer still binds `127.0.0.1` only.
 - **Long commit summaries stay in Memory's task list.** An unbroken list of file paths no longer runs across the inspector.

@@ -107,7 +107,14 @@ fi
 if [ "${CARTOGRAPHER_POSTCOMPACT_CATCHUP:-1}" = "1" ]; then
   CATCHUP=$(cartographer_script catch-up-transcripts.sh)
   if [ -x "$CATCHUP" ]; then
-    nohup "$CATCHUP" --provider claude --force >/dev/null 2>&1 </dev/null &
+    # Only the session that compacted. Other sessions are the SessionStart
+    # sweep's job; a forced sweep here ran over all of them, every compaction,
+    # back to back. Without a transcript on disk, ask for that sweep instead.
+    if [ -f "$TRANSCRIPT" ]; then
+      nohup "$CATCHUP" --provider claude --transcript "$TRANSCRIPT" >/dev/null 2>&1 </dev/null &
+    else
+      nohup "$CATCHUP" --provider claude >/dev/null 2>&1 </dev/null &
+    fi
   fi
 fi
 
