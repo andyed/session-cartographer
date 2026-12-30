@@ -254,9 +254,10 @@ bash "$ROOT/scripts/project-registry.sh" --aliases
 bash "$ROOT/scripts/project-registry.sh" --expand <alias>   # members, one per line
 ```
 
-Then run the recency search and the two graph lenses:
+Then run the foundational release card, the recency search and the two graph lenses:
 
 ```bash
+node "$ROOT/scripts/project-foundation.js" --project <PROJECT>
 CARTOGRAPHER_PURPOSE=focus bash "$ROOT/scripts/cartographer-search.sh" "recent activity" --project <PROJECT> --limit 20
 node "$ROOT/scripts/cooccurrence-graph.js" --related <PROJECT>
 node "$ROOT/scripts/cooccurrence-graph.js" --maneuvers <PROJECT>

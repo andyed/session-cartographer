@@ -858,6 +858,8 @@ async function toolThread(args, { signal }) {
   return okResult(lines.join('\n'));
 }
 
+import { collectProjectFoundation } from './project-foundation.js';
+
 /** One graph lens. Its "(no …)" answers mean "nothing to show", not an error. */
 async function graphLens(flag, project, signal) {
   const result = await run('node', [GRAPH, flag, project], { signal, timeoutMs: QUICK_TIMEOUT_MS });
@@ -886,9 +888,14 @@ async function toolOrient(args, { signal }) {
     ? familyResult.stdout.split('\n').map((s) => s.trim()).filter(Boolean)
     : [];
   const isFamily = members.length > 1 || (members.length === 1 && members[0] !== project);
+  const targetProject = members.length === 1 ? members[0] : project;
+  const devDir = process.env.CARTOGRAPHER_DEV_DIR || path.join(os.homedir(), 'Documents', 'dev');
+  const foundation = collectProjectFoundation({ project: targetProject, devDir });
   const backend = backendLine(search.call, search.semanticStatus);
   const lines = [`orient ${project}${isFamily ? ` (family: ${members.join(', ')})` : ''} · call_id ${search.callId}`
     + `${backend ? ` · ${backend}` : ''}`];
+  lines.push('');
+  for (const fline of foundation.lines) lines.push(fline);
   lines.push('');
   // The skill's orientation query ranks by relevance with recency decay, so
   // high-salience milestones from weeks ago can outrank today's edits. Say so

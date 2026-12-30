@@ -112,11 +112,17 @@ def unset: . == null or . == "" or . == "none" or . == "unknown";
 | (($peers // []) | length) as $npeers
 
 # Gate: a wrapup this project has not been shown yet, someone else working here,
-# or a worktree missing commits on its base. The last re-arms on every start,
-# because the note is the only thing that says so before the agent's first edit.
+# a worktree missing commits on its base, new release state, or a checkout behind remote / release.
+| (($foundation | try fromjson catch null) // {}) as $fn
+| ($fn.found == true and ($fn.card // "") != "") as $has_fn
+| (($fn.key // "") | if $has_fn then . else "" end) as $fnkey
+| (if ($fn.stale // "") != "" then ($fn.stale | flat) else null end) as $staleline
+| (if $has_fn then ($fn.card | flat | clip(240)) else null end) as $fnline
 | (($prior | try fromjson catch null) // {}) as $pr
 | ($wid != "" and $wid != ($pr.wrapup_id // "")) as $new_wrapup
-| ($new_wrapup or $npeers > 0 or $lagging) as $show
+| ($fnkey != "" and $fnkey != ($pr.foundation_key // "")) as $new_fn
+| ($staleline != null) as $is_stale
+| ($new_wrapup or $npeers > 0 or $lagging or $new_fn or $is_stale) as $show
 
 | "[carto start note · \($project)]" as $head
 | (if $w then
@@ -154,7 +160,7 @@ def unset: . == null or . == "" or . == "none" or . == "unknown";
 | ($items | length) as $n
 # $k: how many threads to list.
 | def render($k; $f):
-    [$head, $wline]
+    [$head, $fnline, $staleline, $wline]
     + (if $n == 0 then (if $w then ["It recorded no open threads."] else [] end)
        elif $k == 0 then ["It left \($n) open thread\(if $n == 1 then "" else "s" end): /remember --get \($wid)"]
        else ["Open threads it left:"] + ($items[0:$k] | map("- " + .))
@@ -180,12 +186,14 @@ def unset: . == null or . == "" or . == "none" or . == "unknown";
     untracked: (if $status == "" then null else $untracked end),
     unpushed: $ahead, local_only: $local,
     base_branch: (if $base == "" then null else $base end), behind_base: $nbehind,
+    foundation_key: (if $fnkey == "" then null else $fnkey end),
     peers: (if $peers == null then null else $npeers end),
     peer_ids: (if $peers == null then null else [$peers[0:5][] | (.id // "")[0:8]] end),
-    fired: ($wid != "" or $npeers > 0 or $lagging),
+    fired: ($wid != "" or $npeers > 0 or $lagging or $new_fn or $is_stale),
     reason: (if $show then ([if $new_wrapup then "new_wrapup" else empty end, if $npeers > 0 then "peers" else empty end,
-                             if $lagging then "behind_base" else empty end] | join("+"))
-             elif $wid == "" then "nothing" else "repeat" end),
+                             if $lagging then "behind_base" else empty end, if $new_fn then "foundation" else empty end,
+                             if $is_stale then "stale_checkout" else empty end] | join("+"))
+             elif ($wid == "" and $fnkey == "") then "nothing" else "repeat" end),
     chars: (if $show then ($note | length) else 0 end),
     shown: $show
   } as $row

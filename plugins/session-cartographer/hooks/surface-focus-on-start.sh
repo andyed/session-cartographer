@@ -98,6 +98,26 @@ if [ -n "$TOPLEVEL" ]; then
   esac
 fi
 
+# Foundational release state + remote/release staleness (runs only when the repo
+# carries release/plan markers or is behind its upstream, so bare repos pay zero cost).
+FOUNDATION=""
+FOUNDATION_SCRIPT=""
+command -v node >/dev/null 2>&1 && FOUNDATION_SCRIPT=$(cartographer_script project-foundation.js)
+if [ -n "$FOUNDATION_SCRIPT" ] && [ -n "$TOPLEVEL" ]; then
+  HAS_REL_MARKER=""
+  case "$GIT_STATUS" in *"# branch.ab "*-[1-9]*) HAS_REL_MARKER=1 ;; esac
+  if [ -z "$HAS_REL_MARKER" ]; then
+    for M in "$TOPLEVEL/roadmap.toml" "$TOPLEVEL/.roadmaip/releases.jsonl" "$TOPLEVEL/release/ledger.jsonl" \
+             "$TOPLEVEL/apps/capacitor/ios/app-identity.xcconfig" "$TOPLEVEL/package.json" "$TOPLEVEL/docs/store"; do
+      [ -e "$M" ] && { HAS_REL_MARKER=1; break; }
+    done
+  fi
+  if [ -n "$HAS_REL_MARKER" ]; then
+    FOUNDATION=$(CARTOGRAPHER_DEV_DIR="$DEV" node "$FOUNDATION_SCRIPT" --cwd "$CWD" --project "$PROJECT" --dev-dir "$DEV" \
+      ${CARTOGRAPHER_AS_OF:+--as-of "$CARTOGRAPHER_AS_OF"} --json 2>/dev/null)
+  fi
+fi
+
 # In a linked worktree: how many commits on the local default branch HEAD lacks.
 # Claude Code's default worktree.baseRef ("fresh") branches from origin/<default>,
 # so while local main holds unpushed commits a new worktree starts without them,
@@ -153,7 +173,7 @@ PRIOR=$(tail_match "$TRIAL" 1 "\"project\":\"$P_RE\",.*\"shown\":true")
 RESULT=$(jq -n -R -r -f "$NOTE_JQ" \
   --arg project "$PROJECT" --arg sid "$SID" --arg source "$SOURCE" --arg provider "$PROVIDER" \
   --arg wraps "$WRAPS" --arg prior "$PRIOR" --arg status "$GIT_STATUS" --arg localonly "$LOCAL_ONLY" \
-  --arg base "$BASE" --arg behind "$BEHIND" \
+  --arg base "$BASE" --arg behind "$BEHIND" --arg foundation "$FOUNDATION" \
   --arg window "$WINDOW" --arg budget "$BUDGET" <&3 2>/dev/null)
 exec 3<&-
 
