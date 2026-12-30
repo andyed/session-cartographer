@@ -41,6 +41,7 @@ import readline from 'node:readline';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { withoutTrialGates } from './helpers/trial-gates.js';
 import { NO_INDEXER_ROOT, OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
 import { hitLines, resolveCommand, run } from '../../scripts/cartographer-mcp.js';
 import { isHostToolCallId } from '../../scripts/mcp-invocation.js';
@@ -117,7 +118,8 @@ function makeFixture({ freshRows = [] } = {}) {
 }
 
 function cleanEnv(fx, overrides = {}) {
-  const env = { ...process.env };
+  const env = withoutTrialGates(process.env);
+  for (const key of Object.keys(env)) if (key.startsWith('CARTOGRAPHER_LAUNCH_')) delete env[key];
   for (const key of LIVE_IDENTITY_VARS) delete env[key];
   const none = path.join(fx.root, 'no-transcripts');
   return {
@@ -1210,4 +1212,35 @@ test('tell refuses a recipient standup does not list, an ambiguous prefix, itsel
   } finally {
     fx.cleanup();
   }
+});
+
+test('launch tools require host opt-in, validate scope and never accept a caller identity or command', async () => {
+  const fx = makeFixture();
+  try {
+    await withServer(fx, {}, async client => {
+      const reply = await client.request('tools/call', { name: 'start_session', arguments: {} });
+      assert.equal(reply.error.code, -32602);
+    });
+    const env = { CARTOGRAPHER_LAUNCH_ROOT: fx.dev, CARTOGRAPHER_LAUNCH_CODEX: process.execPath };
+    await withServer(fx, env, async client => {
+      const { result } = await client.request('tools/list', {});
+      const extra = result.tools.slice(8);
+      assert.deepEqual(extra.map(t => t.name), ['start_session', 'session_status', 'stop_session']);
+      assert.deepEqual(extra.map(t => t.annotations.readOnlyHint), [false, true, false]);
+      assert.equal(extra[0].annotations.openWorldHint, true);
+      for (const tool of extra) {
+        assert.equal(tool.inputSchema.additionalProperties, false);
+        assert.ok(!Object.keys(tool.inputSchema.properties).some(k => /session|provider|purpose/i.test(k)));
+      }
+      const args = { target: 'codex', workspace: fx.dev, dry_run: true };
+      assert.match(modelSees(await client.call('start_session', args)), /Preflight only/);
+      for (const invalid of [{ session_id: 'spoof' }, { command: 'bad' }, { workspace: fx.root }, { dry_run: 'false' }, { dry_run: false }]) {
+        assert.equal((await client.call('start_session', { ...args, ...invalid })).isError, true);
+      }
+      for (const name of ['session_status', 'stop_session']) {
+        assert.equal((await client.call(name, { ticket: '../other' })).isError, true);
+      }
+      assert.deepEqual(readJsonl(fx.ledger), []);
+    });
+  } finally { fx.cleanup(); }
 });
