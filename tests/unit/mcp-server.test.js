@@ -1224,7 +1224,7 @@ test('launch tools require host opt-in, validate scope and never accept a caller
     const env = { CARTOGRAPHER_LAUNCH_ROOT: fx.dev, CARTOGRAPHER_LAUNCH_CODEX: process.execPath };
     await withServer(fx, env, async client => {
       const { result } = await client.request('tools/list', {});
-      const extra = result.tools.slice(8);
+      const extra = result.tools.slice(9);
       assert.deepEqual(extra.map(t => t.name), ['start_session', 'session_status', 'stop_session']);
       assert.deepEqual(extra.map(t => t.annotations.readOnlyHint), [false, true, false]);
       assert.equal(extra[0].annotations.openWorldHint, true);
