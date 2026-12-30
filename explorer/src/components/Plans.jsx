@@ -569,14 +569,17 @@ function PortfolioView({ data, streamState, onNavigate }) {
         </section>
       )}
 
-      {triage.waiting?.length > 0 && (
-        <section className="space-y-2">
-          <h2 style={{ color: HUE.yellow }} className="text-lg font-semibold">
-            Waiting on owner ({triage.waiting.length})
+      {[
+        ['Waiting on owner', triage.waiting, 'waiting items', HUE.yellow, false],
+        ['Waiting on someone else', triage.waitingOther, 'waiting items', NEUTRAL, true],
+      ].map(([heading, rows, unit, hue, named]) => (rows?.length > 0 ? (
+        <section key={heading} className="space-y-2">
+          <h2 style={{ color: hue }} className="text-lg font-semibold">
+            {heading} ({rows.length})
           </h2>
           <CappedList
-            items={triage.waiting}
-            unit="waiting items"
+            items={rows}
+            unit={unit}
             renderRow={(row) => (
               <li key={`${row.repo}:${row.id}`} className="flex items-stretch gap-2">
                 {navLink(
@@ -585,6 +588,7 @@ function PortfolioView({ data, streamState, onNavigate }) {
                     <div className="flex flex-wrap items-center gap-2">
                       <span data-copy-content className="font-mono text-base font-semibold text-link">{row.planTitle}</span>
                       <span data-copy-content className="text-base font-semibold text-gray-100">{row.title}</span>
+                      {named && <OutlinedBadge color={HUE.yellow} dataCopy>{row.waitingOn.who}</OutlinedBadge>}
                     </div>
                     {row.waitingOn?.question && (
                       <p data-copy-content className="mt-0.5 text-base font-medium text-muted">{row.waitingOn.question}</p>
@@ -609,16 +613,19 @@ function PortfolioView({ data, streamState, onNavigate }) {
             )}
           />
         </section>
-      )}
+      ) : null))}
 
-      {triage.ahead?.length > 0 && (
-        <section className="space-y-2">
-          <h2 style={{ color: HUE.green }} className="text-lg font-semibold">
-            Ready to close ({triage.ahead.length})
+      {[
+        ['Ready to close', triage.ahead, 'items', 'Close', HUE.green],
+        ['Receipts without a result', triage.unstated, 'items', 'Check', NEUTRAL],
+      ].map(([heading, rows, unit, action, hue]) => (rows?.length > 0 ? (
+        <section key={heading} className="space-y-2">
+          <h2 style={{ color: hue }} className="text-lg font-semibold">
+            {heading} ({rows.length})
           </h2>
           <CappedList
-            items={triage.ahead}
-            unit="ahead items"
+            items={rows}
+            unit={unit}
             renderRow={(row) => (
               <li key={`${row.repo}:${row.id}`} className="flex items-stretch gap-2">
                 {navLink(
@@ -628,16 +635,16 @@ function PortfolioView({ data, streamState, onNavigate }) {
                     <span data-copy-content className="text-base font-semibold text-gray-100">{row.title}</span>
                     {row.ahead?.unstated?.length > 0 && (
                       <span data-copy-content className="text-base font-medium text-muted">
-                        (unstated: {row.ahead.unstated.join(', ')})
+                        {row.ahead.unstated.join(', ')}
                       </span>
                     )}
                   </div>,
                   'flex min-h-11 min-w-0 flex-1 items-center rounded border border-gray-800 bg-gray-900/40 px-3 py-2 hover:border-gray-600',
                 )}
                 <QuickCopyButton
-                  label="Close"
+                  label={action}
                   ariaLabel={`Copy close prompt for ${row.planId}/${row.id}`}
-                  accent={HUE.green}
+                  accent={hue}
                   getText={() => buildCloseAheadPrompt({
                     repo: row.repo,
                     planId: row.planId,
@@ -651,7 +658,7 @@ function PortfolioView({ data, streamState, onNavigate }) {
             )}
           />
         </section>
-      )}
+      ) : null))}
 
       {triage.slipped?.length > 0 && (
         <section className="space-y-2">
@@ -1085,8 +1092,10 @@ function ProjectPlanView({ repo, detail, route, streamState, onNavigate }) {
           {activeLens === 'triage' && (
             <div className="space-y-6">
               {[
-                ['Waiting on someone', openFiltered.filter((i) => i.waiting_on), HUE.yellow],
-                ['Ready to close (ahead)', openFiltered.filter((i) => i.ahead), HUE.green],
+                ['Waiting on owner', openFiltered.filter((i) => i.waiting_on?.onOwner), HUE.yellow],
+                ['Waiting on someone else', openFiltered.filter((i) => i.waiting_on && !i.waiting_on.onOwner), NEUTRAL],
+                ['Ready to close', openFiltered.filter((i) => i.ahead?.ready), HUE.green],
+                ['Receipts without a result', openFiltered.filter((i) => i.ahead?.unstated.length && !i.ahead.outcome.length), NEUTRAL],
                 ['Slipped past release', openFiltered.filter((i) => i.stateLabel === 'Slipped'), HUE.red],
                 ['In progress', openFiltered.filter((i) => i.stateLabel === 'In progress'), HUE.blue],
               ].map(([heading, list, hue]) => (list.length > 0 ? (

@@ -177,6 +177,20 @@ export function criterionResults(item) {
     });
 }
 
+/**
+ * `waiting_on` as one shape. A plan may write it as a bare name
+ * (`waiting_on = "Sol"`), and the owner either as `owner` or by their own name,
+ * which the repository's Git user.name supplies. No name at all means the owner.
+ */
+export function waitingOf(raw, ownerName = '') {
+  if (!raw) return null;
+  const entry = typeof raw === 'object' && !Array.isArray(raw) ? raw : { who: String(raw) };
+  const who = String(entry.who || 'owner').trim();
+  const full = String(ownerName || '').trim().toLowerCase();
+  const names = new Set(['owner', full, full.split(/\s+/)[0]].filter(Boolean));
+  return { ...entry, who, onOwner: names.has(who.toLowerCase()) };
+}
+
 export function aheadOf(item) {
   if (item.closed) return null;
   const all = criterionResults(item);
@@ -206,12 +220,13 @@ async function gitExec(cwd, args, timeout = 12_000) {
 
 export async function readRepoTrailerCommits(dirPath, planId) {
   const head = await gitExec(dirPath, ['rev-parse', '--verify', '--quiet', 'HEAD'], 4000);
-  if (!head) return { head: null, branch: null, headDate: null, byItem: new Map() };
+  const ownerName = await gitExec(dirPath, ['config', '--get', 'user.name'], 3000);
+  if (!head) return { head: null, branch: null, headDate: null, ownerName, byItem: new Map() };
   const branch = await gitExec(dirPath, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 3000);
   const headDate = await gitExec(dirPath, ['log', '-1', '--format=%cs', head], 3000);
   const cacheKey = `${dirPath}:${head}:${planId}`;
   if (trailerCache.has(cacheKey)) {
-    return { head, branch, headDate, byItem: trailerCache.get(cacheKey) };
+    return { head, branch, headDate, ownerName, byItem: trailerCache.get(cacheKey) };
   }
   const log = await gitExec(dirPath, ['log', head, '-E', '--grep=^Roadmap-Item:', '--format=%H%x1f%cs%x1f%s%x1f%B%x1e']);
   const byItem = new Map();
@@ -238,7 +253,7 @@ export async function readRepoTrailerCommits(dirPath, planId) {
   }
   if (trailerCache.size >= 64) trailerCache.delete(trailerCache.keys().next().value);
   trailerCache.set(cacheKey, byItem);
-  return { head, branch, headDate, byItem };
+  return { head, branch, headDate, ownerName, byItem };
 }
 
 function readBoundedFileSync(filePath, maxBytes) {
@@ -651,6 +666,7 @@ export async function loadSingleRepoPlan(entry, { includeTrains = true } = {}) {
         deeplink: locObj.deeplink,
       } : null,
     };
+    item.waiting_on = waitingOf(rawIt.waiting_on, gitInfo.ownerName);
     item.stateLabel = stateLabel(item, { workCommits: workRows.length });
     item.criteria = criterionResults(item);
     item.ahead = aheadOf(item);
@@ -880,14 +896,16 @@ function summarizePlanRow(plan) {
       status: 'invalid',
       format: plan.format,
       error: plan.error,
-      counts: { total: 0, open: 0, closed: 0, inProgress: 0, waiting: 0, aheadReady: 0, slipped: 0, errors: plan.validation?.errors?.length || 1, warnings: 0 },
+      counts: { total: 0, open: 0, closed: 0, inProgress: 0, waiting: 0, waitingOther: 0, aheadReady: 0, unstated: 0, slipped: 0, errors: plan.validation?.errors?.length || 1, warnings: 0 },
       currentPhases: [],
       train: null,
     };
   }
   const open = plan.items.filter((i) => !i.closed);
-  const waiting = open.filter((i) => i.waiting_on);
-  const aheadReady = open.filter((i) => i.ahead && !i.ahead.outcome.length);
+  const waitingAll = open.filter((i) => i.waiting_on);
+  const waiting = waitingAll.filter((i) => i.waiting_on.onOwner);
+  const aheadReady = open.filter((i) => i.ahead?.ready);
+  const unstated = open.filter((i) => i.ahead?.unstated.length && !i.ahead.outcome.length);
   const slipped = open.filter((i) => i.stateLabel === 'Slipped');
   const inProgress = open.filter((i) => i.stateLabel === 'In progress');
   const overWip = (plan.areas || []).filter((a) => a.counts.overLimit > 0).length;
@@ -915,7 +933,9 @@ function summarizePlanRow(plan) {
       closed: plan.items.length - open.length,
       inProgress: inProgress.length,
       waiting: waiting.length,
+      waitingOther: waitingAll.length - waiting.length,
       aheadReady: aheadReady.length,
+      unstated: unstated.length,
       slipped: slipped.length,
       overWip,
       errors: plan.validation.errors.length,
@@ -926,22 +946,22 @@ function summarizePlanRow(plan) {
 
 export function computePortfolioHealth(canonicalSummaries, brokenPlans) {
   const broken = brokenPlans.length;
-  const specErrors = canonicalSummaries.reduce((n, p) => n + (p.counts.errors || 0), 0);
-  const waiting = canonicalSummaries.reduce((n, p) => n + (p.counts.waiting || 0), 0);
-  const ahead = canonicalSummaries.reduce((n, p) => n + (p.counts.aheadReady || 0), 0);
-  const slipped = canonicalSummaries.reduce((n, p) => n + (p.counts.slipped || 0), 0);
-  const inProgress = canonicalSummaries.reduce((n, p) => n + (p.counts.inProgress || 0), 0);
-
-  if (broken > 0 || specErrors > 0) {
-    return { level: 'red', code: broken > 0 ? 'invalid-plans' : 'spec-errors', broken, specErrors, waiting, ahead, slipped, inProgress };
-  }
-  if (waiting > 0 || ahead > 0 || slipped > 0) {
-    return { level: 'amber', code: 'needs-triage', broken: 0, specErrors: 0, waiting, ahead, slipped, inProgress };
-  }
-  if (inProgress > 0) {
-    return { level: 'blue', code: 'active', broken: 0, specErrors: 0, waiting: 0, ahead: 0, slipped: 0, inProgress };
-  }
-  return { level: 'green', code: 'clean', broken: 0, specErrors: 0, waiting: 0, ahead: 0, slipped: 0, inProgress: 0 };
+  const sum = (key) => canonicalSummaries.reduce((n, p) => n + (p.counts[key] || 0), 0);
+  const counts = {
+    broken,
+    specErrors: sum('errors'),
+    waiting: sum('waiting'),
+    waitingOther: sum('waitingOther'),
+    ahead: sum('aheadReady'),
+    unstated: sum('unstated'),
+    slipped: sum('slipped'),
+    inProgress: sum('inProgress'),
+  };
+  if (broken > 0 || counts.specErrors > 0) return { level: 'red', code: broken > 0 ? 'invalid-plans' : 'spec-errors', ...counts };
+  // Amber asks the owner to act: someone else's answer or an unrecorded result does not.
+  if (counts.waiting > 0 || counts.ahead > 0 || counts.slipped > 0) return { level: 'amber', code: 'needs-triage', ...counts };
+  if (counts.inProgress > 0) return { level: 'blue', code: 'active', ...counts };
+  return { level: 'green', code: 'clean', ...counts };
 }
 
 export async function buildPortfolioSnapshot(corpusRoot, { wantedRepo = null } = {}) {
@@ -1000,7 +1020,9 @@ export async function buildPortfolioSnapshot(corpusRoot, { wantedRepo = null } =
 
   // Collect portfolio-wide owner triage items from canonical plans
   const waitingItems = [];
+  const waitingOtherItems = [];
   const aheadItems = [];
+  const unstatedItems = [];
   const slippedItems = [];
 
   for (const p of loaded) {
@@ -1022,10 +1044,10 @@ export async function buildPortfolioSnapshot(corpusRoot, { wantedRepo = null } =
         endLine: item.locale?.endLine || null,
       };
       if (item.waiting_on) {
-        waitingItems.push({ ...base, waitingOn: item.waiting_on });
+        (item.waiting_on.onOwner ? waitingItems : waitingOtherItems).push({ ...base, waitingOn: item.waiting_on });
       }
       if (item.ahead && !item.ahead.outcome.length) {
-        aheadItems.push({ ...base, ahead: item.ahead, criteriaCount: item.criteria.length });
+        (item.ahead.ready ? aheadItems : unstatedItems).push({ ...base, ahead: item.ahead, criteriaCount: item.criteria.length });
       }
       if (item.stateLabel === 'Slipped') {
         slippedItems.push({ ...base, placements: item.placements });
@@ -1054,7 +1076,9 @@ export async function buildPortfolioSnapshot(corpusRoot, { wantedRepo = null } =
     crossPlanEdges: graph.crossPlanEdges,
     triage: {
       waiting: waitingItems,
+      waitingOther: waitingOtherItems,
       ahead: aheadItems,
+      unstated: unstatedItems,
       slipped: slippedItems,
     },
   };

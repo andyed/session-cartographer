@@ -12,6 +12,7 @@ import { OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
 import {
   PLANS_CONTRACT,
   buildPortfolioSnapshot,
+  waitingOf,
   discoverPlanRepos,
   parseRoadmapTrailers,
   readPlanDocumentSlot,
@@ -258,7 +259,13 @@ test('buildPortfolioSnapshot composes TOML, archive, multi-span locales, Git tra
   assert.equal(portfolio.triage.slipped.length, 1);
   assert.equal(portfolio.triage.slipped[0].id, 'slipped-one');
   assert.ok(portfolio.triage.ahead.some((a) => a.id === 'core-api' && a.ahead.ready === true));
-  assert.ok(portfolio.triage.ahead.some((a) => a.id === 'ready-close' && a.ahead.ready === false && a.ahead.unstated.length === 2));
+  // A receipt that does not say `met` is not a met criterion, so it is not ready to close.
+  assert.ok(!portfolio.triage.ahead.some((a) => a.ahead.ready !== true));
+  assert.ok(portfolio.triage.unstated.some((a) => a.id === 'ready-close' && a.ahead.unstated.length === 2));
+  const alphaRow = portfolio.plans.find((p) => p.repo === 'alpha');
+  assert.equal(portfolio.health.ahead, portfolio.triage.ahead.length);
+  assert.equal(portfolio.health.unstated, portfolio.triage.unstated.length);
+  assert.ok(alphaRow.counts.unstated >= 1);
   assert.equal(portfolio.crossPlanEdges.length, 1);
   assert.deepEqual(
     [portfolio.crossPlanEdges[0].from.repo, portfolio.crossPlanEdges[0].to.repo, portfolio.crossPlanEdges[0].to.id],
@@ -497,4 +504,16 @@ test('route grammar, plan-event transcript suppression, and bounded triage promp
   );
   assert.match(buildCliReadCommand({ repo: 'alpha', planId: 'alpha', itemId: 'wait-q', notes: true }), /item alpha\/wait-q --roadmap .* --notes/);
   assert.match(buildRepairPlanPrompt({ repo: 'flint-stub', error: 'Missing schema = 1' }), /validate --roadmap/);
+});
+
+test('waiting_on: only the owner counts as the owner, whichever way the plan names them', () => {
+  assert.equal(waitingOf(undefined, 'Dana Reyes'), null);
+  for (const raw of ['owner', 'Dana', 'dana reyes', { who: 'owner', question: 'q?' }, { question: 'q?' }]) {
+    assert.equal(waitingOf(raw, 'Dana Reyes').onOwner, true, JSON.stringify(raw));
+  }
+  for (const raw of ['Sol', { who: 'Apple' }, { who: 'external' }, 'Dan']) {
+    assert.equal(waitingOf(raw, 'Dana Reyes').onOwner, false, JSON.stringify(raw));
+  }
+  assert.equal(waitingOf('Sol').who, 'Sol', 'a bare name keeps its name');
+  assert.equal(waitingOf('Dana', null).onOwner, false, 'no Git name: only `owner` is the owner');
 });

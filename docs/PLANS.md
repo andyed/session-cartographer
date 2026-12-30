@@ -14,8 +14,10 @@ intent with real-time operational evidence.
 - **The person steering plans across many repositories.** Instead of rebuilding
   static Markdown vaults or opening multi-thousand-line TOML files by hand, the
   portfolio opens directly on items waiting on an owner answer, items whose
-  criteria are receipted and ready to close (`ahead`), items that slipped past a
-  shipped release, and broken plan files that need schema repair.
+  every criterion has a `met` receipt (ready to close), items that slipped past
+  a shipped release, and broken plan files that need schema repair. Items waiting
+  on anyone else, and items whose receipts do not state a result, are listed
+  apart and never added to those counts.
 - **Someone inspecting one repository's plan while agents work.** Selecting a
   project switches between **Releases**, **Areas**, **Triage**, and **Closed**
   items, while the **Item Inspector** joins the item's authored `asked`,

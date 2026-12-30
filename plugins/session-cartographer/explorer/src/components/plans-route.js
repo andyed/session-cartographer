@@ -66,6 +66,7 @@ export function plansHealthHeadline(health, planCount = 0) {
   if (health.waiting) bits.push(`${health.waiting} waiting on owner`);
   if (health.ahead) bits.push(`${health.ahead} ready to close`);
   if (health.slipped) bits.push(`${health.slipped} slipped`);
+  if (!bits.length && health.waitingOther) bits.push(`${health.waitingOther} waiting on someone else`);
   if (!bits.length && health.inProgress) bits.push(`${health.inProgress} in progress`);
   if (!bits.length) bits.push('nothing waiting');
   const prefix = planCount ? `${countWord(planCount, 'plan')}: ` : '';
