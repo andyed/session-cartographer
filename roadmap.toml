@@ -2059,3 +2059,17 @@ ref = "tests/unit/plans.test.js"
 result = "met"
 at = 2026-12-30
 by = "agent"
+
+[item.time-limited-work-claims]
+title = "A session claims a piece of work for a limited time, and standup shows the claim before a peer starts the same work"
+kind = "feature"
+asked = "Andy, 2026-12-30: \"File issue export and time-limited claims\", accepting Claude's proposal after a comparison with neighboring trackers"
+relates = ["standup-gate-coordination", "shared-checkout-write-guard"]
+notes = "Proposed by Claude, accepted by Andy. slips (`slip claim --ttl`) and capcom (a tree lock) both let parallel agents claim work so two do not pick up the same thing; see docs/landscape-survey.md section 6. Standup reports that two sessions are editing the same files after both have started. A claim says so beforehand. Keep it one small addition on the lease mechanism in docs/GATE_LEASES.md, not a tracker: a claim names a roadmap item id or a path, expires on its own so a crashed session blocks nobody, and refuses nothing."
+done_when = [
+  { id = "claim", text = "A session can claim a roadmap item id or a path for a stated time, and release it" },
+  { id = "expires", text = "A claim whose session ended or whose time ran out stops being reported, with no cleanup step" },
+  { id = "standup", text = "Standup lists live claims (what, which session, since when, time left), and a session about to start on a claimed item sees the holder first" },
+  { id = "advisory", text = "A claim blocks no write and no commit; it is shown, not enforced" },
+  { id = "two-sessions", text = "Tested with two simulated peer sessions: the second sees the first's claim in standup before it edits" },
+]
