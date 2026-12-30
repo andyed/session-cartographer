@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -101,6 +101,29 @@ describe('PostCompact hook', () => {
     const [event] = readEvents(dev);
     assert.equal(event.summary.length, 256);
     assert.equal(event.summary_truncated, true);
+  });
+
+  test('catches up the session that compacted, not the whole store', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cartographer-postcompact-'));
+    const dev = join(dir, 'dev');
+    const ran = join(dir, 'ran');
+    // A plugin copy whose worker only records its arguments.
+    cpSync(dirname(HOOK), join(dir, 'plugin', 'hooks'), { recursive: true });
+    mkdirSync(join(dir, 'plugin', 'scripts'), { recursive: true });
+    writeFileSync(join(dir, 'plugin', 'scripts', 'catch-up-transcripts.sh'), '#!/usr/bin/env bash\necho "$*" >> "$RAN"\n', { mode: 0o755 });
+    const transcript = join(dir, 'claude session.jsonl');
+    writeFileSync(transcript, '{}\n');
+    const compact = async (transcript_path, compact_summary, lines) => {
+      execFileSync('bash', [join(dir, 'plugin', 'hooks', 'log-compact-summary.sh')], {
+        input: JSON.stringify({ hook_event_name: 'PostCompact', session_id: 's', cwd: dir, transcript_path, compact_summary }),
+        env: { ...process.env, ...OFFLINE_INDEX_ENV, CARTOGRAPHER_DEV_DIR: dev, CARTOGRAPHER_POSTCOMPACT_INDEX: '0', CARTOGRAPHER_POSTCOMPACT_CATCHUP: '1', CARTOGRAPHER_ROOT: '', RAN: ran },
+      });
+      const read = () => existsSync(ran) ? readFileSync(ran, 'utf8').trim().split('\n') : [];
+      for (let i = 0; i < 100 && read().length < lines; i++) await new Promise((done) => setTimeout(done, 50));
+      return read();
+    };
+    assert.deepEqual(await compact(transcript, 'first', 1), [`--provider claude --transcript ${transcript}`]);
+    assert.equal((await compact(join(dir, 'gone.jsonl'), 'second', 2))[1], '--provider claude');
   });
 
   test('real-time index payload retains derived-summary provenance', () => {

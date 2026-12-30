@@ -1251,6 +1251,37 @@ closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked
 
 # ---- Session viewer competitive review (queued 2026-10-29) ----
 
+[item.catch-up-sends-only-new-turns]
+title = "Transcript catch-up sends only new and changed turns, and PostCompact indexes only the session that compacted"
+kind = "bug"
+parent = "area-infrastructure"
+relates = ["antigravity-history-continuity"]
+docs = ["docs/agent/INGESTION.md"]
+asked = "Andy, 2026-12-30 (paraphrased by the agent that took the question): why indexing took over nine minutes after a small session."
+notes = "The checkpoint is session id plus mtime, so a session that gained one turn was sent whole. The 16:17 UTC run on 2026-12-30 sent 2,637 turns in 16.5 min. scripts/turn-ledger.js now records a hash per accepted turn, and PostCompact calls catch-up with --transcript instead of forcing a 7-day sweep. What is left of a sweep's time is mostly the awk turn grouper: 18 s for one 175 MB transcript."
+done_when = [
+  { id = "only-changed", text = "A session with one added turn sends only the new or changed turns, and an unchanged one sends none (tests/unit/retro-index-turn-ledger.test.js)" },
+  { id = "no-loss", text = "A killed or failed run loses no turns: the next run sends the ones that did not land" },
+  { id = "measured", text = "A real before and after run reports turns sent and wall time" },
+  { id = "installed", text = "The installed plugin copies have the change, and transcript-catch-up.jsonl shows later sweeps sending only new turns" },
+]
+
+[[item.catch-up-sends-only-new-turns.receipt]]
+satisfies = ["only-changed", "no-loss"]
+kind = "test"
+ref = "tests/unit/retro-index-turn-ledger.test.js"
+at = 2026-12-30
+by = "agent"
+note = "11 pass at 5971580."
+
+[[item.catch-up-sends-only-new-turns.receipt]]
+criterion = "measured"
+kind = "commit"
+ref = "5971580"
+at = 2026-12-30
+by = "agent"
+note = "Live transcripts, live index, separate checkpoint state with each session set one turn behind. New code: 3 sessions, 3 turns, 15 s; 17 sessions, 20 turns sent and 4,932 held back, 94 s. Old code from the 3-session state: 980 turns, 700 s, over 5 sessions because two grew during the run, at higher machine load."
+
 [item.recall-cli-fallback-under-load]
 title = "Recall still drops to the portable CLI under load: slow answers and starts killed at the deadline"
 kind = "bug"
