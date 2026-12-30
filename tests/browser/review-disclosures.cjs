@@ -75,7 +75,9 @@ const HOUR = 3600000;
       else if (url.pathname === '/api/session/artifacts') body = { artifacts: [], documents: [], commits: [] };
       // The header's train status asks on every page; no train here, so no dot.
       else if (url.pathname === '/api/trains') body = { contract: 'carto.release-train/1', trains: [] };
-      else if (url.pathname === '/api/stream') return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n\n' });
+      // So does its roadmap status; no plans here, so no diamond.
+      else if (url.pathname === '/api/plans') body = { contract: 'carto.plans/1', plans: [], broken: [] };
+      else if (url.pathname === '/api/stream' || url.pathname === '/api/plans/stream') return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n\n' });
       else { unexpected.push(url.pathname); body = {}; }
       await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
     });
