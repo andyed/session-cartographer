@@ -81,7 +81,7 @@ note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was che
 
 # ---- Gardener: a periodic reconciliation pass (added 2026-11-18, needs planning) ----
 
-[item.area-gardener-periodic-reconciliation-pass]
+[item.area-gardener-reconciliation-pass]
 title = "Gardener: a periodic reconciliation pass"
 kind = "area"
 notes = "TODO.md section, dated 2026-11-18."
@@ -93,19 +93,19 @@ done_when = [
 title = "Decide what it writes, and where"
 kind = "decision"
 origin = "TODO.md:227"
-parent = "area-gardener-periodic-reconciliation-pass"
+parent = "area-gardener-reconciliation-pass"
 notes = "The other four Gardener items wait on this choice."
 done_when = [
   { id = "ruling", text = "Andy picks where the pass writes: a report only, proposals to the owning roadmap.toml, or a page under .carto/. The choice is recorded here with one example of the output. Needs Andy." },
 ]
 
-[item.reconciliation-findings-part-nothing-does-today]
+[item.reconciliation-findings-report]
 title = "Reconciliation findings, the part nothing does today"
 kind = "feature"
 origin = "TODO.md:231"
 depends_on = ["decide-what-it-writes-where"]
 relates = ["supersession-resolution-inside-pass"]
-parent = "area-gardener-periodic-reconciliation-pass"
+parent = "area-gardener-reconciliation-pass"
 done_when = [
   { id = "four-kinds", text = "Run on fixture logs, the pass finds one of each: two sessions that concluded opposite things, a wrapup decision with no commit, an open /investigate hypothesis whose fix landed, and a next step repeated in three wrapups." },
   { id = "no-winner", text = "Each contradiction shows both sides with session ids and does not choose one." },
@@ -117,7 +117,7 @@ title = "Window tracking"
 kind = "feature"
 origin = "TODO.md:236"
 depends_on = ["decide-what-it-writes-where"]
-parent = "area-gardener-periodic-reconciliation-pass"
+parent = "area-gardener-reconciliation-pass"
 notes = "scripts/wrapup-coverage.js already applies the same rule to wrapups (window.end)."
 done_when = [
   { id = "marker", text = "One tested function starts the window where the last landed pass said its own window ended, not at its merge time; a unit test covers a pass that waited days for review." },
@@ -129,7 +129,7 @@ title = "Guard and scheduling"
 kind = "feature"
 origin = "TODO.md:243"
 depends_on = ["decide-what-it-writes-where"]
-parent = "area-gardener-periodic-reconciliation-pass"
+parent = "area-gardener-reconciliation-pass"
 done_when = [
   { id = "one-at-a-time", text = "A second pass does not start while the last one waits for review (test with a fixture marker)." },
   { id = "clean-tree", text = "The pass runs in its own worktree and leaves the shared checkout unchanged (git status before and after)." },
@@ -140,7 +140,7 @@ done_when = [
 title = "Coverage cross-check"
 kind = "feature"
 origin = "TODO.md:246"
-parent = "area-gardener-periodic-reconciliation-pass"
+parent = "area-gardener-reconciliation-pass"
 notes = "Mostly built: scripts/wrapup-coverage.js already answers this for a date range. What remains is calling it from the pass."
 done_when = [
   { id = "listed", text = "The pass lists sessions that did real work and left no wrapup, or kept working after it. Its list equals the output of scripts/wrapup-coverage.js for the same dates." },
@@ -170,7 +170,7 @@ done_when = [
   { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan." },
 ]
 
-[item.log-classifier-denials-make-trustmap-self]
+[item.log-classifier-denials-trustmap]
 title = "Log classifier denials, and make `/trustmap` self-correcting"
 kind = "feature"
 origin = "TODO.md:349"
@@ -194,11 +194,11 @@ done_when = [
   { id = "fixed", text = "Each kind of wrong proposal has a fixture test that failed before its fix." },
 ]
 
-[item.recommend-skills-plugins-from-same-corpus]
+[item.recommend-skills-plugins-from-corpus]
 title = "Recommend skills and plugins from the same corpus"
 kind = "feature"
 origin = "TODO.md:351"
-relates = ["skill-outcome-telemetry-starting-with-muriel"]
+relates = ["skill-outcome-telemetry-muriel"]
 parent = "area-trustmap-follow-ups"
 done_when = [
   { id = "unused", text = "A --suggest mode lists installed skills with no recorded use in the window, with the window and event count beside them. A fixture with one used and one unused skill lists one." },
@@ -206,7 +206,7 @@ done_when = [
   { id = "worth-it", text = "Andy removes or adds at least one skill because of the list, or says it was no help. Needs Andy." },
 ]
 
-[item.audit-permissions-allow-classifier-bypassing-rules]
+[item.audit-permissions-allow-bypass-rules]
 title = "Audit `permissions.allow` for classifier-bypassing rules"
 kind = "feature"
 origin = "TODO.md:352"
@@ -216,7 +216,7 @@ done_when = [
   { id = "proposes-only", text = "It prints the rule and the file and removes nothing without a yes (test that no file changed)." },
 ]
 
-[item.classify-foreign-environment-entries-by-slot]
+[item.classify-foreign-env-entries-by-slot]
 title = "Classify foreign environment entries by slot, and flag collisions"
 kind = "feature"
 origin = "TODO.md:353"
@@ -265,13 +265,13 @@ done_when = [
   { id = "children-settled", text = "Every item under this heading is closed, or Andy has said to stop. Checked with roadmaip status on this plan." },
 ]
 
-[item.stored-block-reconstruction-independent-transcript-ttl]
+[item.stored-block-reconstruction-past-ttl]
 title = "Stored-block reconstruction independent of transcript TTL"
 kind = "feature"
 origin = "TODO.md:371"
-relates = ["trace-decay-distill-before-transcript-ttl", "transcript-expiry-countdown"]
+relates = ["trace-decay-distill-before-ttl", "transcript-expiry-countdown"]
 parent = "area-memory-research-borrowable-ideas"
-notes = "TODO.md: Borrowable ideas from Funes (huggingface/funes). Urgency on this Mac is low: cleanupPeriodDays is 365 in the user settings, and 534 of 3,279 transcripts were older than 31 days on 2026-12-29. It matters for people on the default setting. Overlaps trace-decay-distill-before-transcript-ttl."
+notes = "TODO.md: Borrowable ideas from Funes (huggingface/funes). Urgency on this Mac is low: cleanupPeriodDays is 365 in the user settings, and 534 of 3,279 transcripts were older than 31 days on 2026-12-29. It matters for people on the default setting. Overlaps trace-decay-distill-before-ttl."
 done_when = [
   { id = "reads-without-file", text = "With its transcript removed from a fixture, get returns the turn's stored text and says it came from the index." },
   { id = "original-first", text = "When the transcript exists, get uses it (same test)." },
@@ -288,7 +288,7 @@ done_when = [
   { id = "same-turns", text = "Turn ids for the existing fixtures are identical before and after." },
 ]
 
-[item.progressive-text-tool-tool-result-indexing]
+[item.progressive-text-tool-result-indexing]
 title = "Progressive text/tool/tool-result indexing"
 kind = "feature"
 origin = "TODO.md:373"
@@ -299,7 +299,7 @@ done_when = [
   { id = "honest-status", text = "When a later stage did not finish, status says which one, and the next run resumes there (same test)." },
 ]
 
-[item.temporal-reasoning-since-before-filters-recency]
+[item.temporal-reasoning-since-before-recency]
 title = "Temporal reasoning — `--since` / `--before` filters + recency-aware ranking"
 kind = "feature"
 origin = "TODO.md:392"
@@ -311,14 +311,14 @@ done_when = [
   { id = "temporal-cases", text = "The labelled queries that depend on time are scored with and without recency weighting, and the numbers are in docs/SCORING.md." },
 ]
 
-[[item.temporal-reasoning-since-before-filters-recency.receipt]]
+[[item.temporal-reasoning-since-before-recency.receipt]]
 kind = "commit"
 ref = "f352b6c"
 at = 2026-12-28
 by = "agent"
 note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
 
-[item.delta-serving-track-what-remember-already]
+[item.delta-serving-remember-history]
 title = "Delta serving: send only results `/remember` has not already returned this session"
 kind = "feature"
 origin = "TODO.md:393"
@@ -339,7 +339,7 @@ done_when = [
   { id = "measured", text = "On at least 30 labelled questions, an agent answers from the same ten results in ranked order and with the strongest first and last. The order is adopted only if answers improve; the result is recorded here either way." },
 ]
 
-[item.phantom-detection-when-remember-query-mentions]
+[item.phantom-detection-remember-queries]
 title = "Phantom detection: flag a query about something Cartographer holds nothing on"
 kind = "feature"
 origin = "TODO.md:395"
@@ -350,7 +350,7 @@ done_when = [
   { id = "no-false-gap", text = "On the labelled queries with known answers, it never says that (scripts/eval-search.js)." },
 ]
 
-[item.pain-signals-emotional-valence-auto-memory]
+[item.pain-signals-valence-auto-memory]
 title = "Pain signals + emotional valence on auto-memory feedback entries"
 kind = "feature"
 origin = "TODO.md:396"
@@ -361,7 +361,7 @@ done_when = [
   { id = "decision", text = "If those five cases already pass, close this without a new field." },
 ]
 
-[item.knowledge-update-edges-when-memory-contradicted]
+[item.knowledge-update-contradiction-edges]
 title = "Knowledge-update edges: mark a memory as superseded or contradicted"
 kind = "feature"
 origin = "TODO.md:397"
@@ -423,7 +423,7 @@ kind = "feature"
 origin = "TODO.md:432"
 depends_on = ["carto-tracks-slug-md-capped-at"]
 parent = "area-topic-tracks-missing-pyramid"
-notes = "Overlaps knowledge-update-edges-when-memory-contradicted and the contradiction part of reconciliation-findings-part-nothing-does-today."
+notes = "Overlaps knowledge-update-contradiction-edges and the contradiction part of reconciliation-findings-report."
 done_when = [
   { id = "both-linked", text = "For a fixture with two contradictory events, the track states the later claim and links both." },
 ]
@@ -854,7 +854,7 @@ kind = "feature"
 parent = "area-search"
 closed = { resolution = "done", at = 2026-09-24, by = "agent", reason = "Checked off in TODO.md" }
 
-[item.live-remember-precision-pass-from-explicit]
+[item.live-remember-precision-pass]
 title = "Live `/remember` precision pass from explicit-use evidence"
 kind = "feature"
 origin = "TODO.md:520"
@@ -868,28 +868,28 @@ done_when = [
   { id = "ownership-query", text = "\"another agent checked in my changes\" returns a commit in the first five." },
 ]
 
-[[item.live-remember-precision-pass-from-explicit.receipt]]
+[[item.live-remember-precision-pass.receipt]]
 kind = "commit"
 ref = "7186317"
 at = 2026-12-09
 by = "agent"
 note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
 
-[[item.live-remember-precision-pass-from-explicit.receipt]]
+[[item.live-remember-precision-pass.receipt]]
 kind = "commit"
 ref = "3139d1d"
 at = 2026-12-09
 by = "agent"
 note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
 
-[[item.live-remember-precision-pass-from-explicit.receipt]]
+[[item.live-remember-precision-pass.receipt]]
 kind = "commit"
 ref = "5b3d8ca"
 at = 2026-12-09
 by = "agent"
 note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
 
-[[item.live-remember-precision-pass-from-explicit.receipt]]
+[[item.live-remember-precision-pass.receipt]]
 kind = "commit"
 ref = "4040f9d"
 at = 2026-12-09
@@ -930,11 +930,11 @@ at = 2026-12-28
 by = "agent"
 note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
 
-[item.skill-outcome-telemetry-starting-with-muriel]
+[item.skill-outcome-telemetry-muriel]
 title = "Skill-outcome telemetry, starting with Muriel deltas"
 kind = "feature"
 origin = "TODO.md:526"
-relates = ["recommend-skills-plugins-from-same-corpus"]
+relates = ["recommend-skills-plugins-from-corpus"]
 parent = "area-search"
 done_when = [
   { id = "record", text = "A handoff with a structured Muriel section gives one skill_outcome record with skill, what it did, files and proof (fixture)." },
@@ -1129,11 +1129,11 @@ done_when = [
   { id = "real-topics", text = "At least 15 of the first 20 topics are real ones, judged by Andy or an agent, with the list saved." },
 ]
 
-[item.trace-decay-distill-before-transcript-ttl]
+[item.trace-decay-distill-before-ttl]
 title = "Trace-on-decay — distill before transcript TTL"
 kind = "feature"
 origin = "TODO.md:578"
-relates = ["stored-block-reconstruction-independent-transcript-ttl", "transcript-expiry-countdown"]
+relates = ["stored-block-reconstruction-past-ttl", "transcript-expiry-countdown"]
 parent = "area-topics-facet-mindmap-mcp"
 notes = "TODO.md says to start with stored-block reconstruction. If that works, this may not be needed."
 done_when = [
@@ -1144,7 +1144,7 @@ done_when = [
 title = "Transcript-expiry countdown"
 kind = "feature"
 origin = "TODO.md:579"
-relates = ["stored-block-reconstruction-independent-transcript-ttl"]
+relates = ["stored-block-reconstruction-past-ttl"]
 parent = "area-topics-facet-mindmap-mcp"
 notes = "cleanupPeriodDays is 365 on this Mac, so it would rarely appear here."
 done_when = [
@@ -1225,7 +1225,7 @@ kind = "feature"
 parent = "area-infrastructure"
 closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked off in TODO.md; the date was not recorded" }
 
-[item.connection-status-indicator-eventsource-sse-reconnect]
+[item.eventsource-sse-reconnect-indicator]
 title = "Connection status indicator for EventSource (SSE reconnect feedback)"
 kind = "feature"
 parent = "area-infrastructure"
@@ -1237,7 +1237,7 @@ kind = "feature"
 parent = "area-infrastructure"
 closed = { resolution = "done", at = 2026-11-23, by = "agent", reason = "Checked off in TODO.md; the date was not recorded" }
 
-[item.retryable-transcript-failures-with-independent-analysis]
+[item.retryable-transcript-failure-analysis]
 title = "Retryable transcript failures with independent analysis fallback"
 kind = "feature"
 parent = "area-infrastructure"
@@ -1462,7 +1462,7 @@ docs = ["docs/REVIEW_OPPORTUNITIES_2026-10-29.md", "docs/REVIEW_REGROUPING_2026-
 notes = "TODO.md section, dated 2026-10-29."
 closed = { resolution = "done", at = 2026-10-29, by = "agent", reason = "Every item in the TODO.md section is checked off" }
 
-[item.restore-access-grouped-search-members-replace]
+[item.restore-grouped-search-member-access]
 title = "Restore access to grouped search members"
 kind = "feature"
 parent = "area-extend-review-patterns"
@@ -1474,7 +1474,7 @@ kind = "feature"
 parent = "area-extend-review-patterns"
 closed = { resolution = "done", at = 2026-10-29, by = "agent", reason = "Checked off in TODO.md" }
 
-[item.compact-scope-controls-reading-views-while]
+[item.compact-scope-controls-reading-views]
 title = "Compact scope controls on reading views"
 kind = "feature"
 parent = "area-extend-review-patterns"
@@ -1486,7 +1486,7 @@ kind = "feature"
 parent = "area-extend-review-patterns"
 closed = { resolution = "done", at = 2026-10-29, by = "agent", reason = "Checked off in TODO.md" }
 
-[item.render-meaningful-file-change-provenance-where]
+[item.render-file-change-provenance]
 title = "Render file-change provenance where supported"
 kind = "feature"
 parent = "area-extend-review-patterns"
@@ -1498,7 +1498,7 @@ kind = "feature"
 parent = "area-extend-review-patterns"
 closed = { resolution = "done", at = 2026-10-29, by = "agent", reason = "Checked off in TODO.md" }
 
-[item.share-recall-context-without-changing-rank]
+[item.share-recall-context-preserve-rank]
 title = "Share Recall context without changing rank"
 kind = "feature"
 parent = "area-extend-review-patterns"
@@ -1538,7 +1538,7 @@ at = 2026-12-01
 by = "agent"
 note = "Filed 2026-12-29 from the commit's roadmap trailer. No criterion was checked."
 
-[item.review-preserving-decisions-when-they-settle]
+[item.review-preserving-settled-decisions]
 title = "Architecture review: preserve decisions when they settle"
 kind = "decision"
 origin = "TODO.md:259"
@@ -1776,7 +1776,7 @@ spec = "docs/COMPRESSED_ROLLOUTS.md"
 notes = "Codex compresses a rollout in place about a week after its session. The resolver, the session index and the Explorer's transcript readers read both spellings (e7b9d02); the indexer and the keyword transcript search followed (8cacc75), and 241 archived rollouts were backfilled into the live index (481252c)."
 closed = { resolution = "done", at = 2026-11-14, by = "agent", reason = "e7b9d02, 8cacc75, 481252c; a later fix is bb56389" }
 
-[item.digest-and-internals-read-transcript-evidence]
+[item.digest-internals-transcript-evidence]
 title = "The session digest and the Internals aggregate do not count transcript-derived recall marks"
 kind = "feature"
 parent = "area-codex-transcript-evidence"
@@ -1801,7 +1801,7 @@ done_when = [
   { id = "ownership-check", text = "Document each proven source or missing field and the smallest repair needed. Check known-owner controls and leave timing matches, later readers and server-only UUIDs out of ownership and use credit." },
 ]
 
-[item.archived-codex-subagent-threads-unindexed]
+[item.archived-codex-subagents-unindexed]
 title = "Archived Codex subagent threads have no turns in the index"
 kind = "research"
 parent = "area-codex-transcript-evidence"
