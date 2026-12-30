@@ -2134,3 +2134,21 @@ note = "Transcript of two live calls in the desktop app: the model's tool result
 result = "met"
 at = 2026-12-30
 by = "agent"
+
+[[item.backlog-snapshot-inline.receipt]]
+criterion = "panel"
+kind = "session"
+ref = "9ef88091-5bbd-4e69-ae9c-0ff9aa3553fe"
+note = "Andy, asked whether a panel appeared for each call: \"Both drew\". Contrast is from tests/browser/backlog-snapshot.cjs: lowest 8.95:1 light, 9.43:1 dark"
+result = "met"
+at = 2026-12-30
+by = "owner"
+
+[[item.backlog-snapshot-inline.receipt]]
+criterion = "decide"
+kind = "session"
+ref = "9ef88091-5bbd-4e69-ae9c-0ff9aa3553fe"
+note = "Decide on pointbreak/curl-promotions reached the conversation. The app delivers it as a message from the panel, which the agent reads with a tool, not as text Andy typed"
+result = "met"
+at = 2026-12-30
+by = "agent"
