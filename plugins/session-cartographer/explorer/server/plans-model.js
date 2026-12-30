@@ -946,7 +946,9 @@ export function computePortfolioHealth(canonicalSummaries, brokenPlans) {
 
 export async function buildPortfolioSnapshot(corpusRoot, { wantedRepo = null } = {}) {
   const entries = discoverPlanRepos(corpusRoot);
-  const loaded = await Promise.all(entries.map((e) => loadSingleRepoPlan(e)));
+  const loaded = await Promise.all(
+    entries.map((e) => loadSingleRepoPlan(e, { includeTrains: !wantedRepo || e.repo === wantedRepo })),
+  );
 
   // Identify duplicate `roadmap.id` checkouts (prefer repo folder matching `plan.id`)
   const byPlanId = new Map();
