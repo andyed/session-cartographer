@@ -4,7 +4,8 @@ import AgentBadge from './AgentBadge';
 import SourceBadge from './SourceBadge';
 import { safeArtifactLink } from './memory-artifact.js';
 import { plainLinkClick } from './memory-route.js';
-import { eventTranscriptHref, eventTranscriptHighlight } from './event-navigation.js';
+import { eventPlanHref, eventTranscriptHref, eventTranscriptHighlight } from './event-navigation.js';
+import { eventPlanTarget } from './plans-route.js';
 import '../styles/search-review.css';
 import { HUE, NEUTRAL, QUADRANT_HUES } from '../lib/palette.js';
 
@@ -65,6 +66,7 @@ function eventCategory(event) {
   if (type === 'tool_bash') return { label: 'bash', color: HUE.cyan };
   if (type === 'git_commit') return { label: 'commit', color: HUE.commit };
   if (type === 'git_push') return { label: 'push', color: HUE.push };
+  if (type === 'milestone_roadmap_item' || type === 'roadmap_item') return { label: 'plan', color: HUE.cyan };
   if (type === 'memory_feedback') return { label: 'memory', color: HUE.yellow };
   if (type === 'memory_project') return { label: 'memory', color: HUE.purple };
   if (type === 'memory_user') return { label: 'memory', color: HUE.cyan };
@@ -124,8 +126,20 @@ export default function EventCard({ event, showScore, showSource, onOpenTranscri
   // rewrites a javascript: href and passes every other scheme through; a
   // refused url still reads as text. extractedUrl is event.url when present.
   const href = safeArtifactLink(extractedUrl);
+  const base = import.meta.env.BASE_URL || '/';
+  const planTarget = eventPlanTarget(event);
+  const planHref = eventPlanHref(event, base);
+  const openPlan = (e) => {
+    if (!plainLinkClick(e) || !planHref) return;
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed && e.currentTarget.contains(selection.anchorNode)) { e.preventDefault(); return; }
+    e.preventDefault();
+    window.history.pushState({ tab: 'plans' }, '', planHref);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: { tab: 'plans' } }));
+  };
 
-  const transcriptHref = eventTranscriptHref(event, window.location.pathname + window.location.search, import.meta.env.BASE_URL || '/');
+  // A plan-* event stores roadmap.toml in transcript_path; eventTranscriptHref returns null for it.
+  const transcriptHref = eventTranscriptHref(event, window.location.pathname + window.location.search, base);
   const openTranscript = e => {
     if (!plainLinkClick(e)) return;
     const selection = window.getSelection();
@@ -183,6 +197,20 @@ export default function EventCard({ event, showScore, showSource, onOpenTranscri
           </a>
         )}
 
+        {/* Plan item deep link */}
+        {planHref && (
+          <a
+            href={planHref}
+            onClick={openPlan}
+            title={`Open ${planTarget.planId}/${planTarget.item} in Plans`}
+            aria-label={`Open ${planTarget.planId}/${planTarget.item} in Plans`}
+            style={{ color: HUE.cyan }}
+            className="event-evidence-action hover:underline font-mono text-base font-medium px-1"
+          >
+            plan ↗
+          </a>
+        )}
+
         {/* Transcript indicator */}
         {transcriptHref && (
           <a
@@ -201,7 +229,9 @@ export default function EventCard({ event, showScore, showSource, onOpenTranscri
         {showSource && <SourceBadge source={event._sources} score={event._score} />}
       </div>
 
-      {transcriptHref ? <a className="event-primary" draggable={false} href={transcriptHref} onClick={openTranscript}>
+      {planHref ? <a className="event-primary" draggable={false} href={planHref} onClick={openPlan}>
+        <p data-copy-content className="text-sm text-gray-300 leading-relaxed">{displayedText}</p>
+      </a> : transcriptHref ? <a className="event-primary" draggable={false} href={transcriptHref} onClick={openTranscript}>
         <p data-copy-content className="text-sm text-gray-300 leading-relaxed">{displayedText}</p>
       </a> : <p data-copy-content className="event-summary text-sm text-gray-300 leading-relaxed">{displayedText}</p>}
       {summary.length > 300 && <button className="event-text-toggle" aria-expanded={fullText} onClick={() => setFullText(value => !value)}>{fullText ? 'Collapse text' : 'Show full text'}</button>}
@@ -261,7 +291,7 @@ export default function EventCard({ event, showScore, showSource, onOpenTranscri
             </div>
           )}
           {event.deeplink && <div>deeplink: {event.deeplink}</div>}
-          {event.transcript_path && (
+          {event.transcript_path && !planTarget && (
             <div>transcript: {event.transcript_path}</div>
           )}
           {event.session_id && <div>session: {event.session_id}</div>}

@@ -54,6 +54,7 @@ export const linkPath = {
     return `/memory?${query([['from', from], ['through', through], ['surface', 'day'], ['day', day]])}`;
   },
   train: ({ repo }) => `/trains?${query([['repo', repo]])}`.replace(/\?$/, ''),
+  plan: ({ repo, item }) => `/plans?${query([['repo', repo], ['item', item]])}`.replace(/\?$/, ''),
 };
 
 /**
@@ -175,6 +176,16 @@ export async function checkTarget(explorer, kind, target, { signal } = {}) {
       const label = target.repo ? `Release train for ${target.repo}` : 'Release trains';
       if (unchecked(status)) return notChecked(label);
       return status === 200 ? { label } : fail(`No release train found for ${target.repo || 'any repository'}.`);
+    }
+    case 'plan': {
+      const label = target.item ? `Roadmap item ${target.repo}/${target.item}` : target.repo ? `Roadmap for ${target.repo}` : 'Roadmaps';
+      const { status, body } = await get(`/api/plans?${query([['repo', target.repo]])}`);
+      if (unchecked(status)) return notChecked(label);
+      if (status !== 200) return fail(`No roadmap plan found for ${target.repo || 'any repository'}.`);
+      if (target.item && !(body?.plan?.items || []).some((it) => it.id === target.item)) {
+        return fail(`Roadmap ${target.repo} has no item ${target.item}.`);
+      }
+      return { label };
     }
     // The day digest takes about 10 s to build and every past day has a page.
     default: return { label: `Work on ${target.day}` };

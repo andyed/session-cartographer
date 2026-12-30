@@ -1013,7 +1013,7 @@ async function collisionLinks(cli, signal) {
   return lines.length ? ['', 'look (each session\'s changes; give the user the ones worth checking):', ...lines] : [];
 }
 
-const SHOW_KINDS = ['session', 'conversation', 'web', 'diff', 'file', 'recall', 'search', 'commit', 'day', 'train'];
+const SHOW_KINDS = ['session', 'conversation', 'web', 'diff', 'file', 'recall', 'search', 'commit', 'day', 'train', 'plan'];
 const OF_SESSION = new Set(['session', 'conversation', 'web', 'diff', 'file']);
 
 /** A full session id from what the model has: nothing (this session), an id, or a prefix standup printed. */
@@ -1062,6 +1062,14 @@ async function toolShow(args, { signal }) {
   else if (what === 'commit') target.words = await fullSha(readString({ id }, 'id', { required: true, pattern: /^[0-9a-fA-F]{7,40}$/, hint: 'must be a commit sha of 7 or more characters' }).toLowerCase(), signal);
   else if (what === 'search') Object.assign(target, { words: readString({ query: words }, 'query', { required: true, hint: 'the words to search for' }), project });
   else if (what === 'train') target.repo = readString({ id }, 'id', { pattern: /^[\w.-]{1,128}$/, hint: 'must be a repository name' });
+  else if (what === 'plan') {
+    const raw = readString({ id }, 'id', { pattern: /^[\w.-]{1,128}(?:\/[\w.-]{1,128})?$/, hint: 'must be a repository or repo/item' });
+    if (raw) {
+      const slash = raw.indexOf('/');
+      if (slash === -1) target.repo = raw;
+      else { target.repo = raw.slice(0, slash); target.item = raw.slice(slash + 1); }
+    }
+  }
   else {
     target.day = readString({ id }, 'id', { required: true, pattern: /^\d{4}-\d{2}-\d{2}$/, hint: 'must be a date, YYYY-MM-DD' });
     const [y, m, d] = target.day.split('-').map(Number);
@@ -1353,7 +1361,7 @@ const TOOLS = [
       'have. One or two links a reply, not one per claim. Cost 0.1-1 s, 6-15 s for commit, diff and file; writes nothing.',
       '',
       'what: session, conversation, web, diff, file (id = a session, default this one), recall (id = call_id),',
-      'commit (id = sha), day (id = YYYY-MM-DD), train (id = repository), search (query, project).',
+      'commit (id = sha), day (id = YYYY-MM-DD), train (id = repository), plan (id = repo or repo/item), search (query, project).',
     ].join('\n'),
     inputSchema: {
       type: 'object',

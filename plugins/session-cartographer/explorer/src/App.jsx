@@ -7,6 +7,9 @@ import Internals from './components/Internals';
 import ReleaseTrains from './components/ReleaseTrains';
 import TrainsStatusLink from './components/TrainsStatusLink';
 import { isTrainsUrl, trainsHref, readTrainsRepo } from './components/release-trains-route.js';
+import Plans from './components/Plans';
+import PlansStatusLink from './components/PlansStatusLink';
+import { isPlansUrl, plansHref, readPlansRoute } from './components/plans-route.js';
 import WorkingMemory from './components/WorkingMemory';
 import ImageWall from './components/ImageWall';
 import SessionMap from './components/SessionMap';
@@ -33,6 +36,7 @@ function parseURL() {
   const isImages = !isDemoMode && /^\/images\/?$/.test(url.pathname.slice(base.length));
   const isMap = !isDemoMode && MAP_PATH.test(url.pathname.slice(base.length));
   const isTrains = !isDemoMode && isTrainsUrl(url.pathname, url.search, base);
+  const isPlans = !isDemoMode && isPlansUrl(url.pathname, url.search, base);
   const isLegacyTimeline = /^\/?$/.test(url.pathname.slice(base.length))
     && ['concurrent', 'sessions', 'chronological'].includes(url.searchParams.get('view'));
   const deepLinkTranscript = sessionMatch
@@ -44,6 +48,7 @@ function parseURL() {
   const tab = deepLinkTranscript ? 'transcript'
     : isMemory ? 'memory'
     : isTrains ? 'trains'
+    : isPlans ? 'plans'
     : isInternals ? 'internals'
     : isImages ? 'images'
     : isMap ? 'flow'
@@ -95,6 +100,7 @@ export default function App() {
     let nextURL = BASE;
     if (t === 'internals') nextURL = `${BASE}internals`;
     if (t === 'trains') nextURL = trainsHref(readTrainsRepo(window.location.search), BASE);
+    if (t === 'plans') nextURL = plansHref(readPlansRoute(window.location.search), BASE);
     if (t === 'images') nextURL = `${BASE}images`;
     // The map restores its own session, station and moment into the address when it is shown again.
     if (t === 'flow') nextURL = `${BASE}flow`;
@@ -174,16 +180,22 @@ export default function App() {
           {/* Search input with autocomplete — flush left */}
           {/* Memory owns its local find control; other routes keep global search. */}
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            {['memory', 'timeline', 'transcript', 'images', 'flow', 'trains'].includes(tab) ? <span className="flex-1 text-base font-medium text-gray-200">Session Cartographer</span> : <SearchInput value={searchQuery} onChange={handleSearchInput} autoFocus />}
+            {['memory', 'timeline', 'transcript', 'images', 'flow', 'trains', 'plans'].includes(tab) ? <span className="flex-1 text-base font-medium text-gray-200">Session Cartographer</span> : <SearchInput value={searchQuery} onChange={handleSearchInput} autoFocus />}
             {/* The release train's verdict sits beside the title, not in the nav: a seventh nav item wraps
                 the tabs to two rows at 360 px (Andy, 2026-12-20: "Deep link only"; 2026-12-21: "need a high
-                level visual indication too"). It shows only when a repository has a train. */}
+                level visual indication too"). Plans sits right beside it under the same rule. */}
             {!isDemoMode && (
               <TrainsStatusLink current={tab === 'trains'} onOpen={(repo) => {
                 // Open that repository's train: the address first, then the same popstate
                 // path a back/forward takes, so this view and the trains view both read it.
                 window.history.pushState({ tab: 'trains' }, '', trainsHref(repo, BASE));
                 window.dispatchEvent(new PopStateEvent('popstate', { state: { tab: 'trains' } }));
+              }} />
+            )}
+            {!isDemoMode && (
+              <PlansStatusLink current={tab === 'plans'} onOpen={() => {
+                window.history.pushState({ tab: 'plans' }, '', plansHref({}, BASE));
+                window.dispatchEvent(new PopStateEvent('popstate', { state: { tab: 'plans' } }));
               }} />
             )}
           </div>
@@ -275,6 +287,13 @@ export default function App() {
           <div className={`absolute inset-0 ${tab === 'trains' ? '' : 'hidden'}`}>
             <RouteErrorBoundary name="Release trains" resetKey={tab} onLeave={() => handleTabClick('timeline')}>
               <ReleaseTrains isActive={tab === 'trains'} />
+            </RouteErrorBoundary>
+          </div>
+        )}
+        {!isDemoMode && mountedTabs.current.has('plans') && (
+          <div className={`absolute inset-0 ${tab === 'plans' ? '' : 'hidden'}`}>
+            <RouteErrorBoundary name="Plans" resetKey={tab} onLeave={() => handleTabClick('timeline')}>
+              <Plans isActive={tab === 'plans'} />
             </RouteErrorBoundary>
           </div>
         )}

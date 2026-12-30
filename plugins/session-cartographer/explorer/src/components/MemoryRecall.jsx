@@ -3,6 +3,7 @@ import { apiRequest, isDemoMode } from '../api.js';
 import { workspaceHref } from '../hooks/useFocusWorkspace.js';
 import { MAX_FOCUS_DURATION_MS } from '../../shared/focus.js';
 import { plainLinkClick } from './memory-route.js';
+import { eventPlanTarget, plansHref } from './plans-route.js';
 import AgentBadge from './AgentBadge.jsx';
 import '../styles/memory-recall.css';
 
@@ -140,12 +141,27 @@ function ResultTime({ timestamp, callTime, rank }) {
 
 function ResultRow({ row, workspace, callTime, shared = {}, source }) {
   const range = episodeRange(row, callTime);
-  const destination = episodeDestination(workspace, row.session_id, range);
+  const planTarget = !row.session_id ? eventPlanTarget({ ...row, project: row.event_project || row.project }) : null;
+  const planHref = planTarget ? plansHref({ repo: planTarget.repo, item: planTarget.item }, import.meta.env.BASE_URL || '/') : '';
+  const destination = episodeDestination(workspace, row.session_id, range) || (planHref ? {
+    href: planHref,
+    onClick: (e) => {
+      if (!plainLinkClick(e)) return;
+      e.preventDefault();
+      window.history.pushState({ tab: 'plans' }, '', planHref);
+      window.dispatchEvent(new PopStateEvent('popstate', { state: { tab: 'plans' } }));
+    },
+  } : null);
   const Body = destination ? 'a' : 'div';
+  const destTitle = row.session_id
+    ? `Open episode${row.session_title ? `: ${row.session_title}` : ''}`
+    : planTarget
+      ? `Open ${planTarget.planId}/${planTarget.item} in Plans`
+      : undefined;
   return <li className="rc-result" data-used={row.used.length > 0 || row.derived_used?.length > 0 || undefined} data-event-id={row.event_id} data-session-id={row.session_id || undefined} data-source={row.source || undefined}>
     <span className="rc-rank" aria-label={`Rank ${row.rank ?? 'unknown'}`}>{row.rank ?? '–'}</span>
     <div className="rc-result-body">
-      <Body className="rc-result-destination" {...(destination || {})} title={destination ? `Open episode${row.session_title ? `: ${row.session_title}` : ''}` : undefined}>
+      <Body className="rc-result-destination" {...(destination || {})} title={destTitle}>
       <ResultText row={row} />
       <span className="rc-meta">
         {row.provider && !shared.provider && <AgentBadge provider={row.provider} />}

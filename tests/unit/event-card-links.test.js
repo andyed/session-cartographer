@@ -35,11 +35,16 @@ test('corpus hrefs are allowlisted and transcript hrefs use the canonical local 
   // The header link icon, the commit's "view on GitHub", the detail's url.
   assert.equal(hrefs.filter(name => name === 'href').length, 3);
   assert.equal(hrefs.filter(name => name === 'transcriptHref').length, 2);
-  assert.equal(hrefs.length, 5);
+  assert.equal(hrefs.filter(name => name === 'planHref').length, 2);
+  assert.equal(hrefs.length, 7);
   for (const expression of hrefs) {
     assert.match(expression, /^\w+$/, `href={${expression}} is an expression, not a guarded name`);
     if (expression === 'transcriptHref') {
       assert.ok(/const transcriptHref = eventTranscriptHref\(/.test(card));
+      continue;
+    }
+    if (expression === 'planHref') {
+      assert.ok(/const planHref = eventPlanHref\(/.test(card));
       continue;
     }
     // assert.ok, not assert.match: a failing match prints the whole component.
