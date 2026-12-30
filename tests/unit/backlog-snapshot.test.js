@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import {
   PANEL_DATA_KEY, PANEL_MIME, PANEL_URI, panelHtml, pickPlan, planSnapshot, portfolioSnapshot, renderText,
 } from '../../scripts/backlog-snapshot.js';
+import { NO_INDEXER_ROOT, OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const counts = (open, inProgress, more = {}) => ({ open, inProgress, waiting: 0, waitingOther: 0, aheadReady: 0, unstated: 0, ...more });
@@ -105,7 +106,7 @@ async function withServer(clientInfo, capabilities, fn, { up = true } = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CARTOGRAPHER_|CLAUDE|CODEX|CURSOR_|ANTIGRAVITY_|HERMES_)/.test(key)));
   const child = spawn(process.execPath, [path.join(ROOT, 'scripts/cartographer-mcp.js')], {
     stdio: ['pipe', 'pipe', 'inherit'],
-    env: { ...env, CARTOGRAPHER_DEV_DIR: dev, CARTOGRAPHER_TURBO: '0', CARTOGRAPHER_SEMANTIC: '0', CARTOGRAPHER_EXPLORER_URL: `http://127.0.0.1:${stub.address().port}` },
+    env: { ...env, ...OFFLINE_INDEX_ENV, CARTOGRAPHER_INDEXER: path.join(NO_INDEXER_ROOT, 'scripts', 'index-event.sh'), CARTOGRAPHER_DEV_DIR: dev, CARTOGRAPHER_TURBO: '0', CARTOGRAPHER_SEMANTIC: '0', CARTOGRAPHER_EXPLORER_URL: `http://127.0.0.1:${stub.address().port}` },
   });
   const pending = new Map();
   readline.createInterface({ input: child.stdout }).on('line', (line) => { const m = JSON.parse(line); pending.get(m.id)?.(m); });
