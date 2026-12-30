@@ -2098,3 +2098,30 @@ done_when = [
   { id = "installed", text = "Claude Code, Codex, Cursor and Antigravity run a build that has snapshot" },
   { id = "used", kind = "outcome", text = "Andy uses the snapshot in ordinary work and says whether it earns its place" },
 ]
+docs = ["docs/MCP.md", "docs/PLANS.md"]
+
+[[item.backlog-snapshot-inline.receipt]]
+criterion = "counts"
+kind = "test"
+ref = "tests/unit/plans.test.js"
+note = "Live page 2026-12-30: 23 waiting on owner, 4 on someone else, 2 ready to close, 65 receipts without a result"
+result = "met"
+at = 2026-12-30
+by = "agent"
+
+[[item.backlog-snapshot-inline.receipt]]
+criterion = "text"
+kind = "test"
+ref = "tests/unit/backlog-snapshot.test.js"
+result = "met"
+at = 2026-12-30
+by = "agent"
+
+[[item.backlog-snapshot-inline.receipt]]
+criterion = "installed"
+kind = "commit"
+ref = "0df4cbc"
+note = "installs.js status: every recorded copy is the same build. Running sessions pick it up when restarted."
+result = "met"
+at = 2026-12-30
+by = "agent"
