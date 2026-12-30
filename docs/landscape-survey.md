@@ -13,6 +13,8 @@ Categories 6 and 7 were added on 2026-11-11 with counts read that day;
 categories 1 to 5 keep their October counts, except lot-map (category 3),
 added on 2026-11-15 with its count read that day. planning-with-files
 (category 6) was added on 2026-11-17 with its count read that day.
+SpecStory (category 2) and capcom, roadmap, slips and Trail (category 6) were
+added on 2026-12-30 with counts read that day.
 See [Sources](#sources).*
 
 ## Summary
@@ -142,6 +144,7 @@ documents separately opt-in provider-backed features.
 | [arjunkmrm/recall](https://github.com/arjunkmrm/recall) | 144 (not in March) | Transcript ingest, incremental by mtime | SQLite FTS5: BM25 plus a 30-day recency boost | Claude, Codex, pi, Grok | No |
 | [sessions](https://github.com/nicknisi/sessions) | 51 (new, created 2026-05-09; read 2026-11-18) | Reads transcripts directly and archives each to a local vault, so history outlives vendor cleanup | SQLite FTS5 BM25, message-granular, with an optional semantic lane fused in; `grep_sessions` for exhaustive matches; a `continue` brief with drift since the session; `why` (file, line or commit → sessions) | Claude Code, Codex, Pi, OpenCode | No; a remote embedding provider only when named |
 | [termem](https://github.com/leox255/termem) | 11 (new) | Cross-agent session manager for the terminal | Recall, search, resume | Several | Not checked |
+| [SpecStory](https://github.com/specstoryai/getspecstory) | 1,403 (not in March; created 2024-12-13; read 2026-12-30) | CLI and IDE extensions save each session as Markdown under `.specstory/history/` in the project | Local search across projects; search, chat and resume across computers and team members in SpecStory Cloud. `/lore` mines the history into agent skills | Claude Code, Codex, Cursor, Copilot, Gemini CLI, Droid, OpenCode, Pi and others | No; cloud sync is optional and is where team sharing happens |
 | [claude-sessions](https://github.com/tradchenko/claude-sessions) | gone (0) | | | | The repository returned 404 on 2026-10-17 |
 | **Session Cartographer** | 8 | Hooks append raw events to JSONL; no LLM at capture | BM25 + semantic with RRF; the time window and project scope are applied at the source in every leg | Claude Code, Codex; Hermes through a read-only adapter | No |
 
@@ -236,6 +239,9 @@ Trackers that live in the repository or in a local database:
 | [plandb](https://github.com/Agent-Field/plandb) | 112 | 2026-09-24 | Apache-2.0 | Tasks nest to any depth and dependencies cross the nesting. `split`, `insert` (rewires dependencies), `critical-path` and `bottlenecks`. CLI, MCP and HTTP. |
 | [trekker](https://github.com/obsfx/trekker) | 88 | 2026-10-30 | MIT | "Simple opinionated issue tracker for AI Agents." |
 | [lific](https://github.com/VoidNullable/lific) | 87 | 2026-11-02 | Apache-2.0 | Single Rust binary on SQLite, with MCP. |
+| [capcom](https://github.com/airiclenz/capcom) | 3 (read 2026-12-30) | 2026-12-28 | MIT | One Markdown file per issue under `.capcom/issues/`, with dependencies, a Ready queue and statuses the project names. Knowledge notes under `.capcom/knowledge/` that an agent reads on demand. A tree lock shows which session holds the working tree. Single Go binary with a terminal UI. |
+| [roadmap](https://github.com/shanewilkins/roadmap) (`roadmap-cli` on PyPI) | 0 (read 2026-12-30) | 2026-12-07 | MIT | Issues, dependencies, milestones and projects as Markdown and YAML under `.roadmap/`; SQLite is a local search projection. Its README says 0.2 does not "interpret commit prose to mutate issue state" and removed 0.1's remote sync. |
+| [slips](https://github.com/jiroamato/slips) | 0 (read 2026-12-30) | 2026-09-21 | MIT | `.slips/issues.jsonl` with `merge=union`, so parallel branches merge by concatenation. `slip claim` takes a lease with a time limit, so parallel agents do not pick up the same work. `slip prime` prints a token-budgeted block for session start. |
 
 Tracker servers that agents reach over MCP or an API:
 
@@ -249,6 +255,7 @@ Tracker servers that agents reach over MCP or an API:
 | [pad](https://github.com/PerpetualSoftware/pad) | 207 | 2026-11-11 | Apache-2.0 | Tasks, Plans (milestones), Docs and Playbooks. Each change is versioned with the person or named agent that made it. |
 | [projektor](https://github.com/TAJD/projektor) | 66 | 2026-11-11 | MIT | Backlog, kanban, epics, sprints and a nested wiki on Cloudflare Workers; 126 MCP tools. |
 | [donewhen](https://github.com/johnreginald/donewhen) | 66 | 2026-10-04 | AGPL-3.0 | Each ticket is a spec with a done-when checklist. The server refuses In Review while an item is open, and Blocked requires a reason. |
+| [Trail](https://usetrail.dev/) | hosted (read 2026-12-30) | 2026-12-24 | MIT (MCP server only) | Hosted tracker reached through the `usetrail` MCP server ([trail-mcp](https://github.com/arsprengel/trail-mcp), 0 stars), with per-project reference memory for gotchas, decisions and deploy steps. Per [its own comparison](https://usetrail.dev/blog/agent-native-issue-trackers-compared/): a read-only client portal on paid plans, and since 2026-08-05 each card records whether a person or an agent created and changed it. |
 
 Spec workflows:
 
@@ -270,6 +277,9 @@ Notes on this category:
   events. The nearest tool in this survey is brain0's drift check of declared
   against actual changes (category 4). planning-with-files' Stop gate reads the
   phase status the agent wrote and its own ledger of phase transitions.
+  The entries added on 2026-12-30 are the same: roadmap's README rules out
+  reading commits to change issue state, and Trail's comparison of seven
+  agent trackers describes none that sets status from commits.
 - **A working plan is not a record.** planning-with-files gitignores its files
   by default and archives nothing on its own: the next task overwrites the root
   plan. Its README calls the problem planning continuity, not retrieval, and
@@ -413,6 +423,9 @@ Cursor removed its memories UI in 2.1.x and offers an export to `.mdc` rules
   where they are the examples of a shape, such as the tools that keep a run
   record. Notes come from each README, and license names from each
   LICENSE file where GitHub reports no SPDX id.
+- Added 2026-12-30: SpecStory, capcom, roadmap and slips from the GitHub API
+  and each README; Trail from the npm registry and its vendor-written
+  comparison article. None was installed.
 - Platform features: the vendors' docs and the Claude Code changelog.
 - Project details: each project's repository and docs; claude-mem at `b6f9742`
   and agentmemory at `6a182c4`. No third-party code was run, so runtime
