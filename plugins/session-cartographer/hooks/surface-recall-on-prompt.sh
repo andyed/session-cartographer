@@ -51,6 +51,8 @@
 # and search-call rows (purpose "prompt-cue"), including the pre-floor top_score
 # an abstention never sees; join on call_id. This hook writes neither.
 #
+# A large previous input after a pause can add one advisory from the transcript
+# tail. CARTOGRAPHER_CONTEXT_COST=0 suppresses it independently of recall.
 # Code requests also receive bounded, exact project instruction excerpts from
 # the actual cwd worktree. Both paths share this opt-in gate and one JSON output.
 # Silent-fail by design: a recall error may still deliver project guidance. It never exits
@@ -88,24 +90,25 @@ PROMPT=$1 PAYLOAD_SID=$2 TRANSCRIPT=$3 CWD=$4 TURN_ID=$5 MODEL=$6 TS=$7
 
 # Normalize host metadata before checking prompt shape. Prepare local project
 # guidance independently of recall so a no-cue result cannot suppress it.
-GUIDANCE="" GUIDANCE_REASON="unavailable" GUIDANCE_SOURCES='[]' RECALL_CONTEXT=""
+ADVICE="" GUIDANCE="" GUIDANCE_REASON="unavailable" GUIDANCE_SOURCES='[]' RECALL_CONTEXT=""
 PREPARE=$(cartographer_script prepare-prompt-context.js)
 if [ -n "$PREPARE" ]; then
   PREPARED=$(printf '%s' "$INPUT" | node "$PREPARE")
   if [ $? -eq 0 ]; then
-    FIELDS=$(printf '%s' "$PREPARED" | jq -r '[.prompt, .guidance.context, .guidance.reason, (.guidance.sources | tojson)] | @sh')
+    FIELDS=$(printf '%s' "$PREPARED" | jq -r '[.prompt, .guidance.context, .guidance.reason, (.guidance.sources | tojson), (.advice // "")] | @sh')
     if [ $? -eq 0 ] && [ -n "$FIELDS" ]; then
       eval "set -- $FIELDS"
-      PROMPT=$1 GUIDANCE=$2 GUIDANCE_REASON=$3 GUIDANCE_SOURCES=$4
+      PROMPT=$1 GUIDANCE=$2 GUIDANCE_REASON=$3 GUIDANCE_SOURCES=$4 ADVICE=$5
     fi
   fi
 fi
 # Emit at most one valid hook object, including on abstention/error paths.
 emit_context() {
-  if [ -n "$GUIDANCE" ] || [ -n "$RECALL_CONTEXT" ]; then
-    jq -nc --arg guidance "$GUIDANCE" --arg recall "$RECALL_CONTEXT" '
+  if [ -n "$ADVICE" ] || [ -n "$GUIDANCE" ] || [ -n "$RECALL_CONTEXT" ]; then
+    jq -nc --arg advice "$ADVICE" --arg guidance "$GUIDANCE" --arg recall "$RECALL_CONTEXT" '
       {hookSpecificOutput: {hookEventName: "UserPromptSubmit",
-        additionalContext: ([$guidance, $recall] | map(select(length > 0)) | join("\n\n"))}}'
+        additionalContext: ([$advice, $guidance, $recall] | map(select(length > 0)) | join("\n\n"))}}
+      + (if $advice == "" then {} else {systemMessage: $advice} end)'
   fi
 }
 trap emit_context EXIT

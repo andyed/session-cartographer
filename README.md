@@ -282,6 +282,45 @@ have their automatic history. `/standup` reports recent activity and file overla
 [shared-goal briefings and handoff records](docs/STANDUP_SHARED_GOAL_PLAN.md)
 remain planned.
 
+### Context cost monitor
+
+With the [prompt hook enabled](docs/SETUP.md#recall-on-memory-cues-trial), Cartographer
+can flag a long pause after a large input. For a separate task, a brief handoff
+can save rereading the conversation. Keep related work together when continuity
+matters. The note never blocks, starts a session, compacts, or changes a cache.
+Set `CARTOGRAPHER_CONTEXT_COST=0` to mute just this note.
+
+The hook checks up to 512 KiB at the end of the current local transcript.
+It looks for at least 125,000 input tokens including cached tokens. For Claude Code
+it uses the requested cache lifetime, defaulting to an hour when unknown. For
+Codex and Antigravity it uses a five-minute pause as a heuristic. The note
+reports the last request size and age. Cache state and future charges are
+unknown. It stays quiet for missing or compressed transcripts, slash commands
+and compactions. Hosts that show hook system messages can display the note.
+The agent also receives it as context.
+
+For a read-only local report, run from the repository or plugin root.
+
+```sh
+node scripts/context-cost-report.js                 # last 24 hours
+node scripts/context-cost-report.js --hours 168 --json
+```
+
+The report streams recent transcripts on demand, including archived and
+compressed Codex rollouts. It separates Claude workers from main sessions.
+Fresh input includes cache writes. Codex input already includes cache reads,
+so the report subtracts them to calculate fresh input. It excludes files with
+only cumulative Codex counters because a child can inherit those counters.
+Check `issues` for exclusions and read failures. Missing stores contribute no data.
+
+A large return is a response with at least 100,000 **fresh** input tokens after
+a gap longer than five minutes. The preceding response can be outside the
+report window. `afterSleep` and `afterHandback` count fresh tokens on these
+returns following Claude shell commands containing sleep or subagent handbacks.
+These subsets can overlap. They identify places to inspect, without establishing
+why tokens were used or how many could be saved. The report prints session IDs
+and counters only. It adds no history store or scheduled scans.
+
 ### Notes between sessions
 
 Claude Code, Codex and Antigravity sessions can leave each other notes. The

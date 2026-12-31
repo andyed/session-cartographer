@@ -228,6 +228,7 @@ All paths and endpoints are configurable:
 | `CARTOGRAPHER_REUSE_WEIGHT` | `0.3` | Promote-on-reuse activation weight (`0` disables) |
 | `CARTOGRAPHER_FOCUS_ON_START` | `0` | Set `1` to inject a start note: the latest /wrapup's open threads, repo state, and live peer sessions in this project. Opt-in, dormant by default |
 | `CARTOGRAPHER_RECALL_ON_PROMPT` | `0` | Set `1` to run recall when a prompt carries a memory cue and inject the top hits — opt-in trial, dormant by default (see [Recall on memory cues](#recall-on-memory-cues-trial)) |
+| `CARTOGRAPHER_CONTEXT_COST` | `1` | Within the opt-in prompt hook, set `0` to suppress the [large-context advisory](../README.md#context-cost-monitor) without disabling recall |
 | `CARTOGRAPHER_RECALL_ON_PROMPT_BUDGET_MS` | `1500` | Hard time budget for that search; past it the search is killed and the hook abstains |
 | `CARTOGRAPHER_RECALL_ON_PROMPT_MIN_SCORE` | `0.010` | Fused-score floor a hit must clear to be injected (passed to the search as `--min-score`) |
 | `CARTOGRAPHER_RECALL_ON_PROMPT_LOG` | `$CARTOGRAPHER_DEV_DIR/recall-on-prompt-trial.jsonl` | One row per evaluated prompt: fired or why not, latency, counts, `call_id` |
