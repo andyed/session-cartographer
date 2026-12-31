@@ -41,6 +41,8 @@ import { homedir } from 'os';
 import { isNonProject, nonProjectNames } from './non-projects.js';
 import { HOUR, fmtAge, readTail, COMMIT_RE, eventFiles, contentionKey, unmappedWorktrees } from './contention.js';
 import { isResolved } from './sentinels.js';
+import { liveClaims } from './work-claims.js';
+import { localGates } from './gate-lock.js';
 import { pendingCounts } from './mailbox-store.js';
 import {
   codexRollouts, claudeTranscripts, codexHookTrust, unclaimedChanges, transcriptMentions, commandEvidence,
@@ -166,13 +168,18 @@ const countBy = (list, key) => {
 
 const dev = process.env.CARTOGRAPHER_DEV_DIR || join(homedir(), 'Documents/dev');
 const changelog = join(dev, 'changelog.jsonl');
-if (!existsSync(changelog)) {
+const now = Date.now();
+const gates = commitQuery || !existsSync(dev) ? [] : localGates(dev, projectFilter, now);
+let claims = [], claimsAvailable = true;
+try { if (!commitQuery) claims = liveClaims(dev, projectFilter, now); }
+catch { claimsAvailable = false; }
+const hasLog = existsSync(changelog);
+if (!hasLog && !gates.length && !claims.length) {
   console.error(`standup: no changelog at ${changelog} (set CARTOGRAPHER_DEV_DIR)`);
   process.exit(2);
 }
 
-const now = Date.now();
-const all = readTail(changelog, windowMs);
+const all = hasLog ? readTail(changelog, windowMs) : [];
 const events = all.filter((e) => {
   const t = Date.parse(e.timestamp);
   return Number.isFinite(t) && t >= now - windowMs && t <= now;
@@ -426,6 +433,7 @@ const waitingFor = (id) => notesWaiting[id] || 0;
 
 if (asJson) {
   console.log(JSON.stringify({
+    gates, claims, claims_available: claimsAvailable, changelog_available: hasLog,
     window: opt('since', '6h'), generated: new Date(now).toISOString(), self: selfId,
     unattributed_events: unattributed,
     edits_unresolved: roster.reduce((n, s) => n + s.unresolvedEdits, 0),
@@ -502,9 +510,10 @@ if (asJson) {
 }
 
 // ---- render -----------------------------------------------------------
+const displayIds = [...roster.map(s => s.id), ...claims.map(c => c.session_id)];
 const short = (id) => {
   let length = 8;
-  while (length < id.length && roster.some((s) => s.id !== id && s.id.slice(0, length) === id.slice(0, length))) length++;
+  while (length < id.length && displayIds.some(other => other !== id && other.slice(0, length) === id.slice(0, length))) length++;
   return id.slice(0, length);
 };
 const out = [];
@@ -513,7 +522,30 @@ out.push(`STANDUP — last ${opt('since', '6h')}${projectFilter ? ` · ${project
 if (mine) out.push(`you are ${short(mine.id)} · ${[...mine.projects.keys()].join(', ')}`);
 out.push('');
 
-if (!peers.length && !folded.length) {
+for (const gate of gates) {
+  if (gate.state !== 'running') {
+    out.push(`GATE — ${gate.project} · ${gate.state} lock${gate.commit ? ' · ' + gate.commit : ''}`, '');
+    continue;
+  }
+  const owner = gate.automation || 'operator unknown';
+  out.push(`RUNNING NOW — local · ${gate.project} · full gate · ${gate.commit.slice(0, 8)} · ${fmtAge(gate.elapsed_ms)} · ${owner}`
+    + ` · pid ${gate.pid}${gate.start_verified ? '' : ' (start unverified)'}`, '');
+}
+
+if (!claimsAvailable) out.push('CLAIMED WORK — unavailable', '');
+if (claims.length) {
+  out.push('CLAIMED WORK — advisory');
+  for (const c of claims) {
+    const target = c.kind === 'path' ? c.project + '/' + c.target : c.target;
+    const left = c.remaining_ms < 60000 ? Math.ceil(c.remaining_ms / 1000) + 's' : fmtAge(c.remaining_ms);
+    out.push(`  ${c.kind} ${target} · ${c.provider} ${short(c.session_id)} · since ${c.since} · ${left} left`);
+  }
+  out.push('');
+}
+
+if (!hasLog) {
+  out.push('No changelog available. Session activity is unknown.');
+} else if (!peers.length && !folded.length) {
   out.push('No other logged sessions in this window' + (projectFilter ? ' for this project.' : '.'));
 } else {
   for (const s of peers) {

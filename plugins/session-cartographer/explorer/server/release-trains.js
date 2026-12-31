@@ -10,11 +10,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { pidAlive, activeGateGroup } from '../../scripts/gate-lock.js';
 import { isResolved } from '../../scripts/sentinels.js';
 import { loadProjectRoadmap } from '../../scripts/roadmap-source.js';
 
 const execFileAsync = promisify(execFile);
 
+export { pidAlive };
 export const TRAIN_CONTRACT = 'carto.release-train/1';
 const HISTORY_LIMIT = 40;
 // Health: how long staging may sit unchanged while work waits before the view
@@ -31,13 +33,6 @@ const readJson = (file) => { const text = readText(file); if (text === null) ret
 const isDir = (dir) => { try { return fs.statSync(dir).isDirectory(); } catch { return false; } };
 const str = (value) => (typeof value === 'string' ? value : value == null ? '' : String(value));
 const ms = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? t : null; };
-
-/** Is a pid alive? Signal 0 checks without delivering anything. */
-export function pidAlive(pid) {
-  const n = Number(pid);
-  if (!Number.isInteger(n) || n <= 0) return null;
-  try { process.kill(n, 0); return true; } catch (error) { return error.code === 'EPERM'; }
-}
 
 /** `release/train-20261220-120859` names its own UTC start. */
 export function candidateStartMs(candidate) {
@@ -593,14 +588,6 @@ function resolveRoadmapLocales(repoPath, items) {
     if (hit) out[raw] = hit;
   }
   return out;
-}
-
-/** gate.sh's lock: `<pid> <short sha> <started> <run group>`, while a gate runs. */
-function activeGateGroup(receiptsDir, commit) {
-  const [pid, sha, , group] = (readText(path.join(receiptsDir, '.active-gate')) || '').trim().split(/\s+/);
-  if (!group || !pidAlive(pid) || !group.startsWith(`mav-${sha}-`)) return null;
-  if (!sha || !commit || !(commit.startsWith(sha) || sha.startsWith(commit))) return null;
-  return group;
 }
 
 /** What production serves, from the repo's release log (`.git/release-log.jsonl`). */

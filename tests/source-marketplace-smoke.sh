@@ -25,6 +25,9 @@ for required in \
   "$PLUGIN/hooks/cursor-hooks.json" \
   "$PLUGIN/scripts/antigravity-transcript-to-turns.awk" \
   "$PLUGIN/scripts/antigravity-source.js" \
+  "$PLUGIN/scripts/gate-lock.js" \
+  "$PLUGIN/scripts/work-claim.js" \
+  "$PLUGIN/scripts/work-claims.js" \
   "$PLUGIN/scripts/cartographer-mcp.js" \
   "$PLUGIN/scripts/facts-render.js" \
   "$PLUGIN/hooks/hooks.json" \

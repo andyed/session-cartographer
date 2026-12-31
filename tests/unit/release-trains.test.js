@@ -529,7 +529,7 @@ test('full gate: passed is green, and a failure on a commit production already s
 test('full gate: a running job reports live progress; one whose worker is gone is amber', async (t) => {
   const live = stagedFixture(t, { state: 'running', reason: '', pid: process.pid });
   // gate.sh's lock names the commit and the run group whose temp dir holds progress.
-  write(path.join(live.R, '.active-gate'), `${process.pid} ${SHA.c.slice(0, 8)} 2026-12-23T12:02:00Z mav-${SHA.c.slice(0, 8)}-77-Fg01\n`);
+  write(path.join(live.R, '.active-gate'), `${process.pid} ${SHA.c.slice(0, 8)} ${new Date().toISOString()} mav-${SHA.c.slice(0, 8)}-77-Fg01\n`);
   const dir = path.join(live.tmp, 'mav-gate.Fg01');
   write(path.join(dir, 'plan'), 'bigfu\n3\nbigfu\nski\npip\n');
   write(path.join(dir, 'sc-ski.tsv'), 'ski\t1\t0\tbigfu\n');
@@ -560,7 +560,7 @@ test('full gate: a running job reports live progress; one whose worker is gone i
 
 test('a merging train does not borrow the gate lock of a full gate running for an earlier commit', async (t) => {
   const { repo, T, R, tmp } = stagedFixture(t, { state: 'running', reason: '', pid: process.pid });
-  write(path.join(R, '.active-gate'), `${process.pid} ${SHA.c.slice(0, 8)} 2026-12-23T12:02:00Z mav-${SHA.c.slice(0, 8)}-77-Fg02\n`);
+  write(path.join(R, '.active-gate'), `${process.pid} ${SHA.c.slice(0, 8)} ${new Date().toISOString()} mav-${SHA.c.slice(0, 8)}-77-Fg02\n`);
   write(path.join(tmp, 'mav-gate.Fg02', 'plan'), 'bigfu\n3\nbigfu\nski\n');
   write(path.join(T, 'conductor'), `${process.pid} 2026-12-23T12:55:00Z\n`);
   // train.sh opens a train with state merging and an empty commit, then staging.

@@ -165,7 +165,7 @@ function tripwire() {
     return {
       ...base,
       ...pins,
-      PATH: `${bin}:${process.env.PATH}`,
+      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
       TRIPWIRE_LOG: log,
       CARTOGRAPHER_COLLECTION: NO_SUCH_COLLECTION,
       CARTOGRAPHER_DEV_DIR: dev,
@@ -233,7 +233,9 @@ for (const [hook, spec] of Object.entries(HOOK_RUNS)) {
       const run = async (pins) => {
         wire.fresh();
         const { input = '', args = [] } = spec(wire);
-        const res = spawnSync('bash', [path.join(HOOKS_DIR, hook), ...args],
+        // Match run-hook.cjs. A Windows backslash path breaks the hooks'
+        // Bash dirname expansion, so they silently miss common.sh.
+        const res = spawnSync('bash', [path.join(HOOKS_DIR, hook).replaceAll('\\', '/'), ...args],
           { input, env: wire.env(pins), encoding: 'utf8', timeout: 20000 });
         assert.equal(res.status, 0, res.stderr);
         return wire.urls();
@@ -264,7 +266,7 @@ test('a zero-result search that names an unknown event id reaches the indexer th
       for (const log of ['changelog', 'research-log', 'session-milestones', 'tool-use-log', 'prompt-history']) {
         fs.writeFileSync(path.join(dev, `${log}.jsonl`), '');
       }
-      const res = spawnSync('bash', [path.join(ROOT, 'scripts', 'cartographer-search.sh'),
+      const res = spawnSync('bash', [path.join(ROOT, 'scripts', 'cartographer-search.sh').replaceAll('\\', '/'),
         'where is evt-tripwire0001', '--limit', '3', '--no-turbo'], {
         env: {
           ...wire.env(pins),

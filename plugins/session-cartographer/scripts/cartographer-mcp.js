@@ -1340,7 +1340,7 @@ const TOOLS = [
     title: 'Who else is working now',
     description: [
       'Who else is working right now: Claude, Codex, Antigravity and Hermes sessions active in a recent window, their projects',
-      'and commits, and, the part that matters, CONTENTION: files two sessions both edited. Call it before editing a',
+      'and commits, local release gates, advisory work claims, and files two sessions edited. Call it before editing a',
       'shared file in a busy workspace, when a commit appears that you did not make (commit=<sha> names the session',
       'behind it), or when orienting mid-task. window looks like 90m, 6h or 2d (default 6h). Cost about 0.2 s;',
       'writes nothing.',

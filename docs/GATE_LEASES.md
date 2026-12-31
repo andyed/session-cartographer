@@ -1,19 +1,21 @@
 ---
-summary: "Spec for showing running release gates in standup and refusing a second one: what the gate lock already records and what is missing."
+summary: "Running release gates, advisory path and item claims, and how to check them in standup."
 read_when:
   - "Changing how standup reports long-running shared jobs"
   - "Adding a lease for a release gate, a test machine or a device"
 ---
 # Running gates in standup
 
-Status: spec, 2026-12-29. Nothing here is built. Plan item
-`standup-gate-coordination`.
+Implemented in source on 2026-12-31 UTC for `standup-gate-coordination`
+and `time-limited-work-claims`. The train controls admission and promotion.
+Cartographer reads the gate and shows voluntary claims.
 
-## What the person sees
+## Example with a masked session ID
 
 ```text
-RUNNING NOW
-  mavericks  full gate  1697ee78  45m  started by the release train
+RUNNING NOW — local · mavericks · full gate · 561b51f7 · 37m · release train · pid 87685
+CLAIMED WORK — advisory
+  path mavericks/scripts/gate.sh · codex aaaaaaaa · since 2026-12-31T03:13:27.893Z · 8s left
 CONTENTION
   …
 ```
@@ -21,6 +23,38 @@ CONTENTION
 An agent about to start a gate sees that one is running, for which commit and
 for how long. It then queues its branch or waits. The person can ask any session
 "what is the machine busy with?" and get the same answer.
+
+## Claiming work
+
+Set `ROOT` to the checkout or plugin root. Run path commands from the repo
+being worked on. Use the session's shell so the normal provider identity is
+available. A missing ID fails the write. A recent peer is never substituted.
+
+```sh
+node "$ROOT/scripts/work-claim.js" claim --item widget/fix-parser --ttl 30m
+node "$ROOT/scripts/work-claim.js" claim --path src/parser.js --ttl 1h
+node "$ROOT/scripts/cartographer-standup.js" --project widget --roster
+node "$ROOT/scripts/work-claim.js" release --path src/parser.js
+node "$ROOT/scripts/work-claim.js" release --item widget/fix-parser
+```
+
+- Use positive whole seconds, minutes or hours. Claiming again renews your
+  claim. An overlap warns and leaves the other holder visible. A directory
+  covers its descendants. Path identity uses the main checkout name from
+  Git's common directory and the path within the working tree.
+- `release --all` clears your own claims. SessionEnd does this automatically
+  when received, including for sessions with no logged activity. Stop is a
+  turn boundary. The deadline covers crashes and providers without SessionEnd.
+- Claims live in private files in `<dev>/.carto/claims/`, keyed by holder
+  and target. Expired records are ignored on read. Claiming has no effect
+  on edit, commit or release permissions. An unreadable directory sets
+  `claims_available` to false. The existing edit-collision hook
+  also warns about a peer's path claim before a supported edit.
+- Standup JSON includes `claims` with target, kind, project, session ID,
+  provider, start, expiry and milliseconds remaining. `gates` reports the
+  local lock state, commit, PID, start time, elapsed milliseconds and known
+  automation. Both are independent of the roster window. A missing changelog
+  is reported as unavailable when coordination records exist.
 
 ## Why
 
@@ -38,80 +72,38 @@ Mavericks solved much of this itself in December.
   refused while that process is alive.
 - A full gate belongs to the release train. `gate.sh` refuses one started for a
   single change.
-- The Explorer reads the same lock: `activeGateGroup()` in
-  `explorer/server/release-trains.js`. `/trains` shows gate progress.
+- Explorer reads the same lock through `activeGateGroup()` in
+  `scripts/gate-lock.js`. `/trains` shows gate progress.
 - The mavericks plan has its own `release-owner` item, which covers who may
   deploy or promote.
 
-So the pileup can no longer happen in one mavericks clone. The gap is
-visibility. While this was written the lock held `84074 1697ee78
-2026-12-30T03:10:29Z`, the process had run for 45 minutes, and nothing in
-standup mentioned it.
+Before this change, on 2026-12-30, a gate on `1697ee78` had been running
+for 45 minutes without appearing in standup.
 
-## Approach
+## How to interpret a gate
 
-Standup reads the locks that jobs already write. For each repository on the
-roster it looks for `.active-gate`, checks that the process is alive, and prints
-one line. It never writes or removes a lock.
+The CLI checks direct project directories under the corpus root, including
+quiet repositories. Standup and Explorer share `scripts/gate-lock.js` for
+the producer's lock. A dead PID or a process born after the lock means
+stale. When the process table is unavailable the start is unverified.
+A matching running full-gate job identifies the train. Where available,
+the controller's parent must match the job's worker PID. The branch
+submitter is never inferred to be the operator. An absent lock says
+nothing about another clone, a queued gate or a completed gate's result.
 
-Move the lock parsing out of `release-trains.js` into one small shared module,
-so `/trains` and standup agree. Then let any repository take part by writing one
-file per job:
+Cartographer never creates or reclaims a gate lock. A second repository
+that needs admission control should implement it in its own gate runner.
+Remote job discovery and generic deploy locks remain outside this reader.
 
-```json
-{"schema":"carto.job/1","kind":"gate","commit":"1697ee78","pid":84074,
- "host":"cylon","session":"…","started":"2026-12-30T03:10:29Z"}
-```
+## Checks
 
-in `<git common dir>/carto-jobs/<kind>.json`. The common directory is shared by
-all worktrees of a clone, so every worktree sees the same jobs. Mavericks need
-not change: its existing lock is read as it is.
+`tests/unit/standup-coordination.test.js` exercises the packaged scripts
+with independent sessions, a linked worktree, competing claims, expiry,
+SessionEnd, an active gate beside a queued one and stale and invalid locks.
+`tests/unit/release-trains.test.js` covers Explorer progress.
 
-Rejected: a lease that Cartographer grants. Cartographer would then stand
-between a person and a release, and a stale lease would block shipping.
-`docs/RELEASE_TRAINS.md` settles ownership: the train script writes, and
-Cartographer reads. Also rejected: finding gates by scanning process names,
-which breaks on every rename and cannot give the commit.
-
-## Leader
-
-The second criterion asks for a single release leader. In mavericks that exists:
-the train conductor is the only thing that starts a full gate. For other
-repositories the refusal belongs in their own gate script. Cartographer can ship
-a helper, `carto-job run --kind gate -- <command>`, that writes the file, refuses
-when a live job of that kind exists, and removes the file on exit. Build it when
-a second repository needs it.
-
-## First slice
-
-The RUNNING NOW section for `.active-gate` only, in text and `--json`. That is
-one reader and one section, and it would have shown the November pileup to the
-second session.
-
-## Risks and limits
-
-- **Process ids get reused.** Compare the process start time with the lock's
-  start time, and print "stale lock" when they disagree.
-- **Other machines.** A lock is local to one clone. A job started from another
-  clone or on BIGFU is invisible. Say "on this Mac" in the heading rather than
-  suggest the list is complete. `docs/STANDUP_SHARED_GOAL_PLAN.md` describes the
-  drill that would test two clones.
-- **Two starts at once.** `gate.sh` uses `shlock` to claim before writing. The
-  helper must create its file exclusively for the same reason.
-
-## How each criterion is checked
-
-- `gate-lease`: a fixture repository with a live lock, a dead one and none.
-  Standup prints one job, one stale lock and nothing.
-- `release-leader`: two simultaneous starts of the helper in linked worktrees.
-  One runs, and the other exits non-zero and names the first.
-- `postmortem-verified`: two simulated sessions, where the second runs standup
-  while the first holds the lock and sees it.
-
-## Open decisions
-
-1. Close the leader half here, now that mavericks has the train? Recommend
-   keeping the criterion and marking it as wanted only when a second repository
-   needs it.
-2. Should BIGFU jobs be listed too? Recommend a separate later slice, because it
-   needs a network call and standup should stay fast.
+On 2026-12-31 UTC the Mavericks train reported staging at `8cf731b9`
+with its gate queued. Standup showed the running gate for `561b51f7`.
+The PID, start time and commit matched `scripts/gate.sh --status --json`.
+A temporary item claim disappeared on release. The packaged MCP server
+showed a path claim that expired automatically. The lock was unchanged.

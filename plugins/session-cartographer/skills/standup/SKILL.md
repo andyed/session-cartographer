@@ -1,6 +1,6 @@
 ---
 name: standup
-description: Brief on concurrent sessions — who else is working, in which repos, on which files, and what landed underneath you — and tell one of them something. Use when a commit appears that you did not make, before touching a shared file, when orienting mid-task in a busy workspace, or when another session needs to know about a change before its next move.
+description: Brief on concurrent sessions — which gates are running, who has claimed work, who shares a file, and what landed underneath you — and tell one of them something. Use when a commit appears that you did not make, before touching a shared file, when orienting mid-task in a busy workspace, or when another session needs to know about a change before its next move.
 allowed-tools:
   - Bash
   - Read
@@ -60,12 +60,31 @@ Scope it when the workspace is loud:
 node "$ROOT/scripts/cartographer-standup.js" --project widget-web --since 12h
 ```
 
-## The part that matters
+## Running now and claimed work
 
-Read **CONTENTION** first; the roster is ambient. Two sessions awake is normal
-and ignorable. Two sessions editing the same file is the thing that quietly
-costs an hour, and it is the only line in the output that should change what you
-do next.
+Before starting a gate, read **RUNNING NOW** for the local commit, elapsed
+time and automation. Check the project's train status for queued work and
+results. A stale lock warrants investigation. Leave the lock to its producer.
+
+Read **CLAIMED WORK** before taking on a roadmap item or editing a path.
+Coordinate with the listed session if the work overlaps. Claims are advisory.
+For an agreed piece of work, use the caller's shell in the relevant checkout.
+Use the full plan/item ID or a file or directory path, and a duration.
+
+```bash
+node "$ROOT/scripts/work-claim.js" claim --item widget/fix-parser --ttl 30m
+node "$ROOT/scripts/work-claim.js" release --item widget/fix-parser
+node "$ROOT/scripts/work-claim.js" claim --path src/parser.js --ttl 1h
+node "$ROOT/scripts/work-claim.js" release --path src/parser.js
+```
+
+The same command renews your deadline. Release when finished. A SessionEnd
+hook clears the holder's claims. Where that event is unavailable they time out.
+A claim never grants permission to edit, deploy or promote anything.
+
+## Contention
+
+Check **CONTENTION** for shared files even when no claim is visible.
 
 - **Project contention** is the weak signal — expected in a repo under active
   work. Note it, do not act on it.
@@ -260,6 +279,6 @@ the Codex CLI's `/hooks`. Never write trust records yourself.
 | `--all` | off | keep your own session in the peer roster |
 | `--no-fold` | off | list short sessions (fewer than 3 events inside 2 minutes, nothing edited or committed) as rows instead of one line per provider; they then also count in contention |
 | `--roster` | off | roster and contention only: skips SILENT and UNCLAIMED (their JSON keys read `null`, not empty). The SessionStart note uses it |
-| `--json` | off | machine-readable; adds `unattributed_events`, `worktrees_unmapped`, per-session `edits_unresolved` and `recent_files` (newest first, worktree-collapsed), `worktree_split`/`paths` on each contested file, `short_sessions` (the rule, count, live count and the folded sessions, which are absent from `sessions`), and under `silent` a `parent`/`thread_source`/`subagent` on each Codex transcript plus a `codex_subthreads` summary |
+| `--json` | off | machine-readable; adds `gates`, `claims`, `changelog_available`, `unattributed_events`, `worktrees_unmapped`, per-session `edits_unresolved` and `recent_files` (newest first, worktree-collapsed), `worktree_split`/`paths` on each contested file, `short_sessions` (the rule, count, live count and the folded sessions, which are absent from `sessions`), and under `silent` a `parent`/`thread_source`/`subagent` on each Codex transcript plus a `codex_subthreads` summary |
 
 Read-only. Writes nothing to the changelog and emits no retrieval telemetry.

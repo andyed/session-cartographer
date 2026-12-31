@@ -31,7 +31,7 @@ its arguments cannot be put in the wrong order.
 | `thread(event_id)` | The work arc around one event | `cartographer-search.sh --thread` | 10–20 s on a 180k-event changelog | nothing |
 | `orient(project)` | Recent state of one project | the `/remember --project` recipe | 1–3 s | served + search-call rows |
 | `facts(verb, …)` | Counts: census, tempo, delta | `cartographer-facts.js --format json` | 0.1–0.5 s, needs Turbo | nothing |
-| `standup(window?, project?, commit?)` | Who else is working, which files collide | `cartographer-standup.js` | ~0.2 s | nothing |
+| `standup(window?, project?, commit?)` | Local gates, claimed work, active peers and file collisions | `cartographer-standup.js` | ~0.2 s | nothing |
 | `show(what, id?, file?, query?, project?)` | One checked link into the Explorer for the user | the Explorer's own endpoints on `127.0.0.1:2527` | 0.1–1 s; 6–15 s for `commit`, `diff` and `file` | nothing |
 | `snapshot(project?)` | The backlog at a glance, drawn as a panel where the client can | the Explorer's `/api/plans` | 1–5 s, ~400 tokens | nothing |
 | `tell(to, note)` | Leaves a note for a session standup lists | `mailbox.js`, after a standup roster check | ~0.2 s | one note file + one `milestone_note_sent` event |
@@ -221,6 +221,12 @@ result naming the fix, so the model can retry. An unparseable `since` carries
 the CLI's own message. `standup` refuses a window it cannot parse
 (`1w`) because the CLI silently reads it as 6h. An unknown tool is a JSON-RPC
 `-32602`.
+
+**Running gates and claims.** Standup includes local gate locks and live
+work claims even if the holder is outside the event window. Commit lookup
+keeps its original output. [Gate and claim details](GATE_LEASES.md) include
+the shell commands to make and release a claim. The MCP standup reader
+cannot acquire a claim on behalf of a caller.
 
 **Standup never guesses "you" without a session.** The standup CLI falls back
 to "whoever logged the freshest event". That is sound for a Bash call the tool

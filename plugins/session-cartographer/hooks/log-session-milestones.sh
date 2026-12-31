@@ -68,6 +68,17 @@ case "$EVENT" in
         esac
         ;;
     SessionEnd)
+        # Close only this session's advisory claims, even for a contentless
+        # session whose milestone will be suppressed. Stop is only a turn.
+        if [ -n "$SESSION_ID" ] && [ -d "$DEV/.carto/claims" ]; then
+            # Never fall through from an unresolved hook ID to a parent shell.
+            (
+                unset CLAUDE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_SESSION_ID CODEX_THREAD_ID
+                unset ANTIGRAVITY_CONVERSATION_ID CURSOR_CONVERSATION_ID
+                CLAIM_SCRIPT=$(cartographer_script work-claim.js) &&
+                    CARTOGRAPHER_SESSION_ID="$SESSION_ID" node "$CLAIM_SCRIPT" release --all
+            ) >/dev/null 2>&1 || :
+        fi
         MILESTONE="session_end_${REASON}"
         DESCRIPTION="Session ended (${REASON})"
         ;;

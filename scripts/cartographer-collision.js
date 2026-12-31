@@ -39,10 +39,11 @@
  */
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync, appendFileSync, realpathSync } from 'fs';
-import { join, basename, isAbsolute, resolve as resolvePath } from 'path';
+import { join, basename, relative, sep, isAbsolute, resolve as resolvePath } from 'path';
 import { homedir, tmpdir } from 'os';
 import { fileURLToPath } from 'url';
 import { HOUR, fmtAge, readTail, eventFiles, contentionKey } from './contention.js';
+import { liveClaims, overlaps } from './work-claims.js';
 import { isResolved } from './sentinels.js';
 
 const DEFAULT_WINDOW_MS = 45 * 60e3;
@@ -160,6 +161,21 @@ async function main() {
   const notes = [];
   let hits = [];
   if (collisionOn) {
+    try {
+      const claims = liveClaims(dev, null, now).filter(c => c.kind === 'path' && c.session_id !== selfId);
+      if (claims.length) {
+        const keys = targets.map(contentionKey);
+        const root = realpathSync(dev);
+        const matches = claims.filter(c => keys.some(key => {
+          const repo = join(root, c.project);
+          const target = relative(repo, key).split(sep).join('/');
+          return overlaps(c, { project: c.project, kind: 'path', target });
+        }));
+        for (const c of matches.slice(0, 3)) {
+          notes.push(`[carto claim] ${c.provider} ${c.session_id} claimed ${JSON.stringify(c.project + '/' + c.target)} until ${c.expires}. Advisory only. Check /standup before editing.`);
+        }
+      }
+    } catch { /* an unreadable advisory claim must never suppress collision checks */ }
     try {
       hits = freshOnly(findCollisions({
         changelog: join(dev, 'changelog.jsonl'), targets, selfId, now,

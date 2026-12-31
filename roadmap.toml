@@ -1789,6 +1789,24 @@ done_when = [
   { id = "postmortem-verified", text = "Tested with two simulated peer sessions attempting overlapping gates: the second sees the leader's active gate in standup instead of piling on" },
 ]
 
+[[item.standup-gate-coordination.receipt]]
+criterion = "gate-lease"
+kind = "test"
+ref = "tests/unit/standup-coordination.test.js"
+note = "Mavericks full gate matched 561b51f7, PID, start and worker. No generic deploy reader or inferred session. See docs/GATE_LEASES.md."
+result = "partial"
+at = 2026-12-31
+by = "agent"
+
+[[item.standup-gate-coordination.receipt]]
+criterion = "postmortem-verified"
+kind = "test"
+ref = "tests/unit/standup-coordination.test.js"
+note = "Both peers see the existing gate. No second real gate started. Mavericks owns admission."
+result = "partial"
+at = 2026-12-31
+by = "agent"
+
 # ---- Codex transcript evidence (added 2026-12-02 at wrapup; the work predates the 2026-11-23 conversion) ----
 
 [item.area-codex-transcript-evidence]
@@ -2082,6 +2100,47 @@ done_when = [
   { id = "advisory", text = "A claim blocks no write and no commit; it is shown, not enforced" },
   { id = "two-sessions", text = "Tested with two simulated peer sessions: the second sees the first's claim in standup before it edits" },
 ]
+
+[[item.time-limited-work-claims.receipt]]
+criterion = "claim"
+kind = "test"
+ref = "tests/unit/standup-coordination.test.js"
+note = "Mavericks item released manually. A path claim expired in the local plugin MCP trial. See docs/GATE_LEASES.md."
+result = "met"
+at = 2026-12-31
+by = "agent"
+
+[[item.time-limited-work-claims.receipt]]
+criterion = "expires"
+kind = "test"
+ref = "tests/unit/standup-coordination.test.js"
+result = "met"
+at = 2026-12-31
+by = "agent"
+
+[[item.time-limited-work-claims.receipt]]
+criterion = "standup"
+kind = "test"
+ref = "tests/unit/standup-coordination.test.js"
+result = "met"
+at = 2026-12-31
+by = "agent"
+
+[[item.time-limited-work-claims.receipt]]
+criterion = "advisory"
+kind = "test"
+ref = "tests/unit/standup-coordination.test.js"
+result = "met"
+at = 2026-12-31
+by = "agent"
+
+[[item.time-limited-work-claims.receipt]]
+criterion = "two-sessions"
+kind = "test"
+ref = "tests/unit/standup-coordination.test.js"
+result = "met"
+at = 2026-12-31
+by = "agent"
 
 [item.backlog-snapshot-inline]
 title = "snapshot: an agent shows the backlog inside the conversation, for one project or all of them"
