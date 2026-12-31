@@ -254,16 +254,30 @@ test('the same entry middleware is installed for development and built preview',
   }
 });
 
-test('wide memory windows carry evidence beyond the daily transport budget without truncation', async t => {
-  const body = { sessions: [{ id: 'older-session', evidence: 'x'.repeat(9 * 1024 * 1024), lastId: 'last-record' }], windowHours: 2160 };
-  const { get } = await fixture(t, { fetchImpl: async () => new Response(JSON.stringify(body)) });
-  const wide = await get('/api/memory/state?hours=2160');
-  assert.equal(wide.status, 200);
-  const result = await wide.json();
-  assert.equal(result.sessions[0].id, 'older-session');
-  assert.equal(result.sessions[0].evidence.length, body.sessions[0].evidence.length);
-  assert.equal(result.sessions[0].lastId, 'last-record');
-  const daily = await get('/api/memory/state?hours=24');
-  assert.equal(daily.status, 503);
-  assert.match((await daily.json()).error, /too large/);
+test('dense daily and wide Memory snapshots carry the entire evidence index', async t => {
+  const body = JSON.stringify({
+    sessions: [{ id: 'busy-session' }],
+    evidenceIndex: [{ text: 'x'.repeat(9 * 1024 * 1024) }, { id: 'last-record' }],
+  });
+  const { get } = await fixture(t, { fetchImpl: async () => new Response(body) });
+  for (const query of ['from=2026-12-30T00:00:00Z&through=2026-12-31T00:00:00Z', 'hours=24', 'hours=2160']) {
+    const response = await get(`/api/memory/state?${query}`);
+    assert.equal(response.status, 200, query);
+    const result = await response.json();
+    assert.equal(result.sessions[0].id, 'busy-session');
+    assert.equal(result.evidenceIndex[0].text.length, 9 * 1024 * 1024);
+    assert.equal(result.evidenceIndex[1].id, 'last-record');
+  }
+  const detail = await get('/api/memory/session?id=busy-session');
+  assert.equal(detail.status, 503);
+  assert.match((await detail.json()).error, /too large/);
+});
+
+test('Memory still rejects snapshots above the 64 MiB ceiling', async t => {
+  const { get } = await fixture(t, {
+    fetchImpl: async () => new Response('{}', { headers: { 'content-length': String(64 * 1024 * 1024 + 1) } }),
+  });
+  const response = await get('/api/memory/state');
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /too large/);
 });

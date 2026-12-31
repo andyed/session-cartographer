@@ -190,8 +190,6 @@ export function createTurboEntryMiddleware({
       const download = pathname === '/api/memory/file' && target.searchParams.get('download') === '1';
       // The day digest asks git about every commit in a day; its own budget is 30 s.
       const dayDigest = pathname === '/api/memory/day';
-      // Wide snapshots contain the complete selected corpus, including per-task
-      // evidence. Keep bounded transport without imposing the old 24h limits.
       const controller = new AbortController();
       const abort = () => controller.abort();
       res.once?.('close', abort);
@@ -211,7 +209,10 @@ export function createTurboEntryMiddleware({
           await pipeline(Readable.fromWeb(response.body), res);
           return;
         }
-        return reply(res, response.status, await readResponseJson(response, wide ? 64 * 1024 * 1024 : undefined));
+        // Even a single busy day carries the complete evidence index. Give
+        // successful state snapshots the wide-window budget at every duration.
+        const snapshot = pathname === '/api/memory/state' && response.ok;
+        return reply(res, response.status, await readResponseJson(response, wide || snapshot ? 64 * 1024 * 1024 : undefined));
       } finally {
         res.removeListener?.('close', abort);
       }
