@@ -1,0 +1,37 @@
+[record]
+id = "agent-coordination"
+title = "Coordinating and reviewing work across agents"
+self = "session-cartographer"
+
+[checklist.coordination]
+title = "Who reports to whom, who did the work, and what can be verified?"
+cohort = "all"
+
+[cohort.all]
+title = "Products reviewed from source, including Cartographer"
+tags = ["source"]
+self = "include"
+
+[cohort.others]
+title = "Other products reviewed from source"
+tags = ["source"]
+self = "exclude"
+
+[claim.org-chart]
+capability = "org-chart"
+answers = ["yes"]
+cohort = "all"
+
+[claim.delegation]
+capability = "delegation"
+answers = ["yes", "partial"]
+cohort = "all"
+
+[claim.work-on-chart]
+capability = "work-on-chart"
+answers = ["yes"]
+cohort = "all"
+
+[buckets]
+cohort = "all"
+gaps_cohort = "others"

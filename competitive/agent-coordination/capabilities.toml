@@ -1,0 +1,54 @@
+[capability.org-chart]
+checklist = "coordination"
+title = "Org chart"
+q = "Can I browse a persistent reporting hierarchy and open an agent from its node?"
+
+[capability.manager]
+checklist = "coordination"
+title = "Change manager"
+q = "Can an operator change who an agent reports to across tasks?"
+
+[capability.chain]
+checklist = "coordination"
+title = "Reporting chain checks"
+q = "Can an invalid management chain block an agent from starting work?"
+
+[capability.work-on-chart]
+checklist = "coordination"
+title = "Work on the org chart"
+q = "Can I see which task each working agent is handling directly on the normal reporting chart, without a development flag?"
+
+[capability.delegation]
+checklist = "coordination"
+title = "Review delegated work"
+q = "In the parent view, can I inspect each delegated child's brief, tools and returned result together when recorded? Partial means only some parts or providers."
+
+[capability.assignment]
+checklist = "coordination"
+title = "Assigned work"
+q = "Can a work item have a named agent assignee independently of who created it or last touched a file?"
+
+[capability.checkout]
+checklist = "coordination"
+title = "Exclusive checkout"
+q = "Can an incompatible second claim on the same work item be refused with the owning run identified?"
+
+[capability.budget]
+checklist = "coordination"
+title = "Budget enforcement"
+q = "Can a project or team spend limit prevent new work from starting across its agents?"
+
+[capability.hiring]
+checklist = "coordination"
+title = "Hiring approval"
+q = "Can a reviewer approve or reject a proposed agent hire?"
+
+[capability.contention]
+checklist = "coordination"
+title = "Shared edits"
+q = "Do recent editing sessions appear together against a common file path across Git worktrees?"
+
+[capability.recall-use]
+checklist = "coordination"
+title = "Recall evidence"
+q = "Can I distinguish a retrieved result fetched for inspection from one explicitly marked used for the same query and result?"

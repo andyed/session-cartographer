@@ -247,7 +247,7 @@ Tracker servers that agents reach over MCP or an API:
 
 | Project | Stars | Last push | License | Notes |
 |---|---|---|---|---|
-| [paperclip](https://github.com/paperclipai/paperclip) | 113,111 | 2026-11-11 | MIT | Goals, projects and tasks for a team of agents, with an org chart, budgets and approval gates. |
+| [paperclip](https://github.com/paperclipai/paperclip) | 113,111 | 2026-11-11 | MIT | Goals, projects and tasks for a team of agents, with an org chart, budgets and approval gates. [Org chart and delegated work compared with Cartographer](../competitive/agent-coordination/README.md) (source review, 2026-12-31 UTC). |
 | [multica](https://github.com/multica-ai/multica) | 55,738 | 2026-11-11 | Apache-2.0 with added conditions | Issues assigned to agents as teammates; the run, the decisions and the diff stay on the issue. |
 | [itsaplan](https://github.com/croffasia/itsaplan) | 2,267 | 2026-11-11 | AGPL-3.0 | Cycles, initiatives, issue links (blocks, relates, duplicates), an audit log and an MCP server. |
 | [Chorus](https://github.com/Chorus-AIDLC/Chorus) | 1,226 | 2026-11-09 | AGPL-3.0 | Idea → Proposal → Document and task DAG → Execute → Verify. Agents propose and people verify. |

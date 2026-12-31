@@ -21,6 +21,11 @@ Detailed rationale and historical measurements live in `docs/agent/`.
   `--json` returns source paths, summaries, read triggers and byte sizes;
   `--check` validates metadata. Coverage is curated: use `rg` for an unindexed
   topic. Open the selected owner before editing; the route is not its contents.
+- Before comparing products, check `fieldnotes known "<name or URL>"` and
+  `fieldnotes digest` when available. The [coordination record](competitive/agent-coordination/README.md)
+  holds source observations. Append dated reads and derive counts with
+  `fieldnotes counts`. The [landscape survey](docs/landscape-survey.md)
+  covers the wider field.
 - `/carto` opens the Explorer for the human; don't scrape it as an agent tool.
   Use `/wrapup` for strategic session preservation. `/trustmap` derives proposed
   environment entries from recorded usage; it is not permission to run them.

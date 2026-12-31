@@ -1,0 +1,25 @@
+name = "Paperclip"
+aka = ["paperclipai/paperclip", "Paperclip AI", "https://paperclip.ing"]
+home = "https://github.com/paperclipai/paperclip"
+tags = ["source", "orchestration"]
+notes = ["docs/landscape-survey.md#6-declared-work-trackers-and-specs"]
+
+[[read]]
+checklist = "coordination"
+on = 2026-12-31
+by = "Codex"
+basis = "code"
+ref = "6ab586cf52be71dc302ea89fe1b36729d04ec451"
+report = "competitive/agent-coordination/README.md"
+[read.obs]
+org-chart = { a = "yes", at = "ui/src/pages/OrgChart.tsx:571-626", quote = "onClick={openAgent}", qual = "Agents embeds the tree. The service groups agents by reportsTo." }
+manager = { a = "yes", at = "ui/src/pages/agent-detail/AgentReportingManager.tsx:40-57", quote = "agentsApi.update(agent.id, { reportsTo }, agent.companyId)" }
+chain = { a = "yes", at = "server/src/services/agent-invokability.ts:100-114", quote = "Agent is not invokable because its reporting chain is invalid" }
+work-on-chart = { a = "no", at = "ui/src/pages/OrgChart.tsx:133-137", quote = "enableTaskLayer = false", qual = "The embedding in Agents.tsx:535 leaves the opt-in unset. The preview and task layout code do not establish availability." }
+delegation = { a = "yes", at = "ui/src/components/task-chat/TaskChatSubagentCard.tsx:93-105", quote = "subagent.activity.length > 0", qual = "Task chat renders prompt, child activity and result. Tool grouping depends on provider IDs and assigns nested tools to the first child of a delegation." }
+assignment = { a = "yes", at = "packages/db/src/schema/issues.ts:43-60", quote = "assigneeAgentId", qual = "Issue parent, assignee and checkout run are separate fields." }
+checkout = { a = "yes", at = "server/src/services/issues.ts:15625-15631", quote = "Issue checkout conflict" }
+budget = { a = "yes", at = "server/src/services/budgets.ts:1821-1833", quote = "Project cannot start work because its budget hard-stop is still exceeded." }
+hiring = { a = "yes", at = "server/src/services/approvals.ts:206-212", quote = "lifecycle.approveHire : lifecycle.rejectHire" }
+contention = { a = "unknown", at = "server/src/services/issues.ts:15625-15631", quote = "checkoutRunId: current.checkoutRunId", qual = "Issue conflicts are keyed to work and runs. No equivalent cross-worktree edit grouping verified in the server and UI reviewed." }
+recall-use = { a = "unknown", at = "server/src/services/company-search-results.ts:122-129", quote = "matchedFields: row.matchedFields", qual = "Search result metadata is visible. A separate fetch and use ledger was not established." }

@@ -1,0 +1,45 @@
+name = "Session Cartographer"
+aka = ["Session Carto", "Carto", "andyed/session-cartographer"]
+home = "https://github.com/andyed/session-cartographer"
+self = true
+tags = ["source", "session-history"]
+
+[[read]]
+checklist = "coordination"
+on = 2026-12-31
+by = "Codex"
+basis = "code"
+ref = "d633de03604b8e6d21faafd6787e55165a118ab6"
+report = "competitive/agent-coordination/README.md"
+[read.obs]
+org-chart = { a = "no", at = "scripts/cartographer-standup.js:419-427", quote = "sessions: roster.map", qual = "The roster describes recent sessions. Explorer and Flow have no persistent manager tree in the release reviewed." }
+manager = { a = "no", at = "scripts/standup-silence.js:174-182", quote = "parent: str(p.parent_thread_id)", qual = "The provider records a thread parent. It is not an editable reporting line." }
+chain = { a = "no", at = "scripts/cartographer-standup.js:348-358", quote = "countBy(subthreads, parentOf)", qual = "Resolved parent IDs group threads for reporting only." }
+work-on-chart = { a = "no", at = "explorer/src/App.jsx:194-196", quote = "'memory', 'timeline', 'search'", qual = "No reporting chart in the reviewed Explorer routes." }
+delegation = { a = "partial", state = "shipped", at = "explorer/server/flowmap.js:206-217", quote = "readClaude(agents[m[1]], m[1], setup, actions, state)", qual = "Claude child calls link to their transcripts. The Codex parent records a spawn without joining child activity at lines 375-378.", item = "session-cartographer/codex-subagent-threads" }
+assignment = { a = "no", at = "scripts/cartographer-mcp.js:1161-1168", quote = "information from a peer", qual = "A note targets a session. It creates no owned task." }
+checkout = { a = "no", at = "scripts/cartographer-mcp.js:1140-1156", quote = "readOnlyHint: true", qual = "Standup reports contention after edits. It takes no task lock." }
+budget = { a = "no", at = "explorer/server/flowmap-detail.js:282-288", quote = "Number(meta.totalTokens)", qual = "Flow reports recorded usage. The reviewed tools have no spend admission control." }
+hiring = { a = "no", at = "scripts/cartographer-mcp.js:1158-1184", quote = "handler: toolTell", qual = "The released coordination tools list sessions and address peers. No agent employment lifecycle was found." }
+contention = { a = "yes", state = "shipped", at = "scripts/cartographer-standup.js:447-454", quote = "worktree_split: new Set", qual = "Same logical file, paths and contributing sessions remain visible." }
+recall-use = { a = "yes", state = "shipped", at = "scripts/recall-join.js:237-244", quote = "access.source === USED_SOURCE", qual = "Exact call and event pair. A mark records the agent's claim of use." }
+
+# Recheck the coordination paths against local main. The release above owns shipment.
+[[read]]
+checklist = "coordination"
+on = 2026-12-31
+by = "Codex"
+basis = "code"
+ref = "83ede905a97d9359db7e5668dfe2a2dd4401d2c5"
+report = "competitive/agent-coordination/README.md"
+[read.obs]
+org-chart = { a = "no", at = "scripts/cartographer-standup.js:433-442", quote = "parent: agyParent(s)", qual = "Antigravity conversation ancestry is still session-scoped." }
+chain = { a = "no", at = "scripts/cartographer-standup.js:361-371", quote = "countBy(subthreads, parentOf)", qual = "Grouping has no effect on whether work can run." }
+work-on-chart = { a = "no", at = "explorer/src/App.jsx:206-208", quote = "'memory', 'timeline', 'search'" }
+delegation = { a = "partial", state = "shipped", at = "explorer/server/flowmap.js:375-378", quote = "item.kind === 'started'", qual = "The Claude join at lines 206-217 is intact. The Codex reader still shows a spawn.", item = "session-cartographer/codex-subagent-threads" }
+assignment = { a = "no", at = "scripts/cartographer-mcp.js:1414-1434", quote = "handler: toolSnapshot", qual = "The new backlog view is read-only. Peer notes still carry no assignment." }
+checkout = { a = "no", at = "scripts/cartographer-mcp.js:1339-1358", quote = "handler: toolStandup" }
+budget = { a = "no", at = "scripts/wrapup-shadow.js:94-98", quote = "'--max-budget-usd', '0.35'", qual = "The shadow trial caps a single invocation. Its daily limit counts jobs. Neither is a shared project spend policy." }
+hiring = { a = "no", at = "scripts/cartographer-mcp.js:1385-1434", quote = "handler: toolSnapshot", qual = "The additional show and snapshot tools do not manage hiring." }
+contention = { a = "yes", state = "shipped", at = "scripts/cartographer-standup.js:462-470", quote = "worktree_split: new Set" }
+recall-use = { a = "yes", state = "shipped", at = "scripts/recall-join.js:268-276", quote = "pairKey(row.call_id, row.event_id)" }
