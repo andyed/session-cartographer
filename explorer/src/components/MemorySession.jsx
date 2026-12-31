@@ -121,7 +121,7 @@ function OutcomeTime({ timestamp, baseline }) {
   </button>;
 }
 
-export default function MemorySession({ session, files = [], at, onBack, onReview, selectedPath, onSelectFile, hrefForFile, compact = false }) {
+export default function MemorySession({ reading = false, session, files = [], at, onBack, onReview, selectedPath, onSelectFile, hrefForFile, compact = false }) {
   const heading = useRef(null);
   const metrics = useMemo(() => sessionMetricsAt(session, at, files), [session, at, files]);
   const tokenSeries = useMemo(() => (session.tokenSeries || []).filter((sample) => sample.t <= at), [session.tokenSeries, at]);
@@ -132,6 +132,7 @@ export default function MemorySession({ session, files = [], at, onBack, onRevie
   const [fileLimit, setFileLimit] = useState(() => rowsThrough(visibleFiles, selectedPath));
   const [noteLimit, setNoteLimit] = useState(8);
   const notes = useMemo(() => {
+    if (reading) return [];
     const distinct = new Map();
     for (const note of (session.notes || []).filter((item) => item.t <= at && typeof item.text === 'string' && item.text.trim()).slice().sort((a, b) => b.t - a.t)) {
       const clean = note.text.replace(/\s+/g, ' ').trim();
@@ -141,7 +142,7 @@ export default function MemorySession({ session, files = [], at, onBack, onRevie
       else distinct.set(clean, { ...note, text: clean, repeated: [] });
     }
     return [...distinct.values()];
-  }, [session.notes, at]);
+  }, [session.notes, at, reading]);
   const outcomes = useMemo(() => outcomeTimeline(session.outcomes, at), [session.outcomes, at]);
   const baseline = outcomes[0]?.t;
   const pathRoot = commonDirectory(visibleFiles.map(file=>file.path));
@@ -227,7 +228,7 @@ export default function MemorySession({ session, files = [], at, onBack, onRevie
           </> : <p className="ms-empty-notes">{metrics.eventCount ? 'These events contain no descriptive notes. Their timing and activity types are shown above.' : 'No descriptive observations before this point in the replay.'}</p>}
         </section>}
       </div>}
-      {(metrics.eventCount > 0 || metrics.tokens.output > 0) && <details className="fw-activity-evidence"><summary>Activity evidence</summary><ActivityTrace metrics={metrics} tokens={metrics.tokens} tokenSeries={tokenSeries} /></details>}
+      {reading ? <p role="status">Reading observations…</p> : (metrics.eventCount > 0 || metrics.tokens.output > 0) && <details className="fw-activity-evidence"><summary>Activity evidence</summary><ActivityTrace metrics={metrics} tokens={metrics.tokens} tokenSeries={tokenSeries} /></details>}
     </section>
   );
 }

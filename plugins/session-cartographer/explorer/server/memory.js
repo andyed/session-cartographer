@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { firstResolved, isResolved } from '../../scripts/sentinels.js';
 import { editSummaryPaths } from '../../scripts/edit-paths.js';
 import { eventEpochMs } from './event-time.js';
+import { createMemoryUpdates } from './memory-updates.js';
 import { createCorpusIndex } from './memory-corpus.js';
 import { CORPUS_ROOT } from './jsonl.js';
 import { createTranscriptEnricher, missingTokens } from './memory-transcript.js';
@@ -587,6 +588,7 @@ export function createMemoryHandler({ getEvents, getRevision = null, corpusRoot 
   }
   // One index for the handler's life, synced on each request: a poll then
   // costs the window it shows, not the whole corpus.
+  const updates = createMemoryUpdates();
   const corpusIndex = createMemoryCorpusIndex();
   function syncCorpus() {
     const events = getEvents();
@@ -686,7 +688,7 @@ export function createMemoryHandler({ getEvents, getRevision = null, corpusRoot 
     return ['from', 'through', 'project', 'provider', 'evidence', 'brush', 'q', 'result', 'kind', 'lower'].some((name) => params.has(name));
   }
 
-  async function scopedSnapshot(params, sessionId = null) {
+  async function scopedSnapshot(params, sessionId = null, incremental = false) {
     const legacyEnd = readEnd(params.get('end'));
     const through = readActivityTime(params.get('through'), 'through timestamp', legacyEnd ?? now());
     const legacyHours = readHours(params.get('hours'));
@@ -694,7 +696,9 @@ export function createMemoryHandler({ getEvents, getRevision = null, corpusRoot 
     if (from > through) throw new MemoryError(400, 'Activity from must not be later than through.');
     const hours = Math.max(1, Math.ceil((through - from) / HOUR_MS));
     if (hours > MAX_WINDOW_HOURS) throw new MemoryError(422, 'Activity ranges wider than 90 days are not supported.');
-    return projectMemoryScope(await snapshot(through, sessionId, hours, params.get('refresh') === '1', { live: true }), activityScope(params, from, through));
+    const source = await snapshot(through, sessionId, hours, params.get('refresh') === '1', { live: true });
+    const scope = activityScope(params, from, through);
+    return incremental ? updates.start(source, scope, params) : projectMemoryScope(source, scope);
   }
 
   async function activity(params) {
@@ -808,6 +812,12 @@ export function createMemoryHandler({ getEvents, getRevision = null, corpusRoot 
       if (url.pathname === '/api/memory/health') {
         const corpusId = `corpus-${stableHash([path.resolve(corpusRoot)])}`;
         body = { status: 'ok', contract_version: MEMORY_CONTRACT_VERSION, corpus_root: corpusRoot, refresh_ms: MEMORY_REFRESH_MS, source: { mode: 'warm-corpus', corpusId } };
+      }
+      else if (url.pathname === '/api/memory/state' && url.searchParams.get('format') === 'desk-v1') {
+        const params = url.searchParams;
+        body = params.has('cursor')
+          ? updates.page(params.get('cursor'), Number(params.get('page')))
+          : await scopedSnapshot(params, null, true);
       }
       else if (url.pathname === '/api/memory/state') body = hasExactScope(url.searchParams)
         ? await scopedSnapshot(url.searchParams)

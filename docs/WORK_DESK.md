@@ -208,8 +208,32 @@ Secondary brushing remains transient. Entering a project sets depth and cohort
 as one action. New scopes start at the first page; revisiting a scope retains
 its task order during polling.
 
-Wide windows refresh 30 seconds after the previous request completes; windows
-up to 24h retain the 5-second interval. Dense Field layouts use bounded work and
+The active desk checks for changes 10 seconds after each live request completes,
+or 30 seconds for a fixed focus. Explorer stream events trigger earlier checks,
+coalesced at least 8 seconds apart. The stream is a wake-up signal. Only the
+managed Memory response establishes which records belong in the window.
+The older health field `refresh_ms` does not schedule browser requests.
+
+The desk requests `/api/memory/state?format=desk-v1` with exact time bounds.
+The initial pages contain task identities, file edits, outcomes and the compact
+event index used for local time brushing and filtering. Find requests the full
+searchable note text once when a query becomes active. The inspector requests
+the selected task's observations and usage, and Activity requests usage across
+the window. The ordinary state API, static demo and Timeline retain their
+existing contracts. An older Turbo may still reply with full state.
+
+Each completed set of pages gives the browser an opaque cursor. On a quiet
+roll the response names that cursor and the new clock bounds. The browser
+drops expired records locally. On changes the server compares the new ordered
+rows with that cursor, copying unchanged runs by position and transmitting
+literal changed rows. This covers late arrivals and edits to existing records.
+The browser switches only after all pages arrive for one generation. Missing
+bases cause a fresh paged load. Eviction between pages retries once from
+scratch, with the previous display kept on failure. Page operations are
+limited to 512 KiB plus metadata. The cursor cache keeps up to eight entries
+under a 96 MiB estimated budget, retaining at least the current transfer.
+
+Dense Field layouts use bounded work and
 only a viewport-local subset of valid shared-activity connections. Every task
 remains in the index and chart data; a secondary brush explicitly restores its
 connection to the primary selection.

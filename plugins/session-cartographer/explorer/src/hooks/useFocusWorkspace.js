@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { readMemoryUpdate } from '../lib/memory-updates.js';
 import { useEventStream } from './useEventStream.js';
 import { apiRequest, isDemoMode } from '../api.js';
 import { memoryHref, normalizeMemoryRoute, parseMemoryRoute } from '../components/memory-route.js';
@@ -75,6 +76,11 @@ export default function useFocusWorkspace({ isActive = true, tab = 'memory' } = 
   const [refreshing, setRefreshing] = useState(false);
   const [retry, setRetry] = useState(0);
   const manualRefresh = useRef(false);
+  const memoryBase = useRef(null);
+  const incremental = tab === 'memory' && !isDemoMode;
+  const inspect = incremental && route.session;
+  const find = incremental && Boolean(route.q);
+  const chart = incremental && route.surface === 'activity';
   // Why the last poll failed, so recovery clears only a connection failure and
   // never the message from a failed Start or Refresh the person asked for.
   const errorCode = useRef('');
@@ -158,9 +164,22 @@ export default function useFocusWorkspace({ isActive = true, tab = 'memory' } = 
           params.set('refresh', '1');
           manualRefresh.current = false;
         }
-        const result = await apiRequest(`${endpoint}?${params}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]) });
-        if (controller.signal.aborted) return;
-        const snapshot = tab === 'timeline' ? result.context : result;
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]);
+        const request = query => apiRequest(`${endpoint}?${query}`, { signal });
+        let snapshot;
+        if (incremental) {
+          if (inspect) params.set('inspect', inspect);
+          if (find) params.set('find', '1');
+          if (chart) params.set('chart', '1');
+          const update = await readMemoryUpdate(request, params, memoryBase.current);
+          if (controller.signal.aborted) return;
+          memoryBase.current = update;
+          snapshot = update.snapshot;
+        } else {
+          const result = await request(params);
+          if (controller.signal.aborted) return;
+          snapshot = tab === 'timeline' ? result.context : result;
+        }
         if (!snapshot?.sessions) throw new Error('The running backend does not support focus windows. Open this preview with its matching backend.');
         const resolvedViewport = viewport || { from: snapshot.start, through: snapshot.end };
         setData(snapshot); setViewportBounds(resolvedViewport); setError(''); errorCode.current = ''; setStatus(nextStatus);
@@ -187,7 +206,7 @@ export default function useFocusWorkspace({ isActive = true, tab = 'memory' } = 
     }
     poll();
     return () => { controller.abort(); clearTimeout(timer); if (invalidate.current === scheduleRefresh) invalidate.current = null; };
-  }, [isActive, tab, viewportSpec, retry, navigate]);
+  }, [isActive, tab, viewportSpec, retry, navigate, incremental, inspect, find, chart]);
 
   const shownData = frozen || data;
   const interval = useMemo(() => draft || (shownData && getFocusRange(route, shownData)), [draft, shownData, route.from, route.through, route.lower, route.mode, route.routeError, route.hours, route.end, route.at, route.catchup, route.checkpoint]);

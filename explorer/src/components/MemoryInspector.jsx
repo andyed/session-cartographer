@@ -24,6 +24,7 @@ export default function MemoryInspector({ workspace, tab = 'memory', onClose, on
   const requestKey = `${route.session}:${route.contributor}:${route.file}:${interval?.from}:${interval?.through}`;
   const currentFallback = fallback?.key === route.session ? fallback : null;
   const source = selected ? scoped : contextSession ? data : currentFallback?.data;
+  const reading = contextSession && data.deskDetail && data.deskDetail.inspect !== route.session;
   const session = selected || contextSession || source?.sessions.find(s => s.id === route.session);
   const outside = Boolean(session && !selected);
   useEffect(() => {
@@ -101,7 +102,7 @@ export default function MemoryInspector({ workspace, tab = 'memory', onClose, on
         reviewablePaths={(source?.files[session.id] || []).map(file => file.path)}
         onReviewDocument={document => { const file = source?.files[session.id]?.find(item => item.path === document.path); if (file) openReview(session, file, 'file'); }} />
       {children}
-      <MemorySession session={session} files={source?.files[session.id] || []} at={source?.end ?? interval?.through}
+      <MemorySession reading={reading} session={session} files={source?.files[session.id] || []} at={source?.end ?? interval?.through}
         onBack={onClose} onReview={openReview} selectedPath={route.file}
         onSelectFile={file => openReview(session, file, /\.(md|markdown)$/i.test(file.path) ? 'file' : 'changes')}
         hrefForFile={(file, review = 'changes') => workspace.hrefForFile ? workspace.hrefForFile(file, review) : workspaceHref({ ...route, file: file.path, review, contributor: session.id }, tab)} compact />

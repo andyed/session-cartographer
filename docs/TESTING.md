@@ -97,6 +97,13 @@ archived sessions, file review, Internals, and mobile layouts. It stops its own
 service afterward; it does not use the user's live Explorer. Screenshots are
 written to `carto-memory-browser-artifacts` under the OS temporary directory.
 
+For a browser traffic comparison, run `node tests/browser/memory-traffic.cjs`.
+Set `MEMORY_TRAFFIC_ROOT` to a baseline checkout to measure it with the same
+harness. It reports completed HTTP transfer bytes (including headers) and
+decoded API bodies (including open event streams) separately for loading,
+12 seconds idle, and one new task. `--dense` verifies that the legacy response
+exceeds 64 MiB before checking pagination and incremental transfers.
+
 The file-review journey includes a real tracked file larger than 256 KiB:
 an oversized diff keeps the current-file recovery path, the source preview is
 bounded, and a download through the UI proxy must match every original byte.

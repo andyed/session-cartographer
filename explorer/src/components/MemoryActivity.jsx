@@ -6,7 +6,9 @@ export default function MemoryActivity({ workspace, onSession, hrefForSession, v
   const host = useRef(null), weather = useRef(null), latest = useRef(workspace);
   latest.current = { ...workspace, onSession, hrefForSession };
   const [axes, setAxes] = useState(null);
-  const chartData = useMemo(() => workspace.data && workspace.interval ? projectMemoryScope(workspace.data, { ...workspace.route, ...workspace.interval, brush: null }) : null, [workspace.data, workspace.interval?.from, workspace.interval?.through, workspace.interval?.lower, workspace.route.q, workspace.route.project, workspace.route.result, workspace.route.kind, JSON.stringify(workspace.route.providers), JSON.stringify(workspace.route.evidence)]);
+  const detail = workspace.data?.deskDetail;
+  const ready = !detail || (detail.chart && (!workspace.route.q || detail.find));
+  const chartData = useMemo(() => ready && workspace.data && workspace.interval ? projectMemoryScope(workspace.data, { ...workspace.route, ...workspace.interval, brush: null }) : null, [ready, workspace.data, workspace.interval?.from, workspace.interval?.through, workspace.interval?.lower, workspace.route.q, workspace.route.project, workspace.route.result, workspace.route.kind, JSON.stringify(workspace.route.providers), JSON.stringify(workspace.route.evidence)]);
   useEffect(() => { let alive = true; memoryAxes().then(value => alive && setAxes(value)).catch(() => alive && setAxes([])); return () => { alive = false; }; }, []);
   useEffect(() => {
     if (!chartData || axes === null || !host.current) return;

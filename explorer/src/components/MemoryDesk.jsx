@@ -30,6 +30,10 @@ export default function MemoryDesk({ data, route, interval, onSession, hrefForSe
   const desk = useMemo(() => projectDesk(data, { at: interval.through, since: interval.from - (interval.lower === 'closed' ? 1 : 0), kind: route.kind, query: '', filter: route.filter === 'flight' ? 'flight' : 'all' }), [data, interval, route.kind, route.filter]);
   const files = route.result === 'files';
   const entries = files ? desk.artifacts : desk.sessions.map(row => ({ ...row, id: row.session.id }));
+  const searching = route.q && data.deskDetail && !data.deskDetail.find;
+  if (searching) return <section className="fw-results" aria-label="Work results">
+    <div className="fw-results-head">{viewNavigation}<span role="status">Searching recorded notes…</span></div>
+  </section>;
   if (!orders.current.has(scopeKey)) {
     if (orders.current.size > 30) orders.current.delete(orders.current.keys().next().value);
     orders.current.set(scopeKey, { ids: entries.map(row => row.id), initial: new Set(entries.map(row => row.id)) });
