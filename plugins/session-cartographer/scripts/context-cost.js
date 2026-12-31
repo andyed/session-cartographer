@@ -44,7 +44,7 @@ export function claudeRoot(env = process.env, home = os.homedir()) {
     path.join(home, '.claude', 'projects'));
 }
 
-function providerFor(file, session, env, home) {
+export function providerFor(file, session, env, home) {
   // Check both the configured spelling and the resolved path before reading.
   const inside = root => {
     const relative = path.relative(root, file);

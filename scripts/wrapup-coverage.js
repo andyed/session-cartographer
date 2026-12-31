@@ -7,6 +7,7 @@
  * material enough to benefit from authored decisions/unresolved context, and
  * which of those still lack a session_wrapup event?
  */
+import { isWrapup, windowEndOf } from './wrapup-window.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isResolved, firstResolved } from './sentinels.js';
@@ -77,21 +78,6 @@ for (const event of eventsById.values()) {
 
 function typeOf(event) {
   return firstResolved([event.type, event.milestone], 'unknown');
-}
-
-const isWrapup = (event) => event.milestone === 'session_wrapup'
-  || event.milestone === 'session_end_strategic'
-  || event.type === 'session_end_strategic';
-
-// The end of the window a wrapup covered. Since 0.x the skill records
-// window.end in the record itself, so coverage reads what the wrapup says it
-// covered, not when its row happened to be written. Older wrapups carry no
-// window; their own timestamp stands in, and they are counted as legacy.
-function windowEndOf(event) {
-  const recorded = Date.parse(event.window?.end);
-  if (Number.isFinite(recorded)) return { ms: recorded, legacy: false };
-  const fallback = Date.parse(event.timestamp);
-  return { ms: Number.isFinite(fallback) ? fallback : 0, legacy: true };
 }
 
 function materialReasons(events, types) {

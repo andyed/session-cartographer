@@ -40,6 +40,9 @@ for required in \
   "$PLUGIN/scripts/codex-loopback-setup.js" \
   "$PLUGIN/scripts/codex-transcript-to-turns.awk" \
   "$PLUGIN/scripts/infer-codex-project.js" \
+  "$PLUGIN/skills/deferred-wrapup/SKILL.md" \
+  "$PLUGIN/scripts/deferred-wrapup.js" \
+  "$PLUGIN/scripts/wrapup-window.js" \
   "$PLUGIN/scripts/record-wrapup.sh" \
   "$PLUGIN/scripts/wrapup-coverage.js" \
   "$PLUGIN/scripts/turbo-common.js" \
@@ -121,6 +124,40 @@ done
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/session-cartographer-source-smoke.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
+# A reviewed deferred note uses the real packaged writer in an isolated store.
+# Even a failed index must return the durable event id and prevent a second save.
+(
+  export CARTOGRAPHER_DEV_DIR="$WORK/defer" CARTOGRAPHER_INDEXER="$WORK/failing-indexer"
+  export CARTOGRAPHER_MILESTONES="$WORK/defer/session-milestones.jsonl"
+  export CARTOGRAPHER_CHANGELOG="$WORK/defer/changelog.jsonl"
+  export CARTOGRAPHER_CLAUDE_TRANSCRIPTS_DIR="$WORK/defer/claude"
+  export CARTOGRAPHER_CODEX_TRANSCRIPTS_DIR="$WORK/defer/codex"
+  export CARTOGRAPHER_CODEX_ARCHIVED_DIR="$WORK/defer/archive"
+  export CARTOGRAPHER_ANTIGRAVITY_TRANSCRIPTS_DIR="$WORK/defer/agy"
+  unset CARTOGRAPHER_ANTIGRAVITY_IDE_TRANSCRIPTS_DIR CARTOGRAPHER_ANTIGRAVITY_CLI_TRANSCRIPTS_DIR
+  mkdir -p "$CARTOGRAPHER_CLAUDE_TRANSCRIPTS_DIR/test"
+  git init -q "$WORK/sample"
+  git -C "$WORK/sample" -c user.email=test@example.org -c user.name=Test commit --allow-empty -qm fixture
+  printf '%s\n' \
+    '{"type":"user","timestamp":"2026-01-01T01:00:00Z","message":{"content":"check"}}' \
+    '{"type":"assistant","timestamp":"2026-01-01T01:02:00Z","message":{"content":[{"type":"text","text":"done"}]}}' \
+    > "$CARTOGRAPHER_CLAUDE_TRANSCRIPTS_DIR/test/past.jsonl"
+  echo '{"type":"tool_file_edit","timestamp":"2026-01-01T01:01:00Z","session_id":"past","project":"sample"}' > "$CARTOGRAPHER_CHANGELOG"
+  printf '%s\n' '#!/bin/sh' 'cat >/dev/null' 'echo "{\"outcome\":\"failed\"}"' 'exit 69' > "$CARTOGRAPHER_INDEXER"
+  chmod +x "$CARTOGRAPHER_INDEXER"
+  deferred=(node "$PLUGIN/scripts/deferred-wrapup.js" --session past --repo "$WORK/sample")
+  "${deferred[@]}" | jq '{fingerprint, lines:[1,2], description:"Checked fixture", state_check:"Reviewed sample"}' > "$WORK/review"
+  [ ! -f "$CARTOGRAPHER_MILESTONES" ]
+  status=0
+  receipt=$("${deferred[@]}" --save-reviewed < "$WORK/review") || status=$?
+  [ "$status" = 69 ]
+  echo "$receipt" | jq -e '.log_outcome == "written" and .index.outcome == "failed"' >/dev/null
+  if "${deferred[@]}" --save-reviewed < "$WORK/review" 2>/dev/null; then exit 1; fi
+  jq -es --arg id "$(echo "$receipt" | jq -r .event_id)" \
+    'length == 1 and .[0].event_id == $id and .[0].session_id == "past" and .[0].window.end == "2026-01-01T01:02:00.000Z"' \
+    "$CARTOGRAPHER_MILESTONES" >/dev/null
+)
+
 DEV="$WORK/dev"
 mkdir -p "$DEV"
 printf '%s\n' \
@@ -178,6 +215,7 @@ if command -v codex >/dev/null 2>&1; then
   [ -f "$INSTALLED/explorer/server/index.js" ]
   [ -f "$INSTALLED/skills/setup/SKILL.md" ]
   [ -f "$INSTALLED/skills/turbo/SKILL.md" ]
+  [ -f "$INSTALLED/skills/deferred-wrapup/SKILL.md" ]
   RESULT=$(CARTOGRAPHER_DEV_DIR="$DEV" CARTOGRAPHER_QDRANT_URL="http://127.0.0.1:1" \
     bash "$INSTALLED/scripts/cartographer-search.sh" "repository marketplace search" --limit 5)
   printf '%s' "$RESULT" | LC_ALL=C grep -q 'evt-source-smoke'
@@ -192,6 +230,7 @@ if command -v claude >/dev/null 2>&1; then
   [ -f "$INSTALLED/explorer/server/index.js" ]
   [ -f "$INSTALLED/skills/setup/SKILL.md" ]
   [ -f "$INSTALLED/skills/turbo/SKILL.md" ]
+  [ -f "$INSTALLED/skills/deferred-wrapup/SKILL.md" ]
 fi
 
 echo "Source marketplace smoke test passed: $VERSION"

@@ -282,6 +282,27 @@ have their automatic history. `/standup` reports recent activity and file overla
 [shared-goal briefings and handoff records](docs/STANDUP_SHARED_GOAL_PLAN.md)
 remain planned.
 
+### Deferred wrapup trial
+
+In a fresh conversation, explicitly request `/deferred-wrapup <session-id>`
+to draft a handoff from a past Claude, Codex or Antigravity session. Ordinary
+`/wrapup` is unchanged. For the [trial workflow](plugins/session-cartographer/skills/deferred-wrapup/SKILL.md)
+from a source checkout, these commands list candidates and prepare private
+evidence for the agent writing the draft.
+
+```bash
+node scripts/wrapup-coverage.js --limit 5
+node scripts/deferred-wrapup.js --session "$ID" --repo "$REPO"
+node scripts/deferred-wrapup.js --replay "$EVENT_ID"
+```
+
+The preview samples up to nine requests, five replies and eight commits.
+Excerpts can contain private data. The optional checkout check shows local
+commit ancestry. Verify later work and deployment separately before requesting
+a save. A nine-session comparison found stale next steps and missing decisions,
+so the trial requires review. Replay stops before a single standalone wrapup
+request within 30 minutes of the record and cannot write a note.
+
 ### Context cost monitor
 
 With the [prompt hook enabled](docs/SETUP.md#recall-on-memory-cues-trial), Cartographer
