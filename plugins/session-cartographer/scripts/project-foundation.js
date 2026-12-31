@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 // Evidence ranks: 5 deploy or store log and git tag, written when the release happens;
 // 4 dated plan entry; 3 plan note; 2 listing or wrapup.
@@ -152,7 +153,7 @@ export function parseRoadmapStructure(tomlText) {
 
 function normalizePlatform(p) {
   const low = String(p || '').toLowerCase();
-  if (low === 'macos' || low === 'mac-store') return 'mac';
+  if (low === 'macos') return 'mac';
   if (low === 'ipados') return 'ios';
   return low;
 }
@@ -407,35 +408,64 @@ export function collectProjectFoundation({ cwd, project, devDir, asOf } = {}) {
     }
   }
 
-  // Fallback for single-package / CLI / plugin repos (e.g. session-cartographer, roadmaip): package.json + v* git tags
+  // Fallback for single-package / CLI / plugin repos (e.g. session-cartographer, roadmaip): package.json + v* git tags,
+  // plus multi-line repos where a v* git tag unambiguously matches one release line's version series (e.g. 0.12.x desktop vs 1.x store).
   const pkgRaw = readText(path.join(toplevel, 'package.json'));
   let pkgVer = null;
+  let pkgPrivate = false;
   if (pkgRaw) {
     try {
       const pkg = JSON.parse(pkgRaw);
+      pkgPrivate = pkg.private === true;
       if (typeof pkg.version === 'string' && pkg.version !== '0.0.0' && /^\d+\.\d+/.test(pkg.version)) pkgVer = pkg.version;
     } catch {}
   }
-  // Tags count for repos that release as one unit. They are read even when the plan has
-  // ended phases, because the plan can trail the tag.
-  let latestTag = null;
-  if (!shipped.size || shipped.has('release')) {
-    const rows = runGit(toplevel, ['for-each-ref', '--sort=-v:refname', '--format=%(refname:short) %(creatordate:iso-strict)', 'refs/tags/v*']);
-    latestTag = rows.split('\n')
-      .map(row => { const [name, at] = row.split(' '); return { name, at }; })
-      .find(t => /^v\d+\.\d+(?:\.\d+)?[a-z]?$/.test(t.name) && (asOfMs === null || Date.parse(t.at) <= asOfMs)) || null;
-  }
-  if (latestTag) {
+  const hasPlatformLines = Boolean(roadmap?.lines?.some(l => l.platforms?.length));
+  const tagRows = runGit(toplevel, ['for-each-ref', '--sort=-v:refname', '--format=%(refname:short) %(creatordate:iso-strict)', 'refs/tags/v*']);
+  const latestTag = tagRows
+    .split('\n')
+    .map(row => { const [name, at] = row.split(' '); return { name, at }; })
+    .find(t => /^v\d+\.\d+(?:\.\d+)?[a-z]?$/.test(t.name) && (asOfMs === null || Date.parse(t.at) <= asOfMs)) || null;
+
+  if (!hasPlatformLines) {
+    // Tags count for repos that release as one unit. They are read even when the plan has
+    // ended phases, because the plan can trail the tag.
+    if (latestTag) {
+      const version = latestTag.name.slice(1);
+      noteReleaseTime(latestTag.at);
+      recordShipped('release', {
+        version,
+        date: shortDate(latestTag.at),
+        source: `git tag ${latestTag.name}${pkgVer === version ? ' + package.json' : ''}`,
+        rank: 5,
+      });
+    } else if (!shipped.size && pkgVer && !pkgPrivate && roadmap) {
+      recordShipped('release', { version: pkgVer, date: null, source: 'package.json', rank: 3 });
+    }
+  } else if (latestTag && roadmap?.lines?.length) {
     const version = latestTag.name.slice(1);
-    noteReleaseTime(latestTag.at);
-    recordShipped('release', {
-      version,
-      date: shortDate(latestTag.at),
-      source: `git tag ${latestTag.name}${pkgVer === version ? ' + package.json' : ''}`,
-      rank: 5,
-    });
-  } else if (!shipped.size && pkgVer && roadmap) {
-    recordShipped('release', { version: pkgVer, date: null, source: 'package.json', rank: 3 });
+    const [tagMaj, tagMin] = version.split('.');
+    const nonRolling = roadmap.lines.filter(l => !l.rolling && l.platforms?.length);
+    const linePhaseVersions = nonRolling.map(l => ({
+      line: l,
+      versions: roadmap.phases
+        .filter(p => p.line === l.id)
+        .map(p => extractVersionFromTitle(p.title))
+        .filter(v => /^\d+\.\d+/.test(v)),
+    })).filter(x => x.versions.length > 0);
+    const exactMinorMatches = linePhaseVersions.filter(x => x.versions.some(v => {
+      const [maj, min] = v.split('.');
+      return maj === tagMaj && min === tagMin;
+    }));
+    const majorMatches = linePhaseVersions.filter(x => x.versions.some(v => v.split('.')[0] === tagMaj));
+    const matched = exactMinorMatches.length === 1 ? exactMinorMatches[0] : (!exactMinorMatches.length && majorMatches.length === 1 ? majorMatches[0] : null);
+    if (matched) {
+      noteReleaseTime(latestTag.at);
+      const src = `git tag ${latestTag.name}${pkgVer === version ? ' + package.json' : ''}`;
+      for (const pl of matched.line.platforms) {
+        recordShipped(pl, { version, date: shortDate(latestTag.at), source: src, rank: 5 });
+      }
+    }
   }
 
   // 5. Release wrapups in `session-milestones.jsonl` (corroborating evidence when present)
@@ -477,7 +507,23 @@ export function collectProjectFoundation({ cwd, project, devDir, asOf } = {}) {
     for (const l of roadmap.lines) {
       if (l.rolling) continue;
       const lPhases = roadmap.phases.filter(p => p.line === l.id && /^\d+\.\d+/.test(extractVersionFromTitle(p.title)));
-      if (!lPhases.length) continue;
+      if (!lPhases.length) {
+        // Single-track pre-release plans with named milestone phases (e.g. Research -> Prototype)
+        if (l.id === 'plan' && l.current_phase) {
+          const curP = roadmap.phases.find(p => p.id === l.current_phase);
+          if (curP && !curP.ended && !Object.keys(curP.released || {}).length) {
+            nextReleases.push({
+              line: l.id,
+              lineTitle: l.title,
+              version: curP.title,
+              phaseId: curP.id,
+              source: `roadmap.toml#${curP.id}`,
+              basis: 'roadmap.toml',
+            });
+          }
+        }
+        continue;
+      }
       const lPlats = (l.platforms || []).map(normalizePlatform);
       let highestShipped = null;
       for (const pl of (lPlats.length ? lPlats : ['release'])) {
@@ -491,6 +537,12 @@ export function collectProjectFoundation({ cwd, project, devDir, asOf } = {}) {
         const idx = lPhases.findIndex(p => extractVersionFromTitle(p.title) === highestShipped);
         if (idx >= 0 && idx + 1 < lPhases.length) nextPhase = lPhases[idx + 1];
         else nextPhase = lPhases.find(p => cmpVer(extractVersionFromTitle(p.title), highestShipped) > 0) || null;
+        if (!nextPhase && l.current_phase) {
+          const curP = roadmap.phases.find(p => p.id === l.current_phase);
+          if (curP && !curP.ended && !Object.keys(curP.released || {}).length && !/^\d+\.\d+/.test(extractVersionFromTitle(curP.title))) {
+            nextPhase = curP;
+          }
+        }
       } else if (l.current_phase) {
         nextPhase = roadmap.phases.find(p => p.id === l.current_phase) || null;
       }
@@ -580,6 +632,10 @@ export function collectProjectFoundation({ cwd, project, devDir, asOf } = {}) {
   // Format concise, evidence-attributed platform summary
   const platParts = [];
   const platBrief = []; // the same values without paths and builds, for the start note
+  if (!expectedPlatforms.length && nextReleases.length) {
+    platParts.push('none yet (no tags or ended phases in roadmap.toml)');
+    platBrief.push('none yet');
+  }
   for (const pl of expectedPlatforms) {
     const s = shipped.get(pl);
     const p = pending.get(pl);
@@ -636,7 +692,7 @@ export function collectProjectFoundation({ cwd, project, devDir, asOf } = {}) {
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   let cwd = '', project = '', devDir = process.env.CARTOGRAPHER_DEV_DIR || path.join(process.env.HOME || '', 'Documents', 'dev'), asOf = '', json = false;
   for (let i = 0; i < args.length; i++) {

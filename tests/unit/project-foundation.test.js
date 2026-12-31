@@ -345,3 +345,87 @@ test('a platform list too long for the start note is cut before Next, not throug
     fs.rmSync(base, { recursive: true, force: true });
   }
 });
+
+test('pre-release private repo with milestone phases does not treat private 0.0.1 scaffold as shipped and reports current phase', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'carto-foundation-prerelease-'));
+  try {
+    fixtureRepo(base, {
+      'package.json': JSON.stringify({ name: 'glacier-proto', version: '0.0.1', private: true }),
+      'roadmap.toml': [
+        'schema = 1',
+        '[roadmap]',
+        'id = "glacier-proto"',
+        'title = "Glacier Proto"',
+        'current_phase = "research"',
+        '[[phase]]',
+        'id = "research"',
+        'title = "Research"',
+        '[[phase]]',
+        'id = "prototype"',
+        'title = "Prototype"',
+        '',
+      ].join('\n'),
+    });
+    const res = collectProjectFoundation({ cwd: base, project: 'glacier-proto' });
+    assert.equal(res.found, true);
+    assert.deepEqual(res.shipped, {});
+    assert.match(res.card, /^Releases: none yet \(no tags or ended phases in roadmap\.toml\) · Next: Research \[roadmap\.toml#research\]\.$/);
+    const line = runStartHook(path.dirname(base), base).split('\n')[1];
+    assert.equal(line, 'Releases: none yet · Next: Research (roadmap.toml).');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('multi-line repo attributes v* git tag to the unique version-matching release line and keeps mac-store distinct from mac', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'carto-foundation-multiline-tag-'));
+  try {
+    fixtureRepo(base, {
+      'package.json': JSON.stringify({ name: 'visualizer', version: '0.12.4' }),
+      'roadmap.toml': [
+        'schema = 1',
+        '[roadmap]',
+        'id = "visualizer"',
+        'title = "Visualizer"',
+        '[[line]]',
+        'id = "apple"',
+        'platforms = ["ios", "ipados", "mac-store"]',
+        'current_phase = "apple-1-21"',
+        '[[line]]',
+        'id = "desktop"',
+        'platforms = ["mac", "windows"]',
+        'current_phase = "desktop-next"',
+        '[[phase]]',
+        'id = "apple-1-20"',
+        'line = "apple"',
+        'title = "1.20"',
+        'released = { ios = 2026-11-11, ipados = 2026-11-11 }',
+        '[[phase]]',
+        'id = "apple-1-21"',
+        'line = "apple"',
+        'title = "1.21"',
+        '[[phase]]',
+        'id = "desktop-0-12-3"',
+        'line = "desktop"',
+        'title = "0.12.3"',
+        'released = { mac = 2026-11-14, windows = 2026-11-14 }',
+        '[[phase]]',
+        'id = "desktop-next"',
+        'line = "desktop"',
+        'title = "Next"',
+        '',
+      ].join('\n'),
+    });
+    git(base, 'tag', 'v0.12.5');
+    const res = collectProjectFoundation({ cwd: base, project: 'visualizer' });
+    assert.equal(res.shipped.ios.version, '1.20');
+    assert.equal(res.shipped['mac-store'], undefined, 'mac-store has no release record and is not conflated with direct-download mac');
+    assert.equal(res.shipped.mac.version, '0.12.5');
+    assert.equal(res.shipped.windows.version, '0.12.5');
+    assert.match(res.card, /mac-store unknown/);
+    assert.match(res.card, /mac 0\.12\.5 \[git tag v0\.12\.5,/);
+    assert.match(res.card, /Next: apple 1\.21 \[roadmap\.toml#apple-1-21\], desktop Next \[roadmap\.toml#desktop-next\]\./);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
