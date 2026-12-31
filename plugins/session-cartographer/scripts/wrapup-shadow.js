@@ -75,9 +75,12 @@ export function evidence(packet) {
   return raw.replace(/\/Users\/[^/"\s]+\//g, '~/').replace(/https?:\/\/[^"\s)]+/g, '[link]');
 }
 
-function sanitizedEnv() {
-  const { HOME, PATH, TMPDIR, LANG } = process.env;
-  return { HOME, PATH, TMPDIR, LANG, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
+export function sanitizedEnv(env = process.env) {
+  // Claude on macOS reports signed out without USER, even with HOME set.
+  // launchd can omit USER. Resolve it locally and keep the rest allowlisted.
+  const { HOME, PATH, TMPDIR, LANG } = env;
+  const USER = env.USER || os.userInfo().username;
+  return { HOME, PATH, TMPDIR, LANG, USER, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
 }
 
 function signedIn() {

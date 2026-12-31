@@ -8,7 +8,14 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
 import { withoutTrialGates } from './helpers/trial-gates.js';
-const { decode, evidence, meter, summary, tick } = await import('../../scripts/wrapup-shadow.js');
+const { decode, evidence, meter, sanitizedEnv, summary, tick } = await import('../../scripts/wrapup-shadow.js');
+
+test('Claude gets a login name without inheriting API keys or caller identity', () => {
+  const base = { HOME: '/example', PATH: '/bin', LANG: 'C', TMPDIR: '/tmp' };
+  const env = sanitizedEnv({ ...base, USER: 'tester', ANTHROPIC_API_KEY: 'fixture', CODEX_SESSION_ID: 'caller' });
+  assert.deepEqual(env, { ...base, USER: 'tester', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' });
+  assert.equal(sanitizedEnv(base).USER, os.userInfo().username);
+});
 
 const base = new Date(2026, 0, 21, 12).getTime();
 const at = seconds => new Date(base + seconds * 1000).toISOString();
