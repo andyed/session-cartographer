@@ -154,7 +154,7 @@ async function sessionRows(file, id) {
   return out;
 }
 
-export async function prepare({ session, replay, repo }, env = process.env) {
+export async function prepare({ session, replay, repo }, env = process.env, onBoundary) {
   if (replay && repo) throw Error('Replay cannot use live state');
   if (Boolean(session) === Boolean(replay) || !validId(session || replay)) throw Error('Supply one explicit id');
   const dev = env.CARTOGRAPHER_DEV_DIR || path.join(os.homedir(), 'Documents/dev');
@@ -164,7 +164,11 @@ export async function prepare({ session, replay, repo }, env = process.env) {
   if (replay) {
     for await (const { row } of rows(milestones, replay)) {
       if (row.event_id !== replay || !isWrapup(row)) continue;
-      if (target) throw Error('Ambiguous replay event');
+      // A spool drain can deliver the same event twice. Conflicting
+      // source coordinates are still ambiguous and must never be guessed.
+      if (target && (target.session !== row.session_id || target.at !== Date.parse(row.timestamp))) {
+        throw Error('Ambiguous replay event');
+      }
       target = { session: row.session_id, at: Date.parse(row.timestamp) };
     }
     if (!validId(target?.session) || !Number.isFinite(target.at)) throw Error('Missing replay source');
@@ -186,6 +190,10 @@ export async function prepare({ session, replay, repo }, env = process.env) {
       throw Error('Additional prompt before wrapup was recorded');
     }
     until = boundaries[0].at;
+    // Metering stays outside the blinded packet. Never include the answer,
+    // reference metadata or later messages in evidence sent to the drafter.
+    onBoundary?.({ line: boundaries[0].n, at: until, write: target.at,
+      next: turns.find(t => t.user && t.n > boundaries[0].n)?.n ?? Infinity });
     turns = turns.filter(t => t.n < boundaries[0].n && t.at < until);
   }
   const events = [...await sessionRows(milestones, session), ...await sessionRows(changelog, session)];

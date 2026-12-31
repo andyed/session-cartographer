@@ -42,6 +42,7 @@ for required in \
   "$PLUGIN/scripts/infer-codex-project.js" \
   "$PLUGIN/skills/deferred-wrapup/SKILL.md" \
   "$PLUGIN/scripts/deferred-wrapup.js" \
+  "$PLUGIN/scripts/wrapup-shadow.js" \
   "$PLUGIN/scripts/wrapup-window.js" \
   "$PLUGIN/scripts/record-wrapup.sh" \
   "$PLUGIN/scripts/wrapup-coverage.js" \

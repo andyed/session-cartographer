@@ -303,6 +303,47 @@ a save. A nine-session comparison found stale next steps and missing decisions,
 so the trial requires review. Replay stops before a single standalone wrapup
 request within 30 minutes of the record and cannot write a note.
 
+#### Paired shadow trial
+
+This separate worker is off until explicitly started. Enabling it authorizes
+sending selected **private excerpts and commit subjects from all three
+providers** to Claude Sonnet through the signed-in Claude CLI. Use only for
+a workspace approved for that transfer. Ordinary wrapup still owns the log,
+index and handoff. The trial never changes a cache policy or promotes a draft.
+
+```bash
+node scripts/wrapup-shadow.js start    # once, optionally name one pilot event ID
+node scripts/wrapup-shadow.js tick     # schedule every few minutes
+node scripts/wrapup-shadow.js status
+node scripts/wrapup-shadow.js grade "$EVENT_ID" close   # or partial or stale
+node scripts/wrapup-shadow.js pause    # resume keeps history and limits
+```
+
+Run the scheduler from a stable install with Node and Claude on PATH. Every
+tick checks new milestone rows, waits five minutes after the regular write,
+and attempts at most one isolated, tool-free Sonnet draft. It uses safe mode
+and no session persistence. Only standalone wrapup prompts with an unambiguous
+boundary qualify. Each source gets three attempts per local day. The CLI
+budget is USD 0.35 per invocation and the timeout is two minutes. The budget
+is a CLI control, not a billing guarantee. A missing login holds work for up
+to 24 hours. A started attempt consumes a slot even if interrupted. There is
+no automatic retry after an uncertain charge. Over-cap records are skipped.
+
+Read the private pairs and grades in
+`~/.local/state/session-cartographer/wrapup-shadow/report.txt`. Compare intent,
+decisions and evidence, omissions, corrections and stale next steps. The worker
+keeps the reference out of the model prompt. Grade close for a usable handoff,
+partial for material omissions or stale for misleading action. Review remains
+human. No threshold switches the default.
+
+Regular parent-session usage is deduplicated by response ID through the
+milestone second, with a second count extending up to five minutes or the next
+request. Shadow usage is the CLI receipt, including prompt overhead. Fresh input
+includes cache creation. Only paired rows with both counters enter the totals.
+These figures compare different models and scopes. They exclude child sessions,
+manual review, later checks and any deferred save. CLI USD is an estimate.
+The local trial directory contains private notes and counters until removed.
+
 ### Context cost monitor
 
 With the [prompt hook enabled](docs/SETUP.md#recall-on-memory-cues-trial), Cartographer
