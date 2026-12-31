@@ -1995,6 +1995,47 @@ done_when = [
   { id = "replay", text = "Replayed on the 2026-12-18 mavericks session, the start note states that 1.5 is shipped except Apple TV and 1.6 is next" },
   { id = "real-cards", text = "The cards for mavericks, icemelt, psychodeli and this repository each match that project's store, tag or release record. Andy confirms the mavericks one." },
 ]
+closed = { resolution = "done", at = 2026-12-31 }
+
+[[item.project-foundational-state-at-start.receipt]]
+criterion = "card"
+kind = "commit"
+ref = "b5d016c"
+result = "met"
+at = 2026-12-31
+note = "orient and the SessionStart note open with shipped version per platform and Next (242e966 keeps Next intact on wide platform lists)."
+
+[[item.project-foundational-state-at-start.receipt]]
+criterion = "sourced"
+kind = "commit"
+ref = "458a2b1"
+result = "met"
+at = 2026-12-31
+note = "Ranks deploy/store logs and v* git tags above dated plan entries, notes and store listing drafts."
+
+[[item.project-foundational-state-at-start.receipt]]
+criterion = "stale"
+kind = "test"
+ref = "tests/unit/project-foundation.test.js"
+result = "met"
+at = 2026-12-31
+note = "Reports commits behind origin/<default> and worktrees predating the latest release record."
+
+[[item.project-foundational-state-at-start.receipt]]
+criterion = "replay"
+kind = "test"
+ref = "tests/unit/project-foundation.test.js"
+result = "met"
+at = 2026-12-31
+note = "2026-12-18 replay fixture states iOS/Mac 1.5 shipped, tvOS 1.3 draft not yet shipped, and apps 1.6 next."
+
+[[item.project-foundational-state-at-start.receipt]]
+criterion = "real-cards"
+kind = "commit"
+ref = "56d4941"
+result = "met"
+at = 2026-12-31
+note = "Verified live cards on mavericks, icemelt, psychodeli-webgl-port and session-cartographer; Andy confirmed Option A on 2026-12-31."
 
 [item.release-train-view]
 title = "A deep link on :2527 shows a repository's release train: staging, the train gating now, queue with checks, held, recent trains"

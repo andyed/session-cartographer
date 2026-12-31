@@ -6,7 +6,7 @@ read_when:
 ---
 # What a session knows at the start
 
-Status: 2026-12-29. A first version is written and **not committed**. Plan item
+Status: 2026-12-31. Shipped on `main` (`b5d016c..56d4941`). Plan item
 `project-foundational-state-at-start`.
 
 ## What the agent sees
