@@ -125,12 +125,12 @@ test('bounded excerpts retain a correction, queued human input and the final cav
   for (let i = 0; i < 40; i++) inputs.push(user(3 + i * 2, 'progress?'), answer(4 + i * 2, 'a'.repeat(5000) + ' blocked'));
   put(source, ...inputs);
   const p = await prepare({ session: 'abc' }, env);
-  assert.equal(p.messages.length, 14);
-  assert.deepEqual(p.omitted, { prompts: 33, responses: 35, commits: 0 });
+  assert.equal(p.messages.length, 48);
+  assert.deepEqual(p.omitted, { prompts: 10, responses: 24, commits: 0 });
   assert.equal(p.messages[1].text, 'no, keep off');
   assert.match(p.messages.at(-1).text, /blocked$/);
   assert.doesNotMatch(JSON.stringify(p), /HIDDEN/);
-  assert.ok(p.messages.reduce((n, m) => n + m.text.length, 0) <= 8080);
+  assert.ok(p.messages.reduce((n, m) => n + m.text.length, 0) <= 16160);
 });
 
 test('review pins source and checkout, catches later work and never attributes the caller', async t => {
@@ -168,4 +168,22 @@ test('review pins source and checkout, catches later work and never attributes t
   const newer = await preview();
   assert.throws(() => reviewedEvent(newer, { ...draft, fingerprint: updated.fingerprint }), /stale/);
   assert.throws(() => reviewedEvent(newer, { ...draft, fingerprint: newer.fingerprint }), /unanswered/);
+});
+
+test('mid-session corrections, recovery and short outcomes survive unrelated progress', async t => {
+  const { put, env } = fixture(t);
+  const rows = [user(1, 'find a source'), answer(2, 'Unable to locate it.'),
+    answer(3, 'Found it in the archive.'), user(4, 'Compress the draft.'),
+    answer(5, 'Reduced to two lines.'), user(6, 'Publish it.'),
+    answer(7, 'Pending approval.'), answer(8, 'Merged and deployed abc1234.'),
+    user(9, 'Change topics')];
+  for (let i = 0; i < 40; i++) rows.push(user(10 + i * 2, 'progress ' + i), answer(11 + i * 2, 'running '.repeat(100)));
+  rows.push(user(91, 'Review the results'), answer(92,
+    'The report follows. ' + 'Ordinary detail. '.repeat(450) + 'Rolled back release 99abde1. ' + 'More detail. '.repeat(450)));
+  put(source, ...rows);
+  const { messages } = await prepare({ session: 'abc' }, env);
+  for (const line of [3, 4, 5, 8]) assert.ok(messages.some(m => m.line === line), 'missing line ' + line);
+  assert.match(messages.at(-1).text, /Rolled back release 99abde1/);
+  assert.ok(messages.at(-1).clipped);
+  assert.ok(messages.every((m, i) => !i || messages[i - 1].line < m.line));
 });

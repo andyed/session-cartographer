@@ -296,7 +296,12 @@ node scripts/deferred-wrapup.js --session "$ID" --repo "$REPO"
 node scripts/deferred-wrapup.js --replay "$EVENT_ID"
 ```
 
-The preview samples up to nine requests, five replies and eight commits.
+The preview reserves 5,760 characters for up to 32 requests and 10,400
+for up to 16 replies, plus up to 16 commit subjects. It ranks corrections,
+replies to those corrections, resolved questions, short completion reports
+and recent outcomes. It keeps selected statements in chronological order.
+The shadow input limit is 48,000 bytes including metadata. These are evidence
+limits. The provider receipt measures actual tokens including CLI overhead.
 Excerpts can contain private data. The optional checkout check shows local
 commit ancestry. Verify later work and deployment separately before requesting
 a save. A nine-session comparison found stale next steps and missing decisions,
@@ -315,6 +320,7 @@ index and handoff. The trial never changes a cache policy or promotes a draft.
 node scripts/wrapup-shadow.js start    # once, optionally name one pilot event ID
 node scripts/wrapup-shadow.js tick     # schedule every few minutes
 node scripts/wrapup-shadow.js status
+node scripts/wrapup-shadow.js rerun-pilot  # optional, queue a paired pilot after a selector change
 node scripts/wrapup-shadow.js grade "$EVENT_ID" close   # or partial or stale
 node scripts/wrapup-shadow.js pause    # resume keeps history and limits
 ```
@@ -328,6 +334,11 @@ budget is USD 0.35 per invocation and the timeout is two minutes. The budget
 is a CLI control, not a billing guarantee. A missing login holds work for up
 to 24 hours. A started attempt consumes a slot even if interrupted. There is
 no automatic retry after an uncertain charge. Over-cap records are skipped.
+
+The pilot can be queued once per selector version. The next eligible tick
+uses the same cutoff and daily allowance. Previous drafts and grades remain
+visible. Grading and provider totals use the latest successful version per
+event. Estimated spending includes every attempt with a receipt.
 
 Read the private pairs and grades in
 `~/.local/state/session-cartographer/wrapup-shadow/report.txt`. Compare intent,

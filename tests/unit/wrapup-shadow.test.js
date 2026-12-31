@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { OFFLINE_INDEX_ENV } from './helpers/offline-index.js';
 import { withoutTrialGates } from './helpers/trial-gates.js';
-const { decode, evidence, meter, sanitizedEnv, summary, tick } = await import('../../scripts/wrapup-shadow.js');
+const { decode, evidence, meter, queuePilot, sanitizedEnv, summary, tick } = await import('../../scripts/wrapup-shadow.js');
 
 test('Claude gets a login name without inheriting API keys or caller identity', () => {
   const base = { HOME: '/example', PATH: '/bin', LANG: 'C', TMPDIR: '/tmp' };
@@ -141,4 +141,25 @@ test('packaged controller starts privately, refuses a reset and pauses without r
   assert.equal(run('pause').status, 0);
   assert.equal(run('tick').status, 0);
   assert.match(run('status').stdout, /Paused/);
+});
+
+test('one versioned rerun keeps the first grade, counts both calls and aggregates the pair once', async t => {
+  const { state, write, options } = fixture(t);
+  state.pilot = 'evt-1';
+  write(event(1));
+  await tick(state, () => {}, options);
+  delete state.jobs[0].selector; // legacy receipt
+  state.jobs[0].grade = 'stale';
+  const before = structuredClone(state.jobs[0]);
+  queuePilot(state, options.now);
+  assert.throws(() => queuePilot(state, options.now), /already/);
+  await tick(state, () => {}, options);
+  assert.deepEqual(state.jobs[0], before);
+  assert.equal(state.jobs[1].status, 'paired');
+  assert.equal(state.jobs[1].grade, undefined);
+  assert.equal(state.jobs[1].selector, 'v2');
+  assert.deepEqual(state.jobs[1].source_lines, [1, 2]);
+  assert.match(summary(state), /1 paired · 1 with comparable usage/);
+  assert.match(summary(state), /failures · 2 · CLI USD 0.0820/);
+  assert.throws(() => queuePilot(state), /already/);
 });

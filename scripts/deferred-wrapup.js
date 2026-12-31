@@ -107,40 +107,98 @@ async function conversation(file, provider, id) {
   return turns;
 }
 
-// Preserve the opening request, corrections and the latest exchanges.
-function select(items, limit, important) {
-  if (items.length <= limit) return items;
-  const keep = new Set([items[0], ...items.slice(-Math.floor(limit / 2))]);
-  for (const item of [...items.filter(important).reverse(), ...items.slice().reverse()]) {
-    if (keep.size === limit) break;
-    keep.add(item);
-  }
-  return items.filter(item => keep.has(item));
-}
-
 function clip(text, length) {
   if (text.length <= length) return text;
   const tail = Math.floor(length / 3);
   return text.slice(0, length - tail - 3) + ' … ' + text.slice(-tail);
 }
 
+// A correction and the reply that acted on it can be far from the last turn.
+// Match user language separately so a quoted assistant claim never becomes a
+// decision by the user. Scores only control selection, never verification.
+const correction = /\b(?:no|not|never|wrong|instead|don['’]?t|stop|keep|only|prefer|actually|rather|remove|drop|undo|revert|shorten|compress|cut|replace|change|fix|hold (?:on|up)|avoid|without|too (?:short|long|slow|fast|big|small))\b/i;
+const outcome = /\b(?:merged|pushed|deployed|released|shipped|landed|published|verified|confirmed|passed|failed|blocked|fixed|resolved|corrected|completed|finished|staged|rolled back|found it|now live|(?:is|are|both) live)\b/i;
+const receipt = /\b(?=[a-f0-9]*\d)[a-f0-9]{7,40}\b/i;
+const handoff = /\b(?:staging|production|remaining|unresolved|still open|pending|waiting (?:on|for)|no (?:\w+ )?remote|local repo|local branch|not yet|unverified|untested)\b/i;
+
+function signals(text) {
+  return 4 * outcome.test(text) + 3 * receipt.test(text) + 2 * handoff.test(text)
+    + 3 * /\b(?:built|is done|complete|reverted|removed|corrected|checked live|on main)\b/i.test(text);
+}
+
+function priority(turns) {
+  let request;
+  const ranked = [];
+  for (const [i, t] of turns.entries()) {
+    if (t.user) { request = t; continue; }
+    const end = !turns[i + 1] || turns[i + 1].user;
+    const intro = t.text.slice(0, 180);
+    // Prefer the last answer to each request over interim progress, including
+    // short receipts. A specific recovery can supersede a long failed search.
+    const recovery = /\b(?:found it|resolved|figured it out|now works|fixed it|my mistake|i was wrong|turns out)\b/i.test(intro);
+    const interim = /\b(?:batch|batches|still running|in progress|i['’]ll check)\b/i.test(intro);
+    const score = signals(t.text) - (interim ? 4 : 0) + (/\bis done\b/i.test(intro) ? 5 : 0) + (outcome.test(intro) ? 3 : 0)
+      + (recovery ? 10 : 0) + (i >= turns.length - 2 ? 12 : 0)
+      + (end ? 3 : 0) + (end && correction.test(request?.text || '') ? 12 : 0)
+      + (t.text.length >= 400 ? 1 : 0);
+    ranked.push({ t, score: i === turns.length - 1 ? Infinity : score });
+  }
+  return ranked.sort((a, b) => b.score - a.score || b.t.n - a.t.n);
+}
+
+// Preserve whole statements from the middle of long messages. Mark every
+// omission so a clipped passage cannot read like one continuous statement.
+function focus(t, limit) {
+  if (t.text.length <= limit) return t.text;
+  const parts = t.text.split(/(?<=[.!?])\s+|\s+(?=- \*\*)/);
+  if (parts.length < 3) return clip(t.text, limit);
+  const choices = parts.map((s, i) => ({ i, s, score: (i === 0 ? 14 : 0)
+    + (t.user ? Number(correction.test(s)) * 10 : signals(s)) + (i === parts.length - 1 ? 1 : 0) }));
+  let remaining = limit - 2;
+  const chosen = [];
+  for (const part of choices.sort((a, b) => b.score - a.score || a.i - b.i)) {
+    if (part.s.length + 3 > remaining) {
+      if (!chosen.length) {
+        const intro = clip(part.s, Math.floor(limit / 3));
+        chosen.push({ ...part, s: intro });
+        remaining -= intro.length + 3;
+      }
+      continue;
+    }
+    chosen.push(part);
+    remaining -= part.s.length + 3;
+  }
+  chosen.sort((a, b) => a.i - b.i);
+  return chosen.map(({ s, i }, k) => (k === 0 ? '' : chosen[k - 1].i === i - 1 ? ' ' : ' … ') + s).join('')
+    + (chosen.at(-1).i < parts.length - 1 ? ' …' : '');
+}
+
+// Allocate a fixed character budget, recycling unused space from short turns.
+function allocate(items, budget) {
+  const result = [];
+  let weight = items.reduce((n, item) => n + item.weight, 0);
+  for (const { t, weight: w } of items.sort((a, b) => a.t.text.length / a.weight - b.t.text.length / b.weight)) {
+    const text = focus(t, Math.floor(budget * w / weight));
+    result.push({ line: t.n, role: t.user ? 'user' : 'assistant', text, clipped: text !== t.text });
+    budget -= text.length;
+    weight -= w;
+  }
+  return result;
+}
+
 function excerpts(turns) {
   const users = turns.filter(t => t.user);
-  const answers = turns.filter(t => !t.user);
-  // Long work often contains many progress pings. Prefer substantial
-  // responses spread across the window, retaining the last one even if short.
-  const substantial = answers.filter(t => t.text.length >= 400 || t === answers.at(-1));
-  const pool = substantial.length >= 3 ? substantial : answers;
-  const samples = pool.length <= 5 ? pool :
-    Array.from({ length: 5 }, (_, i) => pool[Math.round(i * (pool.length - 1) / 4)]);
-  const requests = select(users, 9, t => /\b(no|wrong|instead|don.t|stop|keep|only|prefer|actually)\b/i.test(t.text));
-  const selected = [...requests, ...samples].sort((a, b) => a.n - b.n);
-  const messages = selected.map(t => {
-    const text = clip(t.text, t.user ? 320 : t === answers.at(-1) ? 5200 - 780 * (samples.length - 1) : 780);
-    return { line: t.n, role: t.user ? 'user' : 'assistant', text, clipped: text !== t.text };
-  });
-  return { messages, omitted: { prompts: users.length - requests.length,
-    responses: answers.length - samples.length } };
+  // Remove local session links before scoring so UUIDs never look like commit receipts.
+  const replies = priority(turns.map(t => t.user ? t :
+    { ...t, text: t.text.replace(/\]\(#local_[\w-]+\)/g, ']') }));
+  const requests = users.map((t, i) => ({ t, weight: correction.test(t.text) ? 2 : 1,
+    score: i === 0 || i === users.length - 1 ? 3 : correction.test(t.text) ? 2 : 1 }))
+    .sort((a, b) => b.score - a.score || b.t.n - a.t.n).slice(0, 32);
+  const samples = replies.slice(0, 16).map(({ t, score }) => ({
+    t, weight: (t.text.match(/\b[0-9a-f]{7,40}\b/g) || []).length >= 2 ? 3 : score >= 16 ? 2 : 1,
+  }));
+  const messages = [...allocate(requests, 5760), ...allocate(samples, 10400)].sort((a, b) => a.line - b.line);
+  return { messages, omitted: { prompts: users.length - requests.length, responses: replies.length - samples.length } };
 }
 
 async function sessionRows(file, id) {
@@ -217,7 +275,7 @@ export async function prepare({ session, replay, repo }, env = process.env, onBo
       subject: clip(clean(parsed?.subject || String(e.summary || '').split(' | files:')[0]), 180) });
   }
   const commits = [...byHash.values()].sort((a, b) => a.at - b.at);
-  const picked = select(commits, 8, () => false);
+  const picked = commits.length <= 16 ? commits : [commits[0], ...commits.slice(-15)];
   const { messages, omitted } = excerpts(turns);
   omitted.commits = commits.length - picked.length;
   const projects = [...new Set(work.map(e => e.project).filter(p => typeof p === 'string' && isResolved(p)))];
