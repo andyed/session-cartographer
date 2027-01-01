@@ -2014,7 +2014,7 @@ relates = ["worktree-declared-at-creation", "wrapup-worktree-dispositions", "are
 asked = "Andy, 2026-12-31, after the worktree wrapper was built: \"I'd bet there's a lot of GitHub work on ai worktree management\", then \"Add to do to our competitive map\""
 spec = "competitive/agent-coordination/WORKTREES.md"
 docs = ["competitive/agent-coordination/README.md", "docs/WORKTRUNK_PILOT.md", "docs/landscape-survey.md"]
-notes = "Read done 2026-12-31; the decision is open and waits for Andy. The report recommends keeping worktree-new.js for the declaration only, borrowing Orca's cleanup design, content-based merge detection and the paused state, and not adopting a tool wholesale; none of that is accepted. What the repository held before the read: docs/WORKTRUNK_PILOT.md (Worktrunk 0.82.0 tried on fixtures on 2026-11-16; it creates and navigates worktrees and removes a clean unmerged tree while keeping the branch); docs/landscape-survey.md names Kangentic (a worktree behind each task), ccpm (GitHub issues and a worktree per task), Tessera (worktree diffs) and claude-code-history-viewer (grouped worktrees); fieldnotes known worktree finds nothing in agent-coordination. worktree-new.js and the wrapup table were built on 2026-12-31 without a read of the field, and without re-reading the Worktrunk pilot. Questions for the read: does any tool record why a worktree exists or when it expires; does any tie a worktree to a plan item; how do they decide a worktree is finished; what do they do about unmerged branches and plan edits left on them; is there one to adopt in place of our own command."
+notes = "Read done 2026-12-31. Decided by Andy the same day, on the question whether to go with keep-and-borrow starting with a no-op Orca cleanup preview on mavericks: \"Keep and borrow\". That is: keep worktree-new.js for the declaration only; borrow Orca's cleanup design, content-based merge detection (Worktrunk, Treehouse) and the paused state (Claude Squad, Vibe Kanban); do not adopt a tool wholesale. The borrowed pieces are not built and have no items yet. What the repository held before the read: docs/WORKTRUNK_PILOT.md (Worktrunk 0.82.0 tried on fixtures on 2026-11-16; it creates and navigates worktrees and removes a clean unmerged tree while keeping the branch); docs/landscape-survey.md names Kangentic (a worktree behind each task), ccpm (GitHub issues and a worktree per task), Tessera (worktree diffs) and claude-code-history-viewer (grouped worktrees); fieldnotes known worktree finds nothing in agent-coordination. worktree-new.js and the wrapup table were built on 2026-12-31 without a read of the field, and without re-reading the Worktrunk pilot. Questions for the read: does any tool record why a worktree exists or when it expires; does any tie a worktree to a plan item; how do they decide a worktree is finished; what do they do about unmerged branches and plan edits left on them; is there one to adopt in place of our own command."
 done_when = [
   { id = "subjects", text = "Each tool read is a dated subject in competitive/agent-coordination with source observations, found by a GitHub search and not only from memory" },
   { id = "answers", text = "The five questions in the notes are answered per tool, with what could not be verified marked" },
@@ -2383,3 +2383,12 @@ note = "Seven wt- capabilities answered per tool (the five questions, with finis
 result = "met"
 at = 2026-12-31
 by = "agent"
+
+[[item.worktree-tools-competitive-read.receipt]]
+criterion = "decision"
+kind = "session"
+ref = "76b2c515-d10a-4bf4-b65a-9c4754dadf16"
+note = "Andy was shown the table and the recommendation and chose: \"Keep and borrow\". Recorded in the item's notes in his words"
+result = "met"
+at = 2026-12-31
+by = "owner"
