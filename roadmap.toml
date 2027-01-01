@@ -1999,7 +1999,7 @@ title = "A worktree is created with a declaration: a roadmap item id, or scratch
 kind = "feature"
 relates = ["wrapup-worktree-dispositions", "shared-checkout-write-guard"]
 asked = "Andy, 2026-12-31: \"i'm wondering if we need to require a roadmaip entry to create a worktree!\" The agent recommended a declaration in place of a hard item gate; Andy, same day: \"yes your plan sounds good\""
-notes = "What Andy agreed to: a wrapper around git worktree add refuses to run unless it is given a roadmap item id or the word scratch with an expiry date, and it records which session made the worktree. Enforcement stays at wrapup (wrapup-worktree-dispositions). Why not a hard item gate: about a third of the 158 worktrees in the 2026-12-31 sweep were scratch, study or review checkouts with no honest item, so a gate would fill the plan with filler; and the 43 branches with stranded plan edits already had items. What the declaration adds over the exit rule is the expiry: a scratch worktree past its date can be settled by any session, not only the one that made it, which covers sessions that never ran /wrapup. Open: where the declaration is stored (a file in the worktree's git dir, or a Cartographer event), whether raw git worktree add is refused by a hook or only reported, and how the desktop app's own worktrees and Codex's are treated."
+notes = "What Andy agreed to: a wrapper around git worktree add refuses to run unless it is given a roadmap item id or the word scratch with an expiry date, and it records which session made the worktree. Enforcement stays at wrapup (wrapup-worktree-dispositions). Why not a hard item gate: about a third of the 158 worktrees in the 2026-12-31 sweep were scratch, study or review checkouts with no honest item, so a gate would fill the plan with filler; and the 43 branches with stranded plan edits already had items. What the declaration adds over the exit rule is the expiry: a scratch worktree past its date can be settled by any session, not only the one that made it, which covers sessions that never ran /wrapup. Settled while building, 2026-12-31, on Andy's word to settle them (\"Settle the three open points as I build\"): (1) the declaration is a JSON file in the worktree's own git directory, so Git removes it with the worktree, it never shows in the working tree, and it needs no hook; (2) raw git worktree add is reported as undeclared at wrapup and in standup, not refused, and --adopt declares one after the fact; a refusing hook would follow shared-checkout-write-guard's log-only week first; (3) worktrees under .claude/worktrees or ~/.codex/worktrees, inside a .git directory, or locked are tool-managed and not asked for a declaration. Not done: the workspace guidance in ~/CLAUDE.md does not yet tell sessions to use the command, so other repositories' sessions will keep using raw git until it does."
 done_when = [
   { id = "wrapper", text = "One command creates a worktree and refuses without a roadmap item id or scratch with an expiry date; it records the owning session" },
   { id = "table", text = "session-worktrees.js shows each row's declaration, and marks a scratch worktree past its expiry as settleable by any session" },
@@ -2313,5 +2313,41 @@ kind = "session"
 ref = "47be5523-3622-4c4a-8d13-5ee2fce4a1c1"
 note = "Run against that session on 2026-12-31: 3 worktrees on disk (antheia-nine and antheia-rc owned, antheia-cool visited) and 1 already removed, the same 3 and 1 that a jq pass over the session's cwds resolved with git. Both owned rows read KEEP then RECORD. Full suite on BIGFU timed out at 1500 s with 23 failures in files this change does not touch; six of those files pass on cylon at the same commit (78 of 79, none failing)"
 result = "met"
+at = 2026-12-31
+by = "agent"
+
+[[item.worktree-declared-at-creation.receipt]]
+criterion = "wrapper"
+kind = "commit"
+ref = "a76e386"
+note = "scripts/worktree-new.js and its plugin mirror. tests/unit/worktree-declared.test.js: seven refusals leave the git worktree list count unchanged; an item worktree stores item, plan and session in the file Git's --git-path names, with the working tree clean; Git removes the file with the worktree. 9 of 9 on cylon and on BIGFU"
+result = "met"
+at = 2026-12-31
+by = "agent"
+
+[[item.worktree-declared-at-creation.receipt]]
+criterion = "table"
+kind = "test"
+ref = "tests/unit/worktree-declared.test.js"
+note = "session-worktrees.js shows each row's declaration. A scratch worktree made nine days earlier by another session, never entered by this one, is listed as expired scratch with REMOVE; that session's live scratch worktree is not listed"
+result = "met"
+at = 2026-12-31
+by = "agent"
+
+[[item.worktree-declared-at-creation.receipt]]
+criterion = "undeclared"
+kind = "commit"
+ref = "a76e386"
+note = "The wrapup table marks an owned row made with raw git worktree add as undeclared and counts it. Standup prints a WORKTREES section for the scoped repository: run here it read 4 linked, 1 for an item, 1 tool-managed, 2 undeclared (carto-canopy-review, session-cartographer-start-session). The census behind it is tested against git worktree list; the standup section's rendering has no test of its own. On BIGFU one standup-coordination test fails (SessionEnd retires only the closing session); it fails the same way on main without this change and passes on cylon"
+result = "met"
+at = 2026-12-31
+by = "agent"
+
+[[item.worktree-declared-at-creation.receipt]]
+criterion = "used"
+kind = "session"
+ref = "76b2c515-d10a-4bf4-b65a-9c4754dadf16"
+note = "First use only: this task's own worktree was declared with --adopt for this item. The week of sessions has not happened, and the installed plugin does not have the command until the next install"
+result = "partial"
 at = 2026-12-31
 by = "agent"
