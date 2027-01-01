@@ -94,6 +94,8 @@ export function buildPreview({ repo, now = new Date(), activeHours = 24, rebuild
       // Removable once its plan edit is landed or its branch recorded: a wider set than REMOVE.
       removable_after_steps: removable.length,
       landed_by_content: rows.filter((row) => row.landed_by_content).length,
+      landed_by_passages: rows.filter((row) => row.landed_by_passages).length,
+      recorded: rows.filter((row) => row.recorded?.tip_current).length,
       undeclared: rows.filter((row) => row.declared?.status === 'undeclared').length,
       removable_mb: sizes ? removable.reduce((sum, row) => sum + (Number.isFinite(row.size_mb) ? row.size_mb : 0), 0) : null,
     },
@@ -115,6 +117,7 @@ export function renderPreview(report) {
       row.branch || (row.state === 'missing' ? 'missing' : 'detached'),
       row.idle ? `idle ${row.idle}` : null,
       row.declared?.label,
+      row.recorded?.tip_current ? `recorded in ${row.recorded.item || 'the plan'}` : null,
       Number.isFinite(row.size_mb) ? `${row.size_mb} MB` : null,
     ].filter(Boolean);
     lines.push(`  ${tilde(row.path)}`);
@@ -123,7 +126,7 @@ export function renderPreview(report) {
   }
   lines.push('');
   lines.push(`  ${t.remove} remove now · ${t.land_plan} land plan first · ${t.record} record first · ${t.keep} keep · ${t.prune} prune · ${t.unread} unread`);
-  lines.push(`  ${t.removable_after_steps} removable once their steps are done · ${t.landed_by_content} landed by content (squash or rebase) · ${t.undeclared} undeclared`
+  lines.push(`  ${t.removable_after_steps} removable once their steps are done · ${t.landed_by_content} landed by content (squash or rebase) · ${t.landed_by_passages} plan text already on the base · ${t.recorded} recorded in the plan · ${t.undeclared} undeclared`
     + (t.removable_mb !== null ? ` · ${t.removable_mb} MB in removable worktrees` : ''));
   lines.push(`  Kept as active: worked in within ${report.active_hours} h. Re-run before acting; other sessions change these.`);
   return lines.join('\n');

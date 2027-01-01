@@ -28,7 +28,11 @@ import { editSummaryPaths } from './edit-paths.js';
 import { parseWorktrees } from './worktree-review.mjs';
 import { declarationState, worktreeCensus } from './worktree-declaration.js';
 
-const PLAN_FILES = ['roadmap.toml', 'roadmap.json'];
+// The archive is plan too: closed items and their receipts live there, and a
+// branch that only edits it is still a plan edit the default branch has not seen.
+const PLAN_FILES = ['roadmap.toml', 'roadmap.archive.toml', 'roadmap.json'];
+// A passage shorter than this is too common to prove anything by being present.
+const MIN_PASSAGE = 12;
 
 // Ignored entries a build or an install recreates. Anything else that Git
 // ignores (captures, screenshots, test receipts, data pulls) dies with the
@@ -216,16 +220,111 @@ function irreplaceableIgnored(root, rebuildable) {
 
 function planState(root, base) {
   const changed = git(root, ['diff', '--name-only', `${base}...HEAD`, '--', ...PLAN_FILES]).split('\n').filter(Boolean);
-  if (!changed.length) return { files: [], pending: 0 };
+  if (!changed.length) return { files: [], pending: 0, only: false };
   // `git cherry` marks commits whose patch is not on the base. A plan edit
   // counts as landed only when every commit that carries it is.
   let pending = 0;
+  let only = true; // every unlanded commit touches nothing but plan files
   for (const line of git(root, ['cherry', base, 'HEAD']).split('\n')) {
     if (!line.startsWith('+ ')) continue;
-    const files = git(root, ['diff-tree', '--no-commit-id', '--name-only', '-r', line.slice(2).trim()]).split('\n');
+    const files = git(root, ['diff-tree', '--no-commit-id', '--name-only', '-r', line.slice(2).trim()]).split('\n').filter(Boolean);
     if (files.some((file) => PLAN_FILES.includes(file))) pending += 1;
+    if (!files.every((file) => PLAN_FILES.includes(file))) only = false;
   }
-  return { files: changed, pending };
+  return { files: changed, pending, only };
+}
+
+// One read of the plan per repository and commit, not one per worktree: the
+// plan runs past a megabyte and a repository can have fifty worktrees.
+const planTextCache = new Map();
+function planText(root, ref) {
+  const sha = tryGit(root, ['rev-parse', '--verify', `${ref}^{commit}`]) || ref;
+  const key = `${tryGit(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']) || root}:${sha}`;
+  if (!planTextCache.has(key)) {
+    const parts = PLAN_FILES.map((file) => { try { return git(root, ['show', `${sha}:${file}`]); } catch { return ''; } });
+    planTextCache.set(key, parts.join('\n'));
+  }
+  return planTextCache.get(key);
+}
+
+/** What a changed line adds: the part between the prefix and suffix it shares with the line it replaced. */
+function insertedPart(before, after) {
+  let start = 0;
+  while (start < before.length && start < after.length && before[start] === after[start]) start += 1;
+  let end = 0;
+  while (end < before.length - start && end < after.length - start
+    && before[before.length - 1 - end] === after[after.length - 1 - end]) end += 1;
+  return after.slice(start, after.length - end);
+}
+
+/**
+ * The passages a branch adds to the plan, and how many of them the base
+ * already holds word for word.
+ *
+ * This is for the case neither `git cherry` nor the merge check can see: the
+ * branch added a paragraph to a long notes line, and the base has since
+ * reworded that same line. The patch no longer matches and the merge
+ * conflicts, yet the paragraph is there. It was found by hand on 2027-01-01,
+ * on two mavericks branches.
+ *
+ * A changed line contributes only the part it inserted; when that part is too
+ * short to mean anything, the whole new line must be present. Deletions prove
+ * nothing either way and are not counted.
+ */
+export function addedPassages(root, base) {
+  const baseText = planText(root, base);
+  const diff = git(root, ['diff', '-U0', '--no-color', `${base}...HEAD`, '--', ...PLAN_FILES]);
+  const passages = [];
+  let minus = [];
+  let plus = [];
+  const flush = () => {
+    plus.forEach((line, i) => {
+      if (!line.trim()) return;
+      const inserted = i < minus.length ? insertedPart(minus[i], line) : line;
+      passages.push(inserted.trim().length >= MIN_PASSAGE ? inserted : line);
+    });
+    minus = []; plus = [];
+  };
+  for (const line of diff.split('\n')) {
+    if (line.startsWith('@@') || line.startsWith('diff ')) { flush(); continue; }
+    if (line.startsWith('+++') || line.startsWith('---')) continue;
+    if (line.startsWith('-')) minus.push(line.slice(1));
+    else if (line.startsWith('+')) plus.push(line.slice(1));
+  }
+  flush();
+  const missing = passages.filter((passage) => !baseText.includes(passage));
+  return { total: passages.length, missing: missing.length, sample: missing[0] ? missing[0].trim().slice(0, 80) : null };
+}
+
+/**
+ * Whether the plan on the base already names this branch, and at this tip.
+ * Sessions record unlanded work by writing "branch <name> at <sha>" into the
+ * owning item; a row whose branch is named at its current tip has nothing left
+ * to record. Returns { item, tip_current } or null when the branch is not named.
+ */
+export function recordedInPlan(root, base, branch, head) {
+  if (!branch || !head) return null;
+  const text = planText(root, base);
+  if (!text.includes(branch)) return null;
+  let item = null;
+  let found = null;
+  for (const line of text.split('\n')) {
+    const header = line.match(/^\[\[?item\.(?:"([^"]+)"|([A-Za-z0-9_-]+))/);
+    if (header) item = header[1] || header[2];
+    let at = line.indexOf(branch);
+    while (at >= 0) {
+      // feat/x must not match inside feat/x-more or other/feat/x.
+      const before = at > 0 ? line[at - 1] : ' ';
+      const after = line[at + branch.length] ?? ' ';
+      if (!/[A-Za-z0-9_\/-]/.test(before) && !/[A-Za-z0-9_\/-]/.test(after)) {
+        const current = (line.match(/\b[0-9a-f]{7,40}\b/g) || []).some((sha) => head.startsWith(sha));
+        if (current) return { item, tip_current: true };
+        if (!found) found = { item, tip_current: false };
+      }
+      at = line.indexOf(branch, at + 1);
+    }
+  }
+  return found;
 }
 
 /**
@@ -299,12 +398,21 @@ export function inspectWorktree(root, { rebuildable = REBUILDABLE, cwds = null, 
   if (facts.base) {
     facts.ahead = read('ahead', () => count(gitLine(root, ['rev-list', '--count', `${facts.base}..HEAD`])));
     facts.unique = read('unique', () => git(root, ['cherry', facts.base, 'HEAD']).split('\n').filter((l) => l.startsWith('+ ')).length);
-    const plan = read('plan', () => planState(root, facts.base), { files: [], pending: null });
+    const plan = read('plan', () => planState(root, facts.base), { files: [], pending: null, only: false });
     facts.plan_files = plan.files;
     facts.plan_pending = plan.pending;
     // Only worth asking when commits look unique: it is the squash-merge case.
     facts.landed_by_content = facts.unique > 0 ? read('content', () => landedByContent(root, facts.base), false) : false;
     if (facts.landed_by_content) { facts.unique_before_content = facts.unique; facts.unique = 0; facts.plan_pending = 0; }
+    // Plan edits the base reworded: present passage by passage, though no patch or merge shows it.
+    facts.landed_by_passages = false;
+    if (facts.plan_pending > 0) {
+      facts.plan_passages = read('passages', () => addedPassages(root, facts.base), { total: 0, missing: 0, sample: null });
+      if (facts.plan_passages.total > 0 && facts.plan_passages.missing === 0) {
+        facts.plan_pending = 0;
+        if (plan.only) { facts.landed_by_passages = true; facts.unique_before_content = facts.unique; facts.unique = 0; }
+      }
+    }
     // Read from the whole message, not Git's trailer parser: a Roadmap-Item
     // line followed by a blank line and a Co-Authored-By is not a trailer to
     // Git, and commits written that way are common here.
@@ -312,7 +420,7 @@ export function inspectWorktree(root, { rebuildable = REBUILDABLE, cwds = null, 
       [...git(root, ['log', `${facts.base}..HEAD`, '--format=%B']).matchAll(/^Roadmap-Item:\s*(\S+)/gm)].map((m) => m[1].split('#')[0]),
     )], []);
   } else {
-    Object.assign(facts, { ahead: null, unique: null, plan_files: [], plan_pending: null, trailers: [], landed_by_content: false });
+    Object.assign(facts, { ahead: null, unique: null, plan_files: [], plan_pending: null, trailers: [], landed_by_content: false, landed_by_passages: false });
   }
 
   // Pushed means the remote holds this exact tip. "stale" is a remote branch
@@ -320,6 +428,10 @@ export function inspectWorktree(root, { rebuildable = REBUILDABLE, cwds = null, 
   const remoteTip = facts.branch ? tryGit(root, ['rev-parse', '-q', '--verify', `refs/remotes/origin/${facts.branch}`]) : null;
   const fullHead = tryGit(root, ['rev-parse', 'HEAD']);
   facts.pushed = !remoteTip ? 'no' : (remoteTip === fullHead ? 'yes' : 'stale');
+  // Unlanded work that the plan already points at needs no second record.
+  facts.recorded = facts.base && facts.unique > 0
+    ? read('recorded', () => recordedInPlan(root, facts.base, facts.branch, fullHead), null)
+    : null;
 
   // What the worktree was made for (worktree-new.js writes it). Kept apart from
   // the disposition: an undeclared worktree is still settled by the same rules.
@@ -371,19 +483,21 @@ export function disposition(facts) {
   if (facts.plan_pending > 0) {
     steps.push({
       action: 'LAND PLAN',
-      reason: `${plural(facts.plan_pending, 'commit')} change${facts.plan_pending === 1 ? 's' : ''} ${facts.plan_files.join(', ')} and ${facts.plan_pending === 1 ? 'is' : 'are'} not on ${facts.base}: land the plan edit there as its own docs(roadmap) commit`,
+      reason: `${plural(facts.plan_pending, 'commit')} change${facts.plan_pending === 1 ? 's' : ''} ${facts.plan_files.join(', ')} and ${facts.plan_pending === 1 ? 'is' : 'are'} not on ${facts.base}${facts.plan_passages?.sample ? ` (not found there: "${facts.plan_passages.sample}")` : ''}: land the plan edit there as its own docs(roadmap) commit`,
     });
   }
-  if (facts.unique > 0) {
+  const recordedHere = Boolean(facts.recorded?.tip_current);
+  if (facts.unique > 0 && !recordedHere) {
     const where = facts.branch ? `${facts.branch} @ ${facts.head}` : `detached @ ${facts.head}`;
     const declaredItem = facts.declared?.declaration?.kind === 'item' ? facts.declared.declaration.item : null;
     const items = facts.trailers.length ? facts.trailers : (declaredItem ? [declaredItem] : []);
     const item = items.length
       ? `name it in ${items.join(', ')}`
       : 'no Roadmap-Item trailer and no declared item: name the owning item, or say dropped or waiting and why';
+    const stale = facts.recorded ? `${facts.recorded.item || 'the plan'} names this branch at an older tip; update it to ${facts.head}. ` : '';
     steps.push({
       action: 'RECORD',
-      reason: `${plural(facts.unique, 'commit')} not on ${facts.base} (${where}, ${facts.pushed === 'yes' ? 'pushed' : facts.pushed === 'stale' ? 'remote is behind' : 'this disk only'}): ${item}`,
+      reason: `${plural(facts.unique, 'commit')} not on ${facts.base} (${where}, ${facts.pushed === 'yes' ? 'pushed' : facts.pushed === 'stale' ? 'remote is behind' : 'this disk only'}): ${stale}${item}`,
     });
   }
   const removable = blockers.length === 0;
@@ -391,7 +505,11 @@ export function disposition(facts) {
     const n = facts.unique_before_content;
     const why = facts.landed_by_content
       ? `clean, and the content of its ${n === 1 ? 'commit is' : `${n} commits is`} already on ${facts.base} (a squash or rebase merge)`
-      : 'clean, nothing unique';
+      : facts.landed_by_passages
+        ? `clean, and every passage its ${plural(n, 'plan commit')} added is already on ${facts.base}, reworded there`
+        : recordedHere
+          ? `clean, and its ${plural(facts.unique, 'commit')} not on ${facts.base} ${facts.unique === 1 ? 'is' : 'are'} recorded in ${facts.recorded.item || 'the plan'} at this tip`
+          : 'clean, nothing unique';
     // A detached head has no branch to keep; it is only removable here because nothing on it is unique.
     const after = facts.detached ? 'detached, so no branch remains' : 'the branch is kept';
     steps.push({ action: 'REMOVE', reason: steps.length ? `then git worktree remove; ${after}` : `${why}: git worktree remove; ${after}` });
@@ -488,6 +606,7 @@ export function renderReport(report) {
       row.modified === null ? 'status unread' : (row.modified || row.untracked ? `${row.modified} modified, ${row.untracked} untracked` : 'clean'),
       row.unique === null ? null : `${plural(row.unique, 'commit')} not on ${row.base}`,
       row.unique ? `pushed: ${row.pushed}` : null,
+      row.recorded?.tip_current ? `recorded in ${row.recorded.item || 'the plan'}` : null,
     ].filter(Boolean);
     lines.push(`    ${bits.join(' · ')}`);
     if (!row.owned) lines.push(`    ${plural(row.events, 'event')}, no commit or edit from this session: leave it alone`);
