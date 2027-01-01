@@ -160,8 +160,9 @@ timeout; follow workspace fallback rules. Browser/GPU and Mac-specific checks
 stay local. No MCP browser testing: use the checked-in harness and visual review.
 `tests/private/` is optional and cannot be a fresh-clone prerequisite.
 
-Keep one task worktree under the workspace's managed directory; dependencies
-may link only to the canonical checkout. Preserve original commits, commit
+Keep one task worktree under the workspace's managed directory, created with
+`scripts/worktree-new.js` (`--item <id>`, or `--scratch --expires <when>`);
+dependencies may link only to the canonical checkout. Preserve original commits, commit
 scoped work, and remove the clean tree after landing. Do not publish or install
 without the task's authorization. Reconcile the owning roadmap at wrapup where
 one exists; Roadmaip intent, Cartographer history, Muriel design evaluation and

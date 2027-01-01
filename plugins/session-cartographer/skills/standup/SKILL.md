@@ -176,6 +176,12 @@ UNCLAIMED — tracked files changed in the window that no logged session edited
   logging session would have claimed the file. A mention is evidence, not
   authorship — report it as "mentioned by".
 
+- **WORKTREES** appears when the project's repo has linked worktrees nobody
+  declared (made with raw `git worktree add`), or scratch worktrees past their
+  date. An expired scratch worktree is any session's to settle at `/wrapup`;
+  an undeclared one belongs to whoever made it until it is declared with
+  `worktree-new.js --adopt`.
+
 Lead with SILENT when it appears: it is usually why UNCLAIMED is not empty, and
 while it lasts every other section undercounts that provider.
 

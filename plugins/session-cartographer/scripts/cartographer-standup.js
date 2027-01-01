@@ -41,6 +41,7 @@ import { homedir } from 'os';
 import { isNonProject, nonProjectNames } from './non-projects.js';
 import { HOUR, fmtAge, readTail, COMMIT_RE, eventFiles, contentionKey, unmappedWorktrees } from './contention.js';
 import { isResolved } from './sentinels.js';
+import { worktreeCensus } from './worktree-declaration.js';
 import { liveClaims } from './work-claims.js';
 import { localGates } from './gate-lock.js';
 import { pendingCounts } from './mailbox-store.js';
@@ -389,6 +390,12 @@ function scopeRepo() {
   return top(process.cwd());
 }
 const repo = rosterOnly ? null : scopeRepo();
+// Worktrees of the scoped repository that nobody declared, and scratch ones
+// past their date. Both are work no session will settle unless it is told.
+let worktreeDeclarations = null;
+if (repo) {
+  try { worktreeDeclarations = worktreeCensus(repo, { now: new Date(now) }); } catch { worktreeDeclarations = null; }
+}
 const claimed = new Set();
 for (const sess of sessions.values()) for (const key of sess.files.keys()) claimed.add(key);
 const unclaimed = repo ? unclaimedChanges({ repo, sinceMs, claimed, keyOf: contentionKey }) : [];
@@ -500,6 +507,11 @@ if (asJson) {
         parents: agyParents,
       },
     },
+    worktree_declarations: worktreeDeclarations ? {
+      repo: worktreeDeclarations.repo, ...worktreeDeclarations.totals,
+      undeclared_paths: worktreeDeclarations.rows.filter((r) => r.status === 'undeclared').map((r) => r.path),
+      expired_paths: worktreeDeclarations.rows.filter((r) => r.expired).map((r) => r.path),
+    } : null,
     unclaimed_changes: rosterOnly ? null : unclaimed.map((u) => ({
       path: u.rel, repo, changed: new Date(u.mtimeMs).toISOString(),
       named_in_command: u.command ? { id: u.command.id, provider: u.command.provider, at: new Date(u.command.t).toISOString() } : null,
@@ -655,6 +667,21 @@ if (unclaimed.length) {
     out.push(`  ${u.rel}   changed ${fmtAge(now - u.mtimeMs)} ago${by}`);
   }
   if (unclaimed.length > 10) out.push(`  … ${unclaimed.length - 10} more`);
+}
+
+if (worktreeDeclarations && (worktreeDeclarations.totals.undeclared || worktreeDeclarations.totals.expired)) {
+  const t = worktreeDeclarations.totals;
+  const list = (rows) => {
+    const names = rows.slice(0, 4).map((r) => r.path.split('/').pop());
+    return names.join(', ') + (rows.length > 4 ? `, … ${rows.length - 4} more` : '');
+  };
+  const undeclared = worktreeDeclarations.rows.filter((r) => r.status === 'undeclared');
+  const expired = worktreeDeclarations.rows.filter((r) => r.expired);
+  out.push('');
+  out.push(`WORKTREES — ${worktreeDeclarations.repo.split('/').pop()} · ${t.worktrees} linked · ${t.item} for an item · ${t.scratch} scratch · ${t.managed} tool-managed`);
+  if (undeclared.length) out.push(`  ${undeclared.length} undeclared (made with raw git worktree add): ${list(undeclared)}`);
+  if (expired.length) out.push(`  ${expired.length} scratch past ${expired.length === 1 ? 'its' : 'their'} date, any session may settle ${expired.length === 1 ? 'it' : 'them'}: ${list(expired)}`);
+  out.push('  Declare one with worktree-new.js --adopt <path>; settle with session-worktrees.js.');
 }
 
 // A silent miss and a clean result print identically, so say what was not

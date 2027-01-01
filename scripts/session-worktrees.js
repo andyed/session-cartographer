@@ -26,6 +26,7 @@ import { fileURLToPath } from 'url';
 import { isResolved } from './sentinels.js';
 import { editSummaryPaths } from './edit-paths.js';
 import { parseWorktrees } from './worktree-review.mjs';
+import { declarationState, worktreeCensus } from './worktree-declaration.js';
 
 const PLAN_FILES = ['roadmap.toml', 'roadmap.json'];
 
@@ -153,6 +154,24 @@ function defaultRef(repo) {
   return null;
 }
 
+/**
+ * The ref that stands for the plan of record. Normally the remote default
+ * branch. When the local default branch is strictly ahead of it (commits
+ * landed and not yet pushed), the local branch is used, so work already merged
+ * on this machine is not reported as unlanded. A local branch that is behind
+ * or has diverged is not trusted: a stale local main was 197 commits behind in
+ * one repository, and everything looked unmerged against it.
+ */
+function planOfRecord(repo) {
+  const remote = defaultRef(repo);
+  if (!remote || !remote.startsWith('origin/')) return remote;
+  const local = remote.slice('origin/'.length);
+  if (!tryGit(repo, ['rev-parse', '-q', '--verify', `refs/heads/${local}^{commit}`])) return remote;
+  const ahead = count(tryGit(repo, ['rev-list', '--count', `${remote}..${local}`]));
+  const behind = count(tryGit(repo, ['rev-list', '--count', `${local}..${remote}`]));
+  return ahead !== null && behind === 0 && ahead > 0 ? local : remote;
+}
+
 /** Paths with a process sitting in them, from one lsof call. Null when unreadable. */
 export function processCwds(skipPids = [process.pid, process.ppid]) {
   try {
@@ -214,7 +233,7 @@ function planState(root, base) {
  * read is left null and named in `unread`, so a disposition is never drawn
  * from a value that was not measured.
  */
-export function inspectWorktree(root, { rebuildable = REBUILDABLE, cwds = null, selfCwd = process.cwd() } = {}) {
+export function inspectWorktree(root, { rebuildable = REBUILDABLE, cwds = null, selfCwd = process.cwd(), now = new Date() } = {}) {
   const facts = { path: root, unread: [] };
   const read = (label, fn, fallback = null) => {
     try { return fn(); } catch { facts.unread.push(label); return fallback; }
@@ -229,7 +248,7 @@ export function inspectWorktree(root, { rebuildable = REBUILDABLE, cwds = null, 
   facts.detached = Boolean(entry.detached) || !facts.branch;
   facts.locked = entry.locked === undefined ? false : (entry.locked === true ? 'locked' : String(entry.locked));
   facts.head = read('head', () => gitLine(root, ['rev-parse', '--short', 'HEAD']));
-  facts.base = canonical ? defaultRef(canonical) : null;
+  facts.base = canonical ? planOfRecord(canonical) : null;
   if (!facts.base) facts.unread.push('default_branch');
 
   const dirty = read('status', () => dirtyCounts(root), { modified: null, untracked: null });
@@ -243,8 +262,11 @@ export function inspectWorktree(root, { rebuildable = REBUILDABLE, cwds = null, 
     const plan = read('plan', () => planState(root, facts.base), { files: [], pending: null });
     facts.plan_files = plan.files;
     facts.plan_pending = plan.pending;
+    // Read from the whole message, not Git's trailer parser: a Roadmap-Item
+    // line followed by a blank line and a Co-Authored-By is not a trailer to
+    // Git, and commits written that way are common here.
     facts.trailers = read('trailers', () => [...new Set(
-      git(root, ['log', `${facts.base}..HEAD`, '--format=%(trailers:key=Roadmap-Item,valueonly)']).split('\n').map((l) => l.trim()).filter(Boolean),
+      [...git(root, ['log', `${facts.base}..HEAD`, '--format=%B']).matchAll(/^Roadmap-Item:\s*(\S+)/gm)].map((m) => m[1].split('#')[0]),
     )], []);
   } else {
     Object.assign(facts, { ahead: null, unique: null, plan_files: [], plan_pending: null, trailers: [] });
@@ -256,6 +278,11 @@ export function inspectWorktree(root, { rebuildable = REBUILDABLE, cwds = null, 
   const fullHead = tryGit(root, ['rev-parse', 'HEAD']);
   facts.pushed = !remoteTip ? 'no' : (remoteTip === fullHead ? 'yes' : 'stale');
 
+  // What the worktree was made for (worktree-new.js writes it). Kept apart from
+  // the disposition: an undeclared worktree is still settled by the same rules.
+  const declared = declarationState(root, { locked: Boolean(facts.locked), now });
+  facts.declared = { status: declared.status, label: declared.label, expired: declared.expired, declaration: declared.declaration };
+
   facts.current = inside(real(selfCwd), root);
   facts.processes = cwds === null ? null : cwds.filter((dir) => inside(dir, root)).length;
   return facts;
@@ -263,7 +290,7 @@ export function inspectWorktree(root, { rebuildable = REBUILDABLE, cwds = null, 
 
 // --------------------------------------------------------------- disposition
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : /(s|x|ch|sh)$/.test(word) ? 'es' : 's'}`;
 
 /**
  * What a worktree needs before its session ends. Returns the ordered steps
@@ -305,9 +332,11 @@ export function disposition(facts) {
   }
   if (facts.unique > 0) {
     const where = facts.branch ? `${facts.branch} @ ${facts.head}` : `detached @ ${facts.head}`;
-    const item = facts.trailers.length
-      ? `name it in ${facts.trailers.join(', ')}`
-      : 'no Roadmap-Item trailer: name the owning item, or say dropped or waiting and why';
+    const declaredItem = facts.declared?.declaration?.kind === 'item' ? facts.declared.declaration.item : null;
+    const items = facts.trailers.length ? facts.trailers : (declaredItem ? [declaredItem] : []);
+    const item = items.length
+      ? `name it in ${items.join(', ')}`
+      : 'no Roadmap-Item trailer and no declared item: name the owning item, or say dropped or waiting and why';
     steps.push({
       action: 'RECORD',
       reason: `${plural(facts.unique, 'commit')} not on ${facts.base} (${where}, ${facts.pushed === 'yes' ? 'pushed' : facts.pushed === 'stale' ? 'remote is behind' : 'this disk only'}): ${item}`,
@@ -325,19 +354,40 @@ export function disposition(facts) {
  * committed in or edited) carry a disposition; visited and already-removed
  * rows are listed without one.
  */
-export function buildReport({ events, session = '', rebuildable = REBUILDABLE, cwds = processCwds(), selfCwd = process.cwd(), locate } = {}) {
+export function buildReport({ events, session = '', rebuildable = REBUILDABLE, cwds = processCwds(), selfCwd = process.cwd(), locate, now = new Date() } = {}) {
   const rows = [];
+  const repos = new Set();
   let mainCheckouts = 0;
   for (const evidence of sessionWorktreeEvidence(events || [], locate)) {
     const base = { ...evidence, roadmap_items: [...evidence.roadmap_items] };
     base.role = evidence.created ? 'created' : evidence.commits ? 'committed' : evidence.edits ? 'edited' : 'visited';
     if (evidence.gone) { rows.push({ ...base, path: evidence.root, state: 'gone', owned: false, steps: [], removable: false }); continue; }
-    const facts = inspectWorktree(evidence.root, { rebuildable, cwds, selfCwd });
+    const facts = inspectWorktree(evidence.root, { rebuildable, cwds, selfCwd, now });
+    if (facts.repo) repos.add(facts.repo);
     // The main checkout is the digest's `leaving` line, not a worktree to remove.
     if (facts.main_checkout) { mainCheckouts += 1; continue; }
+    // A scratch worktree past its date is anyone's to settle, so a session
+    // that only read in it owns the row too.
+    if (base.role === 'visited' && facts.declared.expired) base.role = 'expired scratch';
     const owned = base.role !== 'visited';
     const verdict = owned ? disposition(facts) : { steps: [], removable: false };
     rows.push({ ...base, ...facts, state: 'present', owned, ...verdict });
+  }
+  // Expired scratch worktrees in the repositories this session worked in, even
+  // ones it never entered: the expiry exists so that a session which never ran
+  // /wrapup does not leave its scratch behind for good.
+  const seen = new Set(rows.map((row) => row.path));
+  for (const repo of repos) {
+    let census;
+    try { census = worktreeCensus(repo, { now }); } catch { continue; }
+    for (const entry of census.rows) {
+      if (!entry.expired || seen.has(entry.path)) continue;
+      const facts = inspectWorktree(entry.path, { rebuildable, cwds, selfCwd, now });
+      rows.push({
+        root: entry.path, gone: false, events: 0, commits: 0, edits: 0, created: false, roadmap_items: [],
+        role: 'expired scratch', ...facts, state: 'present', owned: true, ...disposition(facts),
+      });
+    }
   }
   rows.sort((a, b) => Number(b.owned) - Number(a.owned) || a.path.localeCompare(b.path));
   const owned = rows.filter((row) => row.owned);
@@ -357,6 +407,8 @@ export function buildReport({ events, session = '', rebuildable = REBUILDABLE, c
       record: owned.filter((row) => has(row, 'RECORD')).length,
       keep: owned.filter((row) => has(row, 'KEEP')).length,
       unread: owned.filter((row) => has(row, 'UNREAD')).length,
+      undeclared: owned.filter((row) => row.declared?.status === 'undeclared').length,
+      expired_scratch: owned.filter((row) => row.declared?.expired).length,
     },
     rows,
   };
@@ -380,6 +432,7 @@ export function renderReport(report) {
     const bits = [
       `${row.repo_name || '?'} · ${row.branch || 'detached'} @ ${row.head || '?'}`,
       `${row.role}${row.current ? ', session is running here' : ''}`,
+      row.declared?.label,
       row.modified === null ? 'status unread' : (row.modified || row.untracked ? `${row.modified} modified, ${row.untracked} untracked` : 'clean'),
       row.unique === null ? null : `${plural(row.unique, 'commit')} not on ${row.base}`,
       row.unique ? `pushed: ${row.pushed}` : null,
@@ -387,10 +440,15 @@ export function renderReport(report) {
     lines.push(`    ${bits.join(' · ')}`);
     if (!row.owned) lines.push(`    ${plural(row.events, 'event')}, no commit or edit from this session: leave it alone`);
     for (const step of row.steps) lines.push(`    ${step.action}: ${step.reason}`);
+    if (row.owned && row.declared?.status === 'undeclared') {
+      lines.push('    Undeclared: it was made with raw git worktree add. If it stays, run worktree-new.js --adopt <path> with --item <id> or --scratch --expires <when>.');
+    }
+    if (row.declared?.expired) lines.push('    Its scratch date has passed: any session may settle it.');
     if (row.current && row.removable) lines.push('    Remove it from another directory once the session has left.');
   }
   lines.push('');
-  lines.push(`  ${t.remove} remove · ${t.land_plan} land plan · ${t.record} record · ${t.keep} keep · ${t.unread} unread`);
+  lines.push(`  ${t.remove} remove · ${t.land_plan} land plan · ${t.record} record · ${t.keep} keep · ${t.unread} unread`
+    + (t.undeclared ? ` · ${t.undeclared} undeclared` : '') + (t.expired_scratch ? ` · ${t.expired_scratch} past scratch date` : ''));
   lines.push('  Read-only: nothing was removed. Re-run before acting; other sessions change these.');
   return lines.join('\n');
 }

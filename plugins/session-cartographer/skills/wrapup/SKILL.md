@@ -123,6 +123,11 @@ Clean up what this session created, and nothing else. Several sessions share
 one machine, so another session's worktree, build output or cache is never
 yours to remove, however idle it looks.
 
+Create worktrees with `node "$ROOT/scripts/worktree-new.js"`, not raw
+`git worktree add`. It refuses without `--item <roadmap item id>` or
+`--scratch --expires <YYYY-MM-DD|Nd>`, and the table below shows what each
+worktree was declared for.
+
 Two sweeps are why this step is a table and not a reminder. On 2026-11-15, 49
 of 59 worktrees could not be removed under the old rule, which refused any
 branch with unpushed commits. On 2026-12-31 there were 158 across 31
@@ -161,6 +166,13 @@ the synthesis:
   not block removal once it is recorded. Pass `--rebuildable <name>` if the
   script blocks on a directory a build recreates.
 - **NOT YOURS** rows are worktrees the session only read in. Leave them alone.
+- **Undeclared** on a row means it was made with raw `git worktree add`. If it
+  stays after this session, declare it:
+  `node "$ROOT/scripts/worktree-new.js" --adopt <path> --item <id>` (or
+  `--scratch --expires <YYYY-MM-DD|Nd>`).
+- **Expired scratch** rows are worktrees whose scratch date has passed, in the
+  repositories you worked in. They are listed even if another session made
+  them: after the date, any session settles them by the same rules.
 - **UNREAD** means a git call failed. Inspect that worktree by hand; do not
   remove it on a guess.
 
