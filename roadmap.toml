@@ -2463,3 +2463,39 @@ ref = "mavericks 034c5bdf"
 note = "Acting on the mavericks preview, 2027-01-01, at Andy's word (\"Act on the seven\"): two stranded plan edits landed on mavericks origin/main through the release train (034c5bdf: the teahupoo-camera-read item and one spiral rider paragraph), six clean worktrees removed without force (54 to 48 listed), branches kept. Three gaps the run exposed, none fixed: (1) PLAN_FILES omits roadmap.archive.toml, so a branch whose only commit edits the archive read RECORD, not LAND PLAN; (2) when main has since reworded the same lines, both git cherry and the content check miss that the branch's text is already on main: two branches read as unlanded and were confirmed landed only by checking each added passage against origin/main by hand; (3) the table does not look in the plan for the branch, so two branches a peer session had already recorded in their items on 2026-12-31 (feat/holddown-camera at be4b5863, test/surf-diagnostics at 6d540c64) still read RECORD. Also: taking one side of a conflicted plan file whole (git checkout --ours) silently dropped a non-conflicting paragraph; git cherry-pick -X ours keeps it."
 at = 2027-01-01
 by = "agent"
+
+[[item.worktree-plan-evidence.receipt]]
+criterion = "archive"
+kind = "test"
+ref = "tests/unit/worktree-plan-evidence.test.js"
+note = "A branch whose only commit edits roadmap.archive.toml reads LAND PLAN, with the archive named in the reason. PLAN_FILES now lists it"
+result = "met"
+at = 2027-01-01
+by = "agent"
+
+[[item.worktree-plan-evidence.receipt]]
+criterion = "passages"
+kind = "commit"
+ref = "bb00ef1"
+note = "addedPassages in scripts/session-worktrees.js. The fixture first asserts the older checks fail (git cherry reports the commit unlanded, the merge check conflicts), then that the sentence is found on main and the row reads REMOVE; a branch whose sentence main never received stays LAND PLAN and names the missing text"
+result = "met"
+at = 2027-01-01
+by = "agent"
+
+[[item.worktree-plan-evidence.receipt]]
+criterion = "recorded"
+kind = "test"
+ref = "tests/unit/worktree-plan-evidence.test.js"
+note = "recordedInPlan: named at its tip reads REMOVE with the item and still counts its commit as unlanded; named at an older tip reads RECORD and says to update it; feat/named in the plan is not taken as a mention of feat/named-more. 24 of 24 across the four worktree test files, on cylon and BIGFU"
+result = "met"
+at = 2027-01-01
+by = "agent"
+
+[[item.worktree-plan-evidence.receipt]]
+criterion = "mavericks"
+kind = "session"
+ref = "76b2c515-d10a-4bf4-b65a-9c4754dadf16"
+note = "Re-run on mavericks 2027-01-01, 48 worktrees before and after: feat/holddown-camera reads recorded in hold-down-cam-pullback and test/surf-diagnostics recorded in lip-collapse, both now REMOVE; 6 worktrees in all read as recorded in the plan. Full table: ~/Documents/dev/worktree-preview-mavericks-2027-01-01.txt. Nothing removed by the run"
+result = "met"
+at = 2027-01-01
+by = "agent"
