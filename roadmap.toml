@@ -2026,6 +2026,7 @@ title = "A read-only table of every worktree in a repository, with the reason ea
 kind = "feature"
 spec = "competitive/agent-coordination/WORKTREES.md"
 relates = ["worktree-tools-competitive-read", "wrapup-worktree-dispositions", "worktree-declared-at-creation"]
+docs = ["scripts/worktree-preview.js", "scripts/session-worktrees.js"]
 asked = "Andy, 2026-12-31, after choosing \"Keep and borrow\" and learning Orca is not installed here: \"Build our preview\" (the option read: add a plan item and a read-only all-worktree table; nothing is removed)"
 notes = "Borrowed from the 2026-12-31 read of ten worktree tools: Orca's cleanup preview (a reason for every kept and removed row; locked, running and recently active worktrees block removal) and Worktrunk's and Treehouse's content-based merge detection, so a squash or rebase merge counts as landed. The wrapup table (session-worktrees.js) covers only the worktrees one session touched; this covers every linked worktree of a repository. It removes nothing. Not in this item: a scheduled pass, automatic removal, and the paused state."
 done_when = [
@@ -2406,3 +2407,39 @@ note = "Andy was shown the table and the recommendation and chose: \"Keep and bo
 result = "met"
 at = 2026-12-31
 by = "owner"
+
+[[item.worktree-cleanup-preview.receipt]]
+criterion = "all-rows"
+kind = "commit"
+ref = "c7210bc"
+note = "scripts/worktree-preview.js and its plugin mirror. tests/unit/worktree-preview.test.js: seven fixture worktrees give seven rows against git worktree list, each with a verdict and a reason, and the list is unchanged after the run. 6 of 6 on cylon and BIGFU"
+result = "met"
+at = 2026-12-31
+by = "agent"
+
+[[item.worktree-cleanup-preview.receipt]]
+criterion = "content-merge"
+kind = "test"
+ref = "tests/unit/worktree-preview.test.js"
+note = "A branch squashed onto main reads REMOVE while git cherry still reports its 2 commits as unique; an unmerged branch reads RECORD. landedByContent lives in session-worktrees.js, so the wrapup table uses it too. On mavericks it found 1 such worktree"
+result = "met"
+at = 2026-12-31
+by = "agent"
+
+[[item.worktree-cleanup-preview.receipt]]
+criterion = "blockers"
+kind = "test"
+ref = "tests/unit/worktree-preview.test.js"
+note = "Dirty, locked, tool-managed, process-occupied and recently active worktrees are kept with their reasons; a missing directory reads PRUNE. Recently active is read from the last reflog entry and last commit, not file times: the first mavericks run kept all 52 as active because a Git maintenance run had rewritten every reflog file that morning"
+result = "met"
+at = 2026-12-31
+by = "agent"
+
+[[item.worktree-cleanup-preview.receipt]]
+criterion = "mavericks"
+kind = "session"
+ref = "76b2c515-d10a-4bf4-b65a-9c4754dadf16"
+note = "Run on mavericks 2026-12-31, 52 linked worktrees before and after: 3 remove now, 2 land plan first, 2 record first, 45 keep (23 with uncommitted files, 20 worked in within 24 h, 6 with ignored files that cannot be rebuilt, 4 tool-managed, 2 detached with a commit no branch holds, 1 with a running process); 7 removable once their steps are done, 2,233 MB; 48 undeclared. Full table: ~/Documents/dev/worktree-preview-mavericks-2026-12-31.txt. Shown to Andy; nothing removed"
+result = "met"
+at = 2026-12-31
+by = "agent"
