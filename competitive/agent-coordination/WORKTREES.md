@@ -82,9 +82,10 @@ These are the reader's recommendations. None is decided.
 2. **Borrow Orca's cleanup design before writing more of our own.** A
    scheduled pass that re-checks each worktree before removing it, writes a
    reason for every kept and removed row, and treats pinned, locked, running,
-   open-PR and recently active worktrees as blockers. Orca's CLI is already
-   installed in this workspace; `orca workspace cleanup preview` can be tried
-   on a real repository without removing anything.
+   open-PR and recently active worktrees as blockers. Orca is not installed on
+   this machine (only its agent skills are, under `~/.agents/skills`), so
+   `orca workspace cleanup preview` has not been tried; checked 2026-12-31:
+   no `orca` on PATH, no app, no running process.
 3. **Borrow content-based merge detection** from Worktrunk or Treehouse, so a
    squash merge stops reading as unlanded work in the wrapup table.
 4. **Borrow the paused state** from Claude Squad and Vibe Kanban: remove the
