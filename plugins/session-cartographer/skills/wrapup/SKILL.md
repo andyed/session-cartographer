@@ -62,7 +62,8 @@ without a roadmap; do not create one just to satisfy this step.
   a release commitment or store availability. Keep unscheduled work in the
   backlog; never invent a release assignment or convert a tentative decision
   into an accepted one.
-- When a plan change is only on a feature branch, make that explicit. Reconcile
+- When a plan change is only on a feature branch, make that explicit. For the
+  worktrees this session owns, Step 0.75's table marks these LAND PLAN. Reconcile
   it into the owning plan when supported and within scope, or leave a named
   unresolved item with branch/commit and the remaining decision. Do not merge
   implementation branches just to make their features visible. Resolve
@@ -116,48 +117,76 @@ If the script prints no messages for a session that had a conversation, the
 transcript format has changed: say so, and account from the conversation,
 marked unverified.
 
-## Step 0.75: Leave the disk as you found it
+## Step 0.75: Settle every worktree this session used
 
-Clean up what this session created, and nothing else. The digest's `leaving`
-lines are the starting list. Several sessions share one machine, so another
-session's worktree, build output or cache is never yours to remove, however idle
-it looks.
+Clean up what this session created, and nothing else. Several sessions share
+one machine, so another session's worktree, build output or cache is never
+yours to remove, however idle it looks.
 
-A sweep on 2026-11-15 found why this step exists. Of 59 worktrees, 49 could not
-be removed, nearly all because they held commits that were never pushed, so the
-branch existed only on that disk. Release build staging had grown to 30 GB
-because nobody ran the documented prune after an upload.
+Two sweeps are why this step is a table and not a reminder. On 2026-11-15, 49
+of 59 worktrees could not be removed under the old rule, which refused any
+branch with unpushed commits. On 2026-12-31 there were 158 across 31
+repositories: about 40% were finished work nobody had removed, and the rest
+held commits that never reached the default branch. 43 of those 90 branches
+changed the roadmap, so the plan of record never saw the edits.
 
-1. **Push or record.** For each branch this session committed to, run
-   `git rev-list --count HEAD --not --remotes`. If it is not 0, push when the
-   session is authorized to push. Otherwise add an `unresolved[]` item that names
-   the branch and why it stays local: "Push feat/x (3 commits, this machine
-   only) once the copy is approved".
-2. **Remove worktrees this session made and has finished with**, such as an
-   agent's scratch worktree or a side-task checkout. Remove one only if all of
-   these hold:
-   - `git status --porcelain` is empty;
-   - it has no commits that aren't on a remote;
-   - no process has its cwd inside (`lsof -d cwd`);
-   - `git worktree list --porcelain` does not mark it `locked`;
-   - every untracked or ignored file is rebuildable (`node_modules` next to a
-     `package.json`, `dist/` from a build script).
+List the worktrees this session created, committed in or edited:
 
-   Then run `git worktree remove <path>`; the branch is kept. Captures,
-   screenshots and `test-results/` receipts are not rebuildable. Copy them
-   somewhere durable first, or keep the worktree. Use `--force` only after that
-   check passes. Leave alone the worktree the session is still running in, but
-   say in the hand-off whether it is safe to remove.
-3. **Prune build output the project's docs say to prune**, for example a release
+```bash
+node "$ROOT/scripts/session-worktrees.js"     # --session <id> for another session
+```
+
+**Show the table to the user verbatim.** It is read-only and removes nothing.
+Every owned row names what it needs, in order. Finish each row before writing
+the synthesis:
+
+- **LAND PLAN.** Commits on the branch change `roadmap.toml` or `roadmap.json`
+  and are not on the default branch. Land the plan edit there now as its own
+  `docs(roadmap)` commit (cherry-pick the plan commit, or re-apply the edit if
+  it shares a commit with code). Do not merge the implementation to get it
+  there. This is the Step 0.5 rule applied to a branch you own.
+- **RECORD.** The branch has commits that are not on the default branch. Merge
+  it if the work is done and merging is yours to do. Otherwise the owning
+  roadmap item must name the branch and its tip, in `notes` or a receipt, and
+  say what it is waiting for. Work with no item, or work you are dropping,
+  becomes an `unresolved[]` entry that names the branch, the tip and the
+  reason: "Dropped feat/x @ 1a2b3c4: the approach lost to feat/y".
+- **KEEP.** Something in the directory would be lost: uncommitted files, a
+  lock, a running process, a detached head, or ignored files that cannot be
+  rebuilt (captures, screenshots, `test-results/`). Commit the work, move the
+  files somewhere durable, or name a branch, then run the script again. A row
+  that stays KEEP is an `unresolved[]` entry with its reason.
+- **REMOVE.** Run `git worktree remove <path>` from the main checkout. Never
+  use `--force`. The branch is kept, so an unpushed or unmerged branch does
+  not block removal once it is recorded. Pass `--rebuildable <name>` if the
+  script blocks on a directory a build recreates.
+- **NOT YOURS** rows are worktrees the session only read in. Leave them alone.
+- **UNREAD** means a git call failed. Inspect that worktree by hand; do not
+  remove it on a guess.
+
+A row marked "session is running here" is settled like any other, but removed
+from another directory after the session has left; say so in the hand-off.
+
+If the script exits 1, no events were logged for the session: run
+`git worktree list` in each repository you worked in and settle the ones you
+made by the same rules, marked unverified.
+
+Then the rest of the disk:
+
+1. **Push or record.** For each branch this session committed to in a main
+   checkout, run `git rev-list --count HEAD --not --remotes`. If it is not 0,
+   push when the session is authorized to push. Otherwise add an
+   `unresolved[]` item that names the branch and why it stays local.
+2. **Prune build output the project's docs say to prune**, for example a release
    staging prune once an upload has finished. Leave output whose upload or
    publication you can't confirm.
-4. **Check free space.** Run `df -k "$HOME"`. Below
+3. **Check free space.** Run `df -k "$HOME"`. Below
    `CARTOGRAPHER_DISK_WARN_GIB` (default 50 GiB), give the figure in the
    synthesis and add an `unresolved[]` item: "Free disk is 31 GiB; reclaim
    before the next build".
 
-Report what was removed and what was kept, with the reason. A kept worktree that
-holds unpushed work is an `unresolved[]` item, not a footnote.
+Report each row's outcome: removed, plan landed (the commit), recorded (the
+item), or kept (the reason).
 
 ## What to capture: the debrief
 
