@@ -2266,3 +2266,39 @@ note = "Decide on pointbreak/curl-promotions reached the conversation. The app d
 result = "met"
 at = 2026-12-30
 by = "agent"
+
+[[item.wrapup-worktree-dispositions.receipt]]
+criterion = "rows"
+kind = "commit"
+ref = "3306b59"
+note = "scripts/session-worktrees.js and its plugin mirror. tests/unit/session-worktrees.test.js builds a repository with eight worktrees (landed, plan edit, dirty, detached, locked, ignored captures, visited, removed) and checks the row count against git worktree list: 6 of 6 pass on cylon and on BIGFU"
+result = "met"
+at = 2026-12-31
+by = "agent"
+
+[[item.wrapup-worktree-dispositions.receipt]]
+criterion = "dispositions"
+kind = "test"
+ref = "tests/unit/session-worktrees.test.js"
+note = "Each owned fixture row gets the disposition its state calls for (1 remove, 1 land plan, 2 record, 4 keep); a plan edit cherry-picked to the default branch is not asked for again; unread git state yields UNREAD, never a guess"
+result = "met"
+at = 2026-12-31
+by = "agent"
+
+[[item.wrapup-worktree-dispositions.receipt]]
+criterion = "wrapup-step"
+kind = "commit"
+ref = "3306b59"
+note = "Step 0.75 of plugins/session-cartographer/skills/wrapup/SKILL.md runs the script and settles each row. Written, not yet run in a real /wrapup, and the installed plugin does not have it until the next install"
+result = "partial"
+at = 2026-12-31
+by = "agent"
+
+[[item.wrapup-worktree-dispositions.receipt]]
+criterion = "used"
+kind = "session"
+ref = "47be5523-3622-4c4a-8d13-5ee2fce4a1c1"
+note = "Run against that session on 2026-12-31: 3 worktrees on disk (antheia-nine and antheia-rc owned, antheia-cool visited) and 1 already removed, the same 3 and 1 that a jq pass over the session's cwds resolved with git. Both owned rows read KEEP then RECORD. Full suite on BIGFU timed out at 1500 s with 23 failures in files this change does not touch; six of those files pass on cylon at the same commit (78 of 79, none failing)"
+result = "met"
+at = 2026-12-31
+by = "agent"
