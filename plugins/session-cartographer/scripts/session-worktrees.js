@@ -229,6 +229,46 @@ function planState(root, base) {
 }
 
 /**
+ * Whether everything the branch adds is already in the base, however it got
+ * there. Merging HEAD into the base and getting the base's own tree back means
+ * the branch contributes nothing new, which is what a squash or rebase merge
+ * leaves behind: commits that `git cherry` still calls unique, content that
+ * has landed. Borrowed from Worktrunk and Treehouse (competitive/
+ * agent-coordination/WORKTREES.md). A conflict means it cannot be shown, so
+ * the answer is no. `merge-tree --write-tree` touches no ref, index or file;
+ * it may add unreferenced tree objects, which Git collects later.
+ */
+export function landedByContent(root, base) {
+  let merged;
+  try { merged = gitLine(root, ['merge-tree', '--write-tree', base, 'HEAD']).split('\n')[0]; } catch { return false; }
+  const baseTree = tryGit(root, ['rev-parse', `${base}^{tree}`]);
+  return Boolean(baseTree) && merged === baseTree;
+}
+
+/**
+ * When the worktree was last worked in, as epoch milliseconds: the later of
+ * its last commit and its last reflog entry (a commit, checkout, reset or
+ * rebase made in this worktree).
+ *
+ * File times are deliberately not used. On 2026-12-31 every mavericks worktree
+ * read as active because a Git maintenance run had rewritten each reflog file
+ * that morning, and any tool's `git status` rewrites the index. The entry's
+ * own timestamp survives both. Editing a file without committing does not
+ * move this, so dirty state is judged separately.
+ */
+export function lastActivity(root) {
+  const times = [];
+  const commit = count(tryGit(root, ['log', '-1', '--format=%ct']));
+  if (commit !== null) times.push(commit * 1000);
+  // %gd with --date=unix prints HEAD@{<seconds>}.
+  const entry = tryGit(root, ['reflog', 'show', '-1', '--date=unix', '--format=%gd', 'HEAD']);
+  const seconds = count((entry || '').match(/@\{(\d+)\}/)?.[1]);
+  if (seconds !== null) times.push(seconds * 1000);
+  const finite = times.filter(Number.isFinite);
+  return finite.length ? Math.max(...finite) : null;
+}
+
+/**
  * Live state of one linked worktree. Every field that a git call failed to
  * read is left null and named in `unread`, so a disposition is never drawn
  * from a value that was not measured.
@@ -262,6 +302,9 @@ export function inspectWorktree(root, { rebuildable = REBUILDABLE, cwds = null, 
     const plan = read('plan', () => planState(root, facts.base), { files: [], pending: null });
     facts.plan_files = plan.files;
     facts.plan_pending = plan.pending;
+    // Only worth asking when commits look unique: it is the squash-merge case.
+    facts.landed_by_content = facts.unique > 0 ? read('content', () => landedByContent(root, facts.base), false) : false;
+    if (facts.landed_by_content) { facts.unique_before_content = facts.unique; facts.unique = 0; facts.plan_pending = 0; }
     // Read from the whole message, not Git's trailer parser: a Roadmap-Item
     // line followed by a blank line and a Co-Authored-By is not a trailer to
     // Git, and commits written that way are common here.
@@ -269,7 +312,7 @@ export function inspectWorktree(root, { rebuildable = REBUILDABLE, cwds = null, 
       [...git(root, ['log', `${facts.base}..HEAD`, '--format=%B']).matchAll(/^Roadmap-Item:\s*(\S+)/gm)].map((m) => m[1].split('#')[0]),
     )], []);
   } else {
-    Object.assign(facts, { ahead: null, unique: null, plan_files: [], plan_pending: null, trailers: [] });
+    Object.assign(facts, { ahead: null, unique: null, plan_files: [], plan_pending: null, trailers: [], landed_by_content: false });
   }
 
   // Pushed means the remote holds this exact tip. "stale" is a remote branch
@@ -283,6 +326,7 @@ export function inspectWorktree(root, { rebuildable = REBUILDABLE, cwds = null, 
   const declared = declarationState(root, { locked: Boolean(facts.locked), now });
   facts.declared = { status: declared.status, label: declared.label, expired: declared.expired, declaration: declared.declaration };
 
+  facts.last_activity = lastActivity(root);
   facts.current = inside(real(selfCwd), root);
   facts.processes = cwds === null ? null : cwds.filter((dir) => inside(dir, root)).length;
   return facts;
@@ -343,7 +387,15 @@ export function disposition(facts) {
     });
   }
   const removable = blockers.length === 0;
-  if (removable) steps.push({ action: 'REMOVE', reason: steps.length ? 'then git worktree remove; the branch is kept' : 'clean, nothing unique: git worktree remove; the branch is kept' });
+  if (removable) {
+    const n = facts.unique_before_content;
+    const why = facts.landed_by_content
+      ? `clean, and the content of its ${n === 1 ? 'commit is' : `${n} commits is`} already on ${facts.base} (a squash or rebase merge)`
+      : 'clean, nothing unique';
+    // A detached head has no branch to keep; it is only removable here because nothing on it is unique.
+    const after = facts.detached ? 'detached, so no branch remains' : 'the branch is kept';
+    steps.push({ action: 'REMOVE', reason: steps.length ? `then git worktree remove; ${after}` : `${why}: git worktree remove; ${after}` });
+  }
   return { steps, removable };
 }
 
