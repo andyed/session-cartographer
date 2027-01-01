@@ -1980,6 +1980,20 @@ done_when = [
   { id = "log-only-week", text = "For one week the hook only records what it would have refused. Every entry is labelled right or wrong before it is switched on." },
 ]
 
+[item.wrapup-worktree-dispositions]
+title = "/wrapup lists the session's worktrees and ends each one as removed, plan landed, recorded in its item, or kept with a reason"
+kind = "feature"
+relates = ["wrapup-feedback-accounting", "shared-checkout-write-guard", "fold-worktree-cwds-into-their-parent"]
+asked = "Andy, 2026-12-31, after a sweep of 158 linked worktrees across 31 repositories: \"can we strengthen our wrapup carto code to be more diligent on worktree cleanup, aligned with roadmaip updates\""
+docs = ["scripts/session-worktrees.js", "plugins/session-cartographer/skills/wrapup/SKILL.md"]
+notes = "The 2026-12-31 sweep (receipts: ~/Documents/dev/worktree-cleanup-2026-12-31.md and -branches.tsv) found 158 linked worktrees: 30 clean on a merged branch, 32 on a merged branch with uncommitted files, about 96 with commits not on the default branch, about 10 of those pushed. 43 of 90 unmerged branches change roadmap.toml and 9 change nothing else, so plan edits sat on branches the plan of record never read. Wrapup Step 0.75 was prose and refused to remove a worktree whose branch had unpushed commits; on these repositories branches are rarely pushed, so almost nothing qualified (49 of 59 on 2026-11-15). Removing a clean worktree keeps its branch, so that condition was stricter than the risk. Andy also asked, same day: \"i'm wondering if we need to require a roadmaip entry to create a worktree!\" The agent's recommendation, not yet accepted by Andy: a declaration at creation (a roadmap item id, or scratch with an expiry) plus this exit rule at wrapup, not a hard item gate, because scratch and study worktrees have no honest item and an item-backed worktree strands just as easily. The creation-time declaration is not part of this item. Found on the way: roadmaip branch-review compares against local main, which was 197 commits behind origin in mavericks, so every branch printed the same diff."
+done_when = [
+  { id = "rows", text = "A read-only script lists the worktrees a session created, committed in or edited, one row each, with dirty counts, lock, detached head, commits not on the origin default branch, pushed state, ignored files that cannot be rebuilt, Roadmap-Item trailers and whether the branch's plan edits are on the default branch" },
+  { id = "dispositions", text = "Every row carries one required disposition: remove, land plan, record, or keep, with the reason" },
+  { id = "wrapup-step", text = "/wrapup Step 0.75 runs the script, shows its table and ends each row as removed, plan landed, recorded in the owning item, or kept with a reason" },
+  { id = "used", text = "The script run against a real session that left worktrees shows a table whose row count matches an independent count" },
+]
+
 [item.project-foundational-state-at-start]
 title = "A session starts knowing the project's foundational state: what is shipped on each platform and what release is next"
 kind = "feature"
