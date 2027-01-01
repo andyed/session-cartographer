@@ -35,3 +35,47 @@ cohort = "all"
 [buckets]
 cohort = "all"
 gaps_cohort = "others"
+
+[checklist.worktrees]
+title = "What is each agent worktree for, and when is it done?"
+cohort = "worktree-tools"
+
+[cohort.worktree-tools]
+title = "Tools that manage Git worktrees for coding agents, including Cartographer"
+tags = ["worktree-tools"]
+self = "include"
+
+[cohort.worktree-tools-others]
+title = "Other tools that manage Git worktrees for coding agents"
+tags = ["worktree-tools"]
+self = "exclude"
+
+[claim.wt-purpose]
+capability = "wt-purpose"
+answers = ["yes"]
+cohort = "worktree-tools-others"
+
+[claim.wt-plan-link]
+capability = "wt-plan-link"
+answers = ["yes"]
+cohort = "worktree-tools-others"
+
+[claim.wt-expiry]
+capability = "wt-expiry"
+answers = ["yes", "partial"]
+cohort = "worktree-tools-others"
+
+[claim.wt-finished]
+capability = "wt-finished"
+answers = ["yes"]
+cohort = "worktree-tools-others"
+
+[claim.wt-unmerged-guard]
+capability = "wt-unmerged-guard"
+answers = ["yes"]
+cohort = "worktree-tools-others"
+
+[claim.wt-owner]
+capability = "wt-owner"
+answers = ["yes"]
+cohort = "worktree-tools-others"

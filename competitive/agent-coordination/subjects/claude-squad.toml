@@ -1,0 +1,29 @@
+# A Go terminal app that runs several AI coding agents in tmux sessions, each in its own Git worktree and branch.
+# 9039 stars, last push 2026-12-31, AGPL-3.0 (GitHub API, 2026-12-31).
+name = "Claude Squad"
+aka = ["smtg-ai/claude-squad"]
+home = "https://github.com/smtg-ai/claude-squad"
+tags = ["worktree-tools"]
+
+# Read by a subagent through the GitHub API at the pinned commit; nothing was run.
+# Every citation below was then re-fetched and its quote matched at those lines.
+# Not verified: Runtime behaviour: source was read, nothing was run.
+# Not verified: GitHub code search was almost entirely rate-limited (HTTP 403); the 'no' answers rest on grepping every non-test .go file and README.md at the pinned sha.
+# Not verified: The web/ directory, install scripts and test files were not searched.
+[[read]]
+checklist = "worktrees"
+on = 2026-12-31
+by = "Claude"
+basis = "code"
+ref = "c8164c6117803cedbd13ffc4d4fc45ce76eaf8e0"
+report = "competitive/agent-coordination/WORKTREES.md"
+[read.obs]
+wt-purpose = { a = "no", at = "app/app.go:327-332", quote = "msg.instance.Prompt = \"\"", qual = "The initial prompt is sent to the agent and then cleared, and the saved record (session/storage.go:11-35) has no prompt, task or description field. Only the user-typed session title, which also names the branch, persists." }
+wt-plan-link = { a = "no", qual = "Searched all 39 non-test Go files and README for issue, ticket, task, 'gh pr', pull/; no work-item link found. The saved record holds only session, repo, branch and base-commit fields." }
+wt-expiry = { a = "no", qual = "Searched the same files for expir*, ttl, max_age/maxAge, stale, time.Since; no worktree age limit found. created_at is saved (session/storage.go:18), but no use of it as a limit was found." }
+wt-finished = { a = "no", qual = "Searched the same files for merged, unmerged, 'gh pr', pull/, task; nothing checks merge, PR or task state. The submit action only commits, pushes and opens the branch in a browser." }
+wt-unmerged-guard = { a = "partial", at = "session/git/worktree_ops.go:115-138", quote = "if _, err := g.runGitCommand(g.repoPath, \"branch\", \"-D\", g.branchName); err != nil {", qual = "Kill shows only a generic 'Kill session?' confirmation (app/app.go:713-715), then force-removes the worktree and runs branch -D without checking for dirty files or unmerged commits; a branch that existed before the session is kept, but its uncommitted files are still lost. Checkout/pause is the safe route: it auto-commits dirty work, removes the worktree and keeps the branch (session/instance.go:460-489)." }
+wt-stale-report = { a = "no", qual = "Searched for stale, abandon*, orphan*, merged, time.Since; no such listing found. Orphan checks run only inside pause and resume of one session; the normal list shows session status, including paused." }
+wt-owner = { a = "yes", at = "session/storage.go:10-35", quote = "SessionName      string `json:\"session_name\"`", qual = "Each saved session embeds its one worktree, plus the agent program command. It does not record a human user or the agent's own conversation id." }
+
+# Beyond the checklist: Pausing removes the worktree directory but keeps the branch and session record, and resuming recreates the worktree, so parked work does not need a directory on disk. `reset` has no confirmation in its handler: it deletes every directory under the tool's shared worktrees folder and force-deletes matching branches (main.go:80-115, session/git/worktree_ops.go:170-236).

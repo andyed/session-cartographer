@@ -2,7 +2,7 @@ name = "Session Cartographer"
 aka = ["Session Carto", "Carto", "andyed/session-cartographer"]
 home = "https://github.com/andyed/session-cartographer"
 self = true
-tags = ["source", "session-history"]
+tags = ["source", "session-history", "worktree-tools"]
 
 [[read]]
 checklist = "coordination"
@@ -43,3 +43,21 @@ budget = { a = "no", at = "scripts/wrapup-shadow.js:94-98", quote = "'--max-budg
 hiring = { a = "no", at = "scripts/cartographer-mcp.js:1385-1434", quote = "handler: toolSnapshot", qual = "The additional show and snapshot tools do not manage hiring." }
 contention = { a = "yes", state = "shipped", at = "scripts/cartographer-standup.js:462-470", quote = "worktree_split: new Set" }
 recall-use = { a = "yes", state = "shipped", at = "scripts/recall-join.js:268-276", quote = "pairKey(row.call_id, row.event_id)" }
+
+# Our own worktree handling, read on local main the day it was written. Nothing here is in a
+# release: the plugin runs it from the local marketplace mirror, so every positive answer is "main".
+[[read]]
+checklist = "worktrees"
+on = 2026-12-31
+by = "Claude"
+basis = "code"
+ref = "4a3f832d1e5d8a8d5bfe4d616b83c3c8dbba017f"
+report = "competitive/agent-coordination/WORKTREES.md"
+[read.obs]
+wt-purpose = { a = "yes", state = "main", at = "scripts/worktree-new.js:105-105", quote = "return { kind: 'item', item: full, plan, ...base };", qual = "worktree-new.js refuses to create a worktree without a roadmap item or scratch with an expiry, and stores the declaration in the worktree's git directory. A worktree made with raw git worktree add has none and is reported as undeclared.", item = "session-cartographer/worktree-declared-at-creation" }
+wt-plan-link = { a = "partial", state = "main", at = "scripts/worktree-new.js:102-102", quote = "if (!planHasItem(plan, itemId)) {", qual = "The worktree names a roadmap item that must exist in the plan. The item does not point back by itself: wrapup asks the agent to write the branch and tip into the item.", item = "session-cartographer/worktree-declared-at-creation" }
+wt-expiry = { a = "yes", state = "main", at = "scripts/worktree-declaration.js:120-120", quote = "if (declaration.kind === 'scratch') state.expired = localDate(now) > declaration.expires;", qual = "A stored date, for scratch worktrees only. Past it the worktree is listed for any session to settle; nothing removes it automatically. An item worktree has no expiry.", item = "session-cartographer/worktree-declared-at-creation" }
+wt-finished = { a = "partial", state = "main", at = "scripts/session-worktrees.js:345-345", quote = "const removable = blockers.length === 0;", qual = "The wrapup table reports a worktree as REMOVE when nothing in it is unique or unsaved. It covers only worktrees the running session touched and expired scratch ones, runs only at wrapup, and removes nothing.", item = "session-cartographer/wrapup-worktree-dispositions" }
+wt-unmerged-guard = { a = "yes", state = "main", at = "scripts/session-worktrees.js:6-6", quote = "Read-only: it never removes, merges or writes anything. /wrapup Step 0.75", qual = "The script removes nothing. The wrapup step tells the agent to use git worktree remove without --force, which keeps the branch and refuses a dirty tree; that part is an instruction, not code.", item = "session-cartographer/wrapup-worktree-dispositions" }
+wt-stale-report = { a = "partial", state = "main", at = "scripts/session-worktrees.js:384-384", quote = "if (!entry.expired || seen.has(entry.path)) continue;", qual = "Lists the session's own worktrees with a disposition, expired scratch worktrees in the repositories it worked in, and undeclared ones in standup. It has no age or merged filter over every worktree of every repository.", item = "session-cartographer/wrapup-worktree-dispositions" }
+wt-owner = { a = "yes", state = "main", at = "scripts/worktree-new.js:87-87", quote = "session: isResolved(session) ? session : null,", qual = "The declaration stores the creating session id when one resolves. Separately, the event log ties commits and edits in a worktree to a session.", item = "session-cartographer/worktree-declared-at-creation" }

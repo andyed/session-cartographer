@@ -1,0 +1,29 @@
+# A Bash tool (`git gtr`) that creates, sets up, opens and cleans up Git worktrees and starts an editor or AI tool in them.
+# 1822 stars, last push 2026-12-20, Apache-2.0 (GitHub API, 2026-12-31).
+name = "git-worktree-runner"
+aka = ["coderabbitai/git-worktree-runner"]
+home = "https://github.com/coderabbitai/git-worktree-runner"
+tags = ["worktree-tools"]
+
+# Read by a subagent through the GitHub API at the pinned commit; nothing was run.
+# Every citation below was then re-fetched and its quote matched at those lines.
+# Not verified: GitHub code search returned empty results, then was rate-limited (HTTP 403); searches were done by grepping files fetched at the pinned sha.
+# Not verified: Nothing was run; Git's refusal on dirty worktrees is Git's own behaviour, not code in this repo.
+# Not verified: What the native `gh pr checkout --worktree` path writes to branch config was not checked.
+[[read]]
+checklist = "worktrees"
+on = 2026-12-31
+by = "Claude"
+basis = "code"
+ref = "326183aba787c33de5d1c1a56aa844e3c4be24ea"
+report = "competitive/agent-coordination/WORKTREES.md"
+[read.obs]
+wt-purpose = { a = "no", qual = "The full option list for `gtr new` (lib/commands/create.sh:96-111) has no description, task or note field, and `gtr list` outputs only path, branch and status. Searched lib, bin and adapters for: description, purpose, issue, ticket, session." }
+wt-plan-link = { a = "partial", at = "lib/commands/pr.sh:432-458", quote = "branch_merge_ref=\"refs/pull/$pr_number/head\"", qual = "Pull requests only: `gtr pr N` creates a worktree and sets branch tracking config so `gh` can find the PR. The PR number is kept only when the refs/pull form is used. No issue or task link found (searched issue, ticket)." }
+wt-expiry = { a = "no", qual = "Searched lib, bin and adapters for: expir, ttl, older than, max age, mtime. `gtr clean` (lib/commands/clean.sh, read in full) has no age option." }
+wt-finished = { a = "yes", at = "lib/provider.sh:387-441", quote = "gh_args=(pr list --head \"$branch\" --state \"$pr_state\" --limit 1000)", qual = "Only when the user runs `gtr clean --merged` and/or `--closed`: it asks `gh` or `glab` for a merged or closed PR/MR whose head commit equals the worktree's commit, then removes the worktree after a prompt. A branch merged without a PR is not detected." }
+wt-unmerged-guard = { a = "yes", at = "lib/core.sh:1183-1199", quote = "if remove_output=$(git worktree remove \"${force_args[@]}\" \"$worktree_path\" 2>&1); then", qual = "`gtr rm` relies on Git's own refusal for dirty or untracked files unless `--force`, and keeps the branch by default. With `--delete-branch` it runs `git branch -D` after a prompt (none with `--yes`) and does not check for unmerged commits except in the dry-run preview." }
+wt-stale-report = { a = "partial", at = "lib/commands/clean.sh:283-287", quote = "log_info \"[dry-run] Would remove: $branch ($dir); branch retained\"", qual = "`gtr clean --merged --closed --dry-run` lists matching worktrees without removing them. Partial because only PR/MR state is tested: no age or active-session check. Plain `gtr list` shows no staleness." }
+wt-owner = { a = "no", qual = "Searched lib, bin and adapters for: session, owner, created_by, author. The AI launcher only changes directory and starts the tool (adapters/ai/claude.sh:42-62, lib/commands/ai.sh:42-50), recording nothing." }
+
+# Beyond the checklist: PR cleanup always keeps the local branch, even with `--force` (lib/commands/clean.sh:194-199). It rechecks the checkout's identity and commit after the pre-remove hook before removing. `gtr clean` offers to unlock and prune locked entries whose directory is gone, citing crashed agent sessions as the cause (lib/commands/clean.sh:70-124).

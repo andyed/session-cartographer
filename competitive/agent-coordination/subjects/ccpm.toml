@@ -1,0 +1,29 @@
+# An agent skill (Markdown instructions plus Bash scripts) that turns a product spec into an epic and GitHub issues, then has parallel agents work in one worktree per epic.
+# 8527 stars, last push 2026-11-04, MIT (GitHub API, 2026-12-31).
+name = "ccpm"
+aka = ["automazeio/ccpm"]
+home = "https://github.com/automazeio/ccpm"
+tags = ["worktree-tools"]
+
+# Read by a subagent through the GitHub API at the pinned commit; nothing was run.
+# Every citation below was then re-fetched and its quote matched at those lines.
+# Some answers rest on the repository's docs, not code; the qual says which.
+# Not verified: Nothing was run; most of the lifecycle is prompt instructions, so whether an agent follows each step cannot be established from source.
+# Not verified: plan.md, structure.md, SKILL.md, README.md, the database guide and several scripts were only keyword-searched, not read in full.
+[[read]]
+checklist = "worktrees"
+on = 2026-12-31
+by = "Claude"
+basis = "code"
+ref = "0bcfabb516913b6d484f20a8c9e449fae8e0c0ee"
+report = "competitive/agent-coordination/WORKTREES.md"
+[read.obs]
+wt-purpose = { a = "yes", at = "skill/ccpm/references/execute.md:134-146", quote = "1. Read full task from: .claude/epics/<epic>/<N>.md", qual = "The reason lives in the epic and task files, which agents are told to read back; it is found through the shared epic name, not stored on the worktree itself." }
+wt-plan-link = { a = "partial", at = "skill/ccpm/references/sync.md:112-120", quote = "git worktree add ../epic-<name> -b epic/<name>", qual = "The tie is a naming convention: epic <name>, branch epic/<name>, folder ../epic-<name>. The epic file stores its GitHub issue URL, but its schema has no worktree or branch field (skill/ccpm/references/conventions.md:44-55). The worktree is per epic, not per issue." }
+wt-expiry = { a = "no", qual = "Searched every .md, .sh and .json file for: worktree, stale, expir, abandon, orphan, prune. Expiry appears only for optional Neon database branches, never for Git worktrees." }
+wt-finished = { a = "partial", at = "skill/ccpm/references/sync.md:215-254", quote = "Update epic.md frontmatter: `status: completed`.", qual = "When the user asks to merge an epic, the instructions merge, remove the worktree, archive the epic and mark it completed. Nothing detects by itself that a branch or PR was merged and then reports the worktree as finished." }
+wt-unmerged-guard = { a = "yes", at = "skill/ccpm/references/sync.md:219-243", quote = "- Check for uncommitted changes in the worktree — block if dirty.", qual = "Removal follows the merge and uses plain `git worktree remove` and `git branch -d`, which Git itself refuses for dirty trees and unmerged branches; --force is banned (skill/ccpm/references/conventions.md:144). The dirty check is an instruction to the agent, not enforced by a script." }
+wt-stale-report = { a = "no", qual = "Searched every .md, .sh and .json file for: worktree, stale, abandon, orphan, merged, prune. status.sh, standup.sh and epic-status.sh report PRDs, epics and tasks, not worktrees." }
+wt-owner = { a = "partial", at = "skill/ccpm/references/execute.md:155-171", quote = "gh issue edit <N> --add-assignee @me --add-label \"in-progress\"", qual = "Records the GitHub assignee on the issue and active work streams in execution files, not an owner of the worktree. No agent or session id is recorded (searched: session, agent id, owner, assignee)." }
+
+# Beyond the checklist: One worktree is shared by all agents on an epic, so isolation inside it relies on assigned file scopes, frequent commits and conflicts_with fields. There is no described path for abandoning an epic without merging it.

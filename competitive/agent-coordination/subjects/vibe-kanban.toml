@@ -1,0 +1,30 @@
+# A kanban board and workspace app that runs coding agents, each in its own Git worktree and branch; its README says the product is sunsetting.
+# 29131 stars, last push 2026-12-05, Apache-2.0 (GitHub API, 2026-12-31).
+name = "Vibe Kanban"
+aka = ["BloopAI/vibe-kanban"]
+home = "https://github.com/BloopAI/vibe-kanban"
+tags = ["worktree-tools"]
+
+# Read by a subagent through the GitHub API at the pinned commit; nothing was run.
+# Every citation below was then re-fetched and its quote matched at those lines.
+# Not verified: Nothing was run; behaviour is read from source only.
+# Not verified: Whether the web UI always links the workspace to the issue after create-and-start.
+# Not verified: Whether the remote/cloud issue features still work given the sunset notice.
+# Not verified: GitHub code search was rate-limited at times, so the stale-report search is not exhaustive.
+[[read]]
+checklist = "worktrees"
+on = 2026-12-31
+by = "Claude"
+basis = "code"
+ref = "09576b3e6589abe3ee11d090fc1abd506bc39272"
+report = "competitive/agent-coordination/WORKTREES.md"
+[read.obs]
+wt-purpose = { a = "yes", at = "crates/db/src/models/workspace.rs:437-461", quote = "pub async fn get_first_user_message(", qual = "The reason is the workspace name plus the first agent prompt, read back from the stored execution action. There is no separate 'why' field. create-and-start rejects an empty prompt, but the plain create route accepts a workspace with only an optional name." }
+wt-plan-link = { a = "yes", at = "crates/api-types/src/workspace.rs:8-21", quote = "pub issue_id: Option<Uuid>,", qual = "Optional, and only through the remote/cloud service: the remote workspace record holds both issue_id and local_workspace_id, so issue and workspace can be looked up from each other. The local row's old task_id is written as NULL on create." }
+wt-expiry = { a = "yes", at = "crates/db/src/models/workspace.rs:252-309", quote = "/// Uses standard cleanup (72 hours) for non-archived workspaces.", qual = "A fixed idle limit, not a per-worktree date: 72 hours since last update or process completion, 1 hour once archived, skipped while a process is running. Swept every 30 minutes (crates/local-deployment/src/container.rs:275-319); the DISABLE_WORKTREE_CLEANUP environment variable turns it off." }
+wt-finished = { a = "yes", at = "crates/services/src/services/pr_monitor.rs:157-163", quote = "// If this is a workspace PR and it was merged, try to archive", qual = "Polls open PRs every 60 seconds and archives the workspace once a PR merges and no others are open, unless pinned. A merge done inside the app also archives it. A PR closed without merging is recorded but does not itself trigger archiving." }
+wt-unmerged-guard = { a = "partial", at = "crates/worktree-manager/src/worktree_manager.rs:230-256", quote = "git_service.remove_worktree(git_repo_path, worktree_path, true)", qual = "Commits are kept by default because the branch stays; deleting it (git branch -D) is opt-in, and the dialog disables it while a PR is open. Uncommitted or untracked files are force-removed by both manual delete and automatic expiry, with only a generic 'cannot be undone' dialog on manual delete. Agent changes are auto-committed after a successful run, which reduces the exposure." }
+wt-stale-report = { a = "partial", at = "crates/server/src/routes/workspaces/workspace_summary.rs:26-54", quote = "pub pr_status: Option<MergeStatus>,", qual = "Lists archived workspaces (which includes auto-archived merged ones) with PR status and last-process time, without removing them. No dedicated stale or abandoned report was found; the expiry query feeds removal directly. Searched: stale, abandoned, stale worktree, find_expired_for_cleanup." }
+wt-owner = { a = "yes", at = "crates/db/src/models/session.rs:22-31", quote = "pub executor: Option<String>,", qual = "Each session row ties a workspace_id to the agent (executor) used, and a workspace can have several sessions. A human owner (owner_user_id) is recorded only on the remote record of a linked workspace." }
+
+# Beyond the checklist: Expiry removes only the directory: the workspace row and branch survive, the row is flagged worktree_deleted, and the worktree is recreated from the branch when next needed. On startup it also deletes any directory in its worktree base folder that has no database row. The docs say archiving keeps worktree files intact (docs/workspaces/managing-workspaces.mdx:47-49), but the code makes archived workspaces eligible for removal after 1 idle hour.

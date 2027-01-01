@@ -1,0 +1,29 @@
+# A TypeScript terminal app for running and switching between AI coding agent sessions across Git worktrees and projects.
+# 1295 stars, last push 2026-12-30, MIT (GitHub API, 2026-12-31).
+name = "CCManager"
+aka = ["kbwo/ccmanager"]
+home = "https://github.com/kbwo/ccmanager"
+tags = ["worktree-tools"]
+
+# Read by a subagent through the GitHub API at the pinned commit; nothing was run.
+# Every citation below was then re-fetched and its quote matched at those lines.
+# Not verified: Runtime behaviour: source was read, nothing was run.
+# Not verified: GitHub code search was rate-limited (HTTP 403) for owner, orphan and prune; covered by grepping source files at the pinned sha.
+# Not verified: Test files, stateDetector, autoApproval and e2e sources, plugins/ and .kiro/ were not grepped.
+[[read]]
+checklist = "worktrees"
+on = 2026-12-31
+by = "Claude"
+basis = "code"
+ref = "577dd5175be93e0add9e542896d1d8db377c8e6b"
+report = "competitive/agent-coordination/WORKTREES.md"
+[read.obs]
+wt-purpose = { a = "no", at = "src/services/sessionRestoreStore.ts:5-9", quote = "Only what is needed to launch the same command again is stored (which", qual = "A prompt can be entered at creation and used to generate the branch name, but it is not in the saved session record (fields at lines 31-58). The closest lasting traces are the branch name, an optional session name and the parent branch in git config." }
+wt-plan-link = { a = "no", qual = "Searched non-test src/ files (excluding stateDetector, autoApproval and e2e), README and docs/ for issue, ticket, task, 'gh pr', pull/; no work-item link found." }
+wt-expiry = { a = "no", qual = "Searched the same files for expir*, ttl, max_age/maxAge, stale; no worktree age limit found." }
+wt-finished = { a = "partial", at = "src/components/MergeWorktree.tsx:145-146", quote = "// Merge successful, check for uncommitted changes before asking about deletion", qual = "Only when the merge or rebase is run inside the tool: on success it offers to delete the source worktree and branch. No detection of merges or PRs completed elsewhere was found, and the merged state is not saved." }
+wt-unmerged-guard = { a = "partial", at = "src/components/DeleteConfirmation.tsx:34-52", quote = "hasUncommittedChanges(wt.path),", qual = "Uncommitted or untracked files trigger a warning that defaults to No, and the final confirmation defaults to Cancel. Commits not on another branch are not checked or mentioned: 'Delete the branches too' is preselected (line 23), and the service then runs worktree remove --force and branch -D (src/services/worktreeService.ts:1364-1397)." }
+wt-stale-report = { a = "partial", at = "src/components/DeleteWorktree.tsx:88-111", quote = "return lastModified ? formatRelativeDate(lastModified) : '-';", qual = "The delete screen lists worktrees with a last-modified age and can be cancelled, and the main menu shows which have sessions; nothing labels or filters any as stale or merged. The age comes only from the top-level directory's mtime (src/utils/worktreeUtils.ts:52-60)." }
+wt-owner = { a = "partial", at = "src/services/globalSessionOrchestrator.ts:103-116", quote = "worktreePath: session.worktreePath,", qual = "sessions.json links each open session to its worktree, with preset id, session name and the owning ccmanager process id, mainly for restore. The record is dropped when a session is killed or its command exits, and no creator is recorded on the worktree itself." }
+
+# Beyond the checklist: It saves each worktree's parent branch in per-worktree git config when that Git extension is enabled, and uses it for ahead/behind counts (src/utils/worktreeConfig.ts:127-160). Deleting a worktree first ends any sessions running in it, and the tool refuses to delete the main worktree or the one it is running from.

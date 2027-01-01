@@ -1,0 +1,32 @@
+# A desktop, mobile and CLI app that runs many coding agents in parallel, each normally in its own Git worktree.
+# 228577 stars, last push 2027-01-01, MIT (GitHub API, 2026-12-31).
+name = "Orca"
+aka = ["stablyai/orca"]
+home = "https://github.com/stablyai/orca"
+tags = ["worktree-tools"]
+
+# Read by a subagent through the GitHub API at the pinned commit; nothing was run.
+# Every citation below was then re-fetched and its quote matched at those lines.
+# Some answers rest on the repository's docs, not code; the qual says which.
+# Not verified: Nothing was run; all behaviour is read from source and docs.
+# Not verified: The desktop removal dialog and the Resource Manager list were not read in renderer code; those points rest on the docs page.
+# Not verified: Whether the desktop app (as opposed to mobile) shows an existing worktree on an issue or task page.
+# Not verified: Whether the initial --prompt text is saved anywhere linked to the worktree.
+# Not verified: Six later code searches for item-to-worktree links hit the code-search rate limit.
+[[read]]
+checklist = "worktrees"
+on = 2026-12-31
+by = "Claude"
+basis = "code"
+ref = "9c1001e12b51bc42a6c16f0dc7a913ad9e1a5751"
+report = "competitive/agent-coordination/WORKTREES.md"
+[read.obs]
+wt-purpose = { a = "yes", at = "src/cli/specs/worktree-set.ts:8-9", quote = "[--comment <text>] [--workspace-status <id>]", qual = "Persisted metadata holds a free-text comment, linked issue/PR/Linear/GitLab/Jira items and a board status (src/shared/worktree/meta-types.ts:53-76, 116-117). They are optional flags: a worktree can be created with only a name. The --prompt text was not seen stored as worktree metadata." }
+wt-plan-link = { a = "yes", at = "mobile/src/tasks/task-workspaces/task-workspaces.ts:72-96", quote = "/** The host's workspaces that name a task, with what the Tasks rows show. */", qual = "The link is stored on the worktree (linkedIssue, linkedLinearIssue, linkedItems). The item-to-worktree direction is computed by lookup: the mobile task page offers 'Open workspace' instead of 'Start workspace' when one exists (mobile/src/tasks/item-detail/start-workspace-bar.tsx:42-56). Linking is optional, and no write of a worktree reference into the external issue was found." }
+wt-expiry = { a = "partial", at = "src/shared/workspace-cleanup/workspace-cleanup-policy.ts:85-95", quote = "inactive: { enabled: false, afterDays: 30, action: 'delete' },", qual = "No expiry date is stored on a worktree. Host-wide or per-project rules can delete after N days since last activity (inactive 30, unchanged 1), but both age rules are off by default." }
+wt-finished = { a = "yes", at = "src/shared/workspace-cleanup/workspace-cleanup.ts:300-315", quote = "// A Git-proved squash or rebase is a merge even when no review was cached for the branch.", qual = "Detects merged branches or reviews, finished automation runs and released orchestration workers, and uses these as cleanup reasons. Automatic deletion of 'merged' is off by default; only the finished-bot-workspace rule is on by default. Merge evidence is read offline from local refs and cached PRs, so a merge can be missed." }
+wt-unmerged-guard = { a = "yes", at = "src/main/git/worktrees/removal/worktree-branch-removal.ts:153-196", quote = "branchDeleteOutcome: 'preserved',", qual = "Uncommitted or untracked files: refuses unless forced (src/main/git/worktrees/removal/worktree-removal-preflight.ts:167-170). Unmerged commits: removes the folder but keeps the branch; only a branch proved merged is deleted. CLI removal keeps the branch unless --delete-branch is passed. Force discards uncommitted files, and the docs describe an 'Always force delete' preference. Automatic cleanup keeps rows with uncommitted or unpushed work, but ignored files such as .env are not protected by default." }
+wt-stale-report = { a = "yes", at = "src/cli/specs/workspace-cleanup.ts:49-64", quote = "summary: 'Show what the cleanup rules would remove now, and why the rest stay',", qual = "`orca workspace cleanup preview` removes nothing, but it evaluates only enabled rules, so with merged/inactive rules off it will not flag those. The docs also describe a Resource Manager 'Clean up workspaces' list showing status, recent activity, Git state and linked review (docs/site/content/docs/model/worktrees.mdx:133-135)." }
+wt-owner = { a = "yes", at = "src/shared/worktree/types.ts:185-216", quote = "/** Bot chat session that created or took over this workspace, so it groups under that chat without a Dispatch. */", qual = "Separate optional fields record creator client or device, creating CLI terminal and agent, orchestration task and run, automation run, and owning bot plus chat session. Coverage depends on how the worktree was made; older rows and worktrees created outside Orca may have none." }
+
+# Beyond the checklist: Cleanup is scheduled (roughly hourly, up to 12 hours between runs), re-checks each workspace before removal, and keeps a run report with a reason for every kept or removed row. Pinned worktrees, Git-locked worktrees, running agents or terminals, open PRs and activity in the last hour all block automatic removal. Worktrees can also have parent/child lineage.

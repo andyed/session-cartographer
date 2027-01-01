@@ -1,0 +1,30 @@
+# A desktop app (Emdash Classic) that runs multiple coding agents in parallel, each task in its own Git worktree, locally or over SSH.
+# 6427 stars, last push 2026-12-31, Apache-2.0 (GitHub API, 2026-12-31).
+name = "Emdash Classic"
+aka = ["generalaction/emdash"]
+home = "https://github.com/generalaction/emdash"
+tags = ["worktree-tools"]
+
+# Read by a subagent through the GitHub API at the pinned commit; nothing was run.
+# Every citation below was then re-fetched and its quote matched at those lines.
+# Not verified: Nothing was run; behaviour is read from source only.
+# Not verified: The hosted docs at emdash.com were not read.
+# Not verified: The automations runtime in packages/core was not read for its own cleanup of run worktrees.
+# Not verified: GitHub code search was rate-limited at times, so the 'not found' results are not exhaustive.
+[[read]]
+checklist = "worktrees"
+on = 2026-12-31
+by = "Claude"
+basis = "code"
+ref = "847cd505147b9586a318df1698ad6ea233186f96"
+report = "competitive/agent-coordination/WORKTREES.md"
+[read.obs]
+wt-purpose = { a = "yes", at = "apps/emdash-desktop/src/core/services/app-db/node/schema.ts:153-181", quote = "linkedIssue: versionedJsonColumn(linkedIssue)('linked_issue'),", qual = "Recorded on the task that points at the worktree, not on the worktree: task name plus an optional issue snapshot (title, description, context). The initial prompt is also stored in the conversation config for PTY conversations. Adopted worktrees with no task have no recorded purpose." }
+wt-plan-link = { a = "yes", at = "apps/emdash-desktop/src/core/services/app-db/node/schema.ts:153-181", quote = "workspaceId: text('workspace_id'),", qual = "The task row holds both the workspace id and an optional linked issue (13 providers, including GitHub, Linear and Jira), and the Workspaces view looks up tasks per worktree. The task is the app's own item; no code writing a link back to the external tracker was seen, but that was not searched exhaustively." }
+wt-expiry = { a = "no", qual = "Searched expiresAt, retention, ttl, maxAge, stale worktree, auto-archive, and read the task-delete, archive, workspace-removal and deletion-sweep code. The workspace sweep only retries deletions already requested." }
+wt-finished = { a = "partial", at = "apps/emdash-desktop/src/core/services/pull-requests/browser/components/pr-status-icon.tsx:34-45", quote = "if (status === 'merged') {", qual = "Syncs PR state and shows a merged or closed badge on the task in the sidebar. No code was found that archives the task or removes the worktree on merge. Searched: merged, pr merged, auto-archive, archiveTask, statusChangedAt." }
+wt-unmerged-guard = { a = "partial", at = "packages/core/src/runtimes/workspace-registry/node/delete-worktree.ts:112-118", quote = "No dirty/unpushed", qual = "The host always runs git worktree remove --force; protection is a warning in the Delete task dialog covering uncommitted changes, unknown status and unpushed commits. Delete worktree is ticked by default. The branch is kept by default (deleteBranchByDefault: false), and if chosen is deleted with git branch -D. The check is for unpushed commits, not commits missing from the default branch." }
+wt-stale-report = { a = "partial", at = "apps/emdash-desktop/src/core/features/workspaces/api/browser/workspace-rows.ts:71-80", quote = "return row.hasActiveSessions ? 'active' : 'idle';", qual = "The Workspaces view lists every worktree with active/idle status, linked-task count, git stats and disk use, and flags missing paths or a 'Stale git record', all without removing anything. No merged-or-old filter was found. Searched: stale, stale worktree, abandoned." }
+wt-owner = { a = "yes", at = "apps/emdash-desktop/src/core/services/app-db/node/schema.ts:413-445", quote = "provider: text('provider'),", qual = "Indirect: conversation rows record the agent provider, provider session id, task id and workspace path, so agent and worktree are joined through the task or path. The workspace row itself has no agent or user column, only origin (registered or adopted)." }
+
+# Beyond the checklist: Archiving a task stops its sessions but keeps the worktree so it can be restored. It removes a worktree only if the app created it and no other task uses it; adopted worktrees are merely detached on task delete. A failed removal is shown as 'Worktree not removed' for retry, and the Workspaces view can clean build artifacts separately from deleting the worktree.

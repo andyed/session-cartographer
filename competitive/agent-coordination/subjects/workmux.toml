@@ -1,0 +1,30 @@
+# A Rust CLI and dashboard that pairs each git worktree with a tmux (or similar) window and a coding agent, covering create, merge and remove.
+# 3146 stars, last push 2026-12-29, MIT (GitHub API, 2026-12-31).
+name = "workmux"
+aka = ["raine/workmux"]
+home = "https://github.com/raine/workmux"
+tags = ["worktree-tools"]
+
+# Read by a subagent through the GitHub API at the pinned commit; nothing was run.
+# Every citation below was then re-fetched and its quote matched at those lines.
+# Not verified: GitHub code search hit its rate limit after one query, so the 'no' answers rest on greps of selected files, not the whole repo.
+# Not verified: Nothing was run; behaviour is read from source only.
+# Not verified: The `workmux merge` cleanup path, jj workspaces and remote-workspace removal were not traced in full.
+# Not verified: Whether the sweep path re-checks for unmerged commits at removal time.
+[[read]]
+checklist = "worktrees"
+on = 2026-12-31
+by = "Claude"
+basis = "code"
+ref = "50102f0054ceda405d0238cb644c3cac6e991c5a"
+report = "competitive/agent-coordination/WORKTREES.md"
+[read.obs]
+wt-purpose = { a = "partial", at = "src/workflow/setup.rs:535-539", quote = "so the prompt is accessible inside container sandboxes", qual = "A prompt given to `add` is saved as .workmux/PROMPT-<branch>.md inside the worktree for the agent to read; no workmux code was found that reads that file back to explain the worktree. Agent state can hold the latest (not original) user prompt for sidebar display when configured (src/state/types.rs:152-155)." }
+wt-plan-link = { a = "partial", at = "src/gitlab.rs:184-190", quote = "&format!(\"branch.{branch}.workmux-gitlab-mr\"),", qual = "For a GitLab MR checked out with `add --pr`, the MR is stored in the branch's git config. For GitHub the PR is looked up and the issues it closes can be shown (src/github.rs:82-84). No link to an issue, ticket or plan entry set at creation, and no write-back to the work item, was found." }
+wt-expiry = { a = "no", qual = "Searched expir, ttl, max_age, older_than in the list, create, remove, cleanup, worktree and config code and the README. `stale_after` classifies agents (src/config.rs:27-28) and `reap-agents` exits old agent processes, not worktrees; `list` shows age only." }
+wt-finished = { a = "yes", at = "src/command/dashboard/app/worktrees.rs:662-681", quote = "// Determine reason: PR merged > PR closed > upstream gone > merged locally", qual = "The dashboard sweep flags these and removes the selected ones after confirmation. `rm --gone` acts on deleted upstream branches, and `list --pr` shows merged/closed state." }
+wt-unmerged-guard = { a = "partial", at = "src/command/remove.rs:258-287", quote = "\"Cannot remove worktrees with uncommitted changes. Use --force to override.\"", qual = "Named removal refuses uncommitted changes without --force and asks before deleting a branch with unmerged commits (the prompt can be turned off with confirm_unmerged_removal); --keep-branch keeps the branch. `rm --all` skips unmerged branches, but `rm --gone` does not apply the unmerged check (lines 478-480, 536)." }
+wt-stale-report = { a = "yes", at = "src/command/dashboard/app/worktrees.rs:640-698", quote = "/// Build the sweep candidate list and open the sweep modal.", qual = "The sweep modal lists merged, closed-PR and gone-upstream candidates with a reason and can be cancelled without removing anything. It is interactive and uses neither age nor missing sessions; the CLI `list` has no abandoned filter." }
+wt-owner = { a = "partial", at = "src/state/types.rs:171-175", quote = "/// Agent process that owns the pane. While it runs, status hooks from", qual = "Per-pane agent state records working directory, agent kind, agent session id and owning process, which ties a running agent to a worktree by path. It is keyed to the terminal pane, not the worktree; no record of who created the worktree was found." }
+
+# Beyond the checklist: Worktree metadata (window mode, attachment, base branch) lives in local git config, so it survives restarts, and `rename` migrates it. Removal from inside the worktree's own window is deferred to a detached worker, with a pending-cleanup record kept if deletion fails (docs).

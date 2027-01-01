@@ -52,3 +52,38 @@ q = "Do recent editing sessions appear together against a common file path acros
 checklist = "coordination"
 title = "Recall evidence"
 q = "Can I distinguish a retrieved result fetched for inspection from one explicitly marked used for the same query and result?"
+
+[capability.wt-purpose]
+checklist = "worktrees"
+title = "Why it exists"
+q = "Does the tool record why a worktree exists (a task, issue, prompt, note or description) somewhere it reads back later?"
+
+[capability.wt-plan-link]
+checklist = "worktrees"
+title = "Tied to a work item"
+q = "Is a worktree tied to a tracked work item (issue, task, ticket, plan entry) so that the item and the worktree or branch reference each other?"
+
+[capability.wt-expiry]
+checklist = "worktrees"
+title = "Expiry"
+q = "Does a worktree carry an expiry date or age limit after which the tool removes it or marks it removable?"
+
+[capability.wt-finished]
+checklist = "worktrees"
+title = "Knows when it is finished"
+q = "Does the tool itself detect or record that a worktree is finished (branch merged, PR merged or closed, task done) and act on or report that?"
+
+[capability.wt-unmerged-guard]
+checklist = "worktrees"
+title = "Protects unlanded work"
+q = "When removing a worktree with commits not on the default branch, or uncommitted or untracked files, is the work protected by default? Partial means only some cases."
+
+[capability.wt-stale-report]
+checklist = "worktrees"
+title = "Lists abandoned ones"
+q = "Can it list worktrees that look abandoned (merged, old, no active session) without removing them? Partial means only one of those signals."
+
+[capability.wt-owner]
+checklist = "worktrees"
+title = "Who made it"
+q = "Does it record which agent session, agent or user created or owns a worktree?"

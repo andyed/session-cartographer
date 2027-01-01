@@ -1,0 +1,30 @@
+# A Rust CLI (`wt`) that creates, lists, merges and removes Git worktrees, with plugins that connect it to Claude Code, Codex and other coding agents.
+# 13223 stars, last push 2027-01-01, Apache-2.0 (GitHub API, 2026-12-31).
+name = "Worktrunk"
+aka = ["max-sixty/worktrunk"]
+home = "https://github.com/max-sixty/worktrunk"
+tags = ["worktree-tools"]
+
+# Read by a subagent through the GitHub API at the pinned commit; nothing was run.
+# Every citation below was then re-fetched and its quote matched at those lines.
+# Some answers rest on the repository's docs, not code; the qual says which.
+# Not verified: GitHub code search was rate-limited (HTTP 403), so searches were done by grepping files fetched at the pinned sha; tests.rs files, src/testing, src/trace and tests/ were excluded.
+# Not verified: Nothing was run; the force-backup, process-reaping and untracked-file behaviour is taken from docs and code comments.
+# Not verified: Non-GitHub forge lookups (GitLab, Gitea, Azure) were not read for PR state filtering.
+[[read]]
+checklist = "worktrees"
+on = 2026-12-31
+by = "Claude"
+basis = "code"
+ref = "558341f6a58f6a49375cf92d737c425fc7bb8839"
+report = "competitive/agent-coordination/WORKTREES.md"
+[read.obs]
+wt-purpose = { a = "partial", at = "src/git/repository/config.rs:407-422", quote = "git-native `branch.<name>.description` — in `wt list` custom columns via", qual = "The tool can store per-branch vars and a short marker, and `wt list` can show them or the Git branch description in user-configured columns. Nothing asks for or fills in a purpose at creation; the user must write it. An optional LLM summary describes the diff, not the intent." }
+wt-plan-link = { a = "partial", at = "src/commands/worktree/switch.rs:1209-1215", quote = "let branch_merge_key = format!(\"branch.{}.merge\", branch);", qual = "Link is to pull/merge requests only: `wt switch pr:N` sets up branch tracking for the PR, and `wt list` looks up the branch's open PR for its CI column. Issue or ticket IDs are only a user-set value shown in a custom column (docs example `{{ vars.ticket }}`, src/cli/mod.rs:2289-2290). No write-back to the issue or ticket was found." }
+wt-expiry = { a = "no", qual = "Searched src, plugin hooks and dev/*.ts for: expir, TTL, max.age, older.than; hits were caches, timeouts and unrelated text. The only age setting found is the reverse: `wt step prune --min-age` (default 1d) skips worktrees that are too young, and age alone never makes one removable." }
+wt-finished = { a = "yes", at = "src/git/repository/integration.rs:1069-1074", quote = ") -> anyhow::Result<(String, Option<IntegrationReason>)> {", qual = "Detects that the branch content is already in the default branch or its upstream, including squash and rebase merges, from Git data. `wt list` marks it, `wt step prune` removes it. It does not use PR merged/closed state for this: the GitHub lookup requests open PRs only (src/commands/list/ci_status/github.rs:78-82). No 'task done' record found." }
+wt-unmerged-guard = { a = "yes", at = "src/git/repository/removal_loss.rs:38-51", quote = "self.ensure_clean(\"remove worktree\", branch, true)?;", qual = "Refuses on uncommitted changes (docs: including untracked files) or on detached commits held by no branch or tag, unless `--force`. With clean but unmerged commits, the worktree is removed and the branch is kept; `-D` is needed to delete it (src/git/remove.rs:245-253, 762-801). Docs say `--force` first backs up changes to refs/wt-backup, except ignored files and changes inside submodules." }
+wt-stale-report = { a = "partial", at = "src/commands/step/prune.rs:906-947", quote = "{} would be removed (dry run)", qual = "`wt step prune --dry-run` lists merged worktrees without removing them, and `wt list` marks them. Partial because only 'merged' is tested: an old, unmerged worktree with no active session is not flagged as abandoned." }
+wt-owner = { a = "no", at = "src/commands/config/plugins.rs:369-389", quote = "\"marker\": marker,", qual = "Agent plugins store a per-branch activity marker (working or waiting) holding only the emoji and a timestamp, with no session ID, agent name or user. It is cleared at session end, so it shows activity, not ownership. Also searched: session_id, sessionId, agent_id, created_by, lock --reason." }
+
+# Beyond the checklist: `git worktree lock` is honoured: prune skips locked worktrees and even `--force` does not override the lock (src/git/remove.rs:524, 555). The Claude Code plugin routes WorktreeCreate and WorktreeRemove hooks through `wt switch --create` and `wt remove`, without force-deleting. `--reap` and `wt step tether` also stop processes left running in a removed worktree (docs).

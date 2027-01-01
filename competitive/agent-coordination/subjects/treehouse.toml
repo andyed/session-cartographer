@@ -1,0 +1,31 @@
+# A Go CLI that keeps a pool of reusable git worktrees (or jj workspaces) that agents borrow, optionally lease, and return.
+# 2031 stars, last push 2027-01-01, MIT (GitHub API, 2026-12-31).
+name = "Treehouse"
+aka = ["kunchenguid/treehouse"]
+home = "https://github.com/kunchenguid/treehouse"
+tags = ["worktree-tools"]
+
+# Read by a subagent through the GitHub API at the pinned commit; nothing was run.
+# Every citation below was then re-fetched and its quote matched at those lines.
+# Some answers rest on the repository's docs, not code; the qual says which.
+# Not verified: No code searches were run on this repo (GitHub code search was rate limited), so the 'no' answers rest on greps of selected files, not the whole repo.
+# Not verified: Nothing was run; behaviour is read from source and docs only.
+# Not verified: The low-level reset function was not read in full.
+# Not verified: jj backend behaviour was not checked separately.
+[[read]]
+checklist = "worktrees"
+on = 2026-12-31
+by = "Claude"
+basis = "code"
+ref = "1a9d9e246845f0b559052f1f378864eda3346606"
+report = "competitive/agent-coordination/WORKTREES.md"
+[read.obs]
+wt-purpose = { a = "no", qual = "Read all fields of the persisted WorktreeEntry (internal/pool/state.go:21-74) and searched task, purpose, description, note, issue, ticket in the get, lease, status, state, prune, destroy and request code. The only free-text field is the optional lease_holder label, meant for who, not why." }
+wt-plan-link = { a = "no", qual = "Searched issue, ticket, task in the same files and in docs/reference.md, docs/design.md, VISION.md and config; the state entry has no work-item field. `--request-id` only makes retries of a lease acquisition repeatable." }
+wt-expiry = { a = "no", at = "docs/reference.md:430-430", quote = "Treehouse does not expire or reclaim leases on its own", qual = "Docs state this for leases; searches for expir, ttl, max age and older than in code and config found no age limit. created_at and leased_at are stored, but prune's staleness test does not use age." }
+wt-finished = { a = "yes", at = "internal/pool/prune.go:714-726", quote = "merged, err := vcs.IsHeadMergedIntoRef(worktree.Path, ref)", qual = "Merged is computed from git when prune or destroy runs, including squash merges by comparing content (internal/vcs/gitvcs/gitvcs.go:1550-1564); it is not stored. No PR-status or task-done check was found in the files read." }
+wt-unmerged-guard = { a = "yes", at = "cmd/destroy.go:41-54", quote = "A bare destroy removes only the genuinely disposable set (merged, clean, idle,", qual = "Destroy and prune are dry runs until --yes and skip dirty or unmerged worktrees; destroy needs --include-unlanded to override. The gap is `return`, which resets the slot: without --if-clean it prompts only for uncommitted changes, so unmerged commits on a detached HEAD (the default) are reset away without a warning in the code read." }
+wt-stale-report = { a = "yes", at = "cmd/prune.go:31-36", quote = "Prune is a dry run by default. Pass --yes to delete the listed candidates.", qual = "Lists clean, merged, idle, unleased worktrees with sizes, and lists idle dirty or unmerged ones as skipped with reasons; --all covers every pool. Leased worktrees are left out of the report (internal/pool/prune.go:593-595), and age is not considered." }
+wt-owner = { a = "yes", at = "internal/pool/state.go:42-43", quote = "// LeaseHolder is an optional human-readable label for who holds the lease.", qual = "The label is optional and supplied by the caller through --lease-holder or $TREEHOUSE_LEASE_HOLDER, and `status` shows it. Non-leased use records only an owner process id and start time (lines 26-27); this is the current holder, not a history of who created the worktree." }
+
+# Beyond the checklist: Worktrees are pooled: `return` resets a slot and keeps the directory for the next `get`, and `get` skips slots with dirty or unlanded work (internal/pool/pool.go:638-657). A lease has a unique id, and `return --if-lease-id ... --if-clean` refuses if the slot changed hands or would lose work, exiting 4 with the blocker. Leases last until returned.
