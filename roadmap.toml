@@ -2021,6 +2021,20 @@ done_when = [
   { id = "decision", text = "Andy is shown whether to keep worktree-new.js, adopt a tool, or borrow specific behaviour, and his answer is recorded" },
 ]
 
+[item.worktree-cleanup-preview]
+title = "A read-only table of every worktree in a repository, with the reason each would stay or go"
+kind = "feature"
+spec = "competitive/agent-coordination/WORKTREES.md"
+relates = ["worktree-tools-competitive-read", "wrapup-worktree-dispositions", "worktree-declared-at-creation"]
+asked = "Andy, 2026-12-31, after choosing \"Keep and borrow\" and learning Orca is not installed here: \"Build our preview\" (the option read: add a plan item and a read-only all-worktree table; nothing is removed)"
+notes = "Borrowed from the 2026-12-31 read of ten worktree tools: Orca's cleanup preview (a reason for every kept and removed row; locked, running and recently active worktrees block removal) and Worktrunk's and Treehouse's content-based merge detection, so a squash or rebase merge counts as landed. The wrapup table (session-worktrees.js) covers only the worktrees one session touched; this covers every linked worktree of a repository. It removes nothing. Not in this item: a scheduled pass, automatic removal, and the paused state."
+done_when = [
+  { id = "all-rows", text = "One command lists every linked worktree of a repository, one row each, with a verdict and a reason, and the row count matches git worktree list" },
+  { id = "content-merge", text = "A branch whose content is already on the default branch by a squash or rebase merge reads as landed, in this table and in the wrapup table" },
+  { id = "blockers", text = "Locked, dirty, running and recently active worktrees are kept, each with its reason" },
+  { id = "mavericks", text = "The preview run on mavericks is shown to Andy, with nothing removed" },
+]
+
 [item.project-foundational-state-at-start]
 title = "A session starts knowing the project's foundational state: what is shipped on each platform and what release is next"
 kind = "feature"
