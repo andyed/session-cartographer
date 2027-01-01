@@ -2007,6 +2007,19 @@ done_when = [
   { id = "used", text = "A week of sessions creates worktrees through the wrapper, and the count of undeclared ones is reported" },
 ]
 
+[item.worktree-tools-competitive-read]
+title = "Read the open tools for managing agent worktrees into the coordination record"
+kind = "research"
+relates = ["worktree-declared-at-creation", "wrapup-worktree-dispositions", "area-session-viewer-competitive-review"]
+asked = "Andy, 2026-12-31, after the worktree wrapper was built: \"I'd bet there's a lot of GitHub work on ai worktree management\", then \"Add to do to our competitive map\""
+docs = ["competitive/agent-coordination/README.md", "docs/WORKTRUNK_PILOT.md", "docs/landscape-survey.md"]
+notes = "Not started. What the repository already holds: docs/WORKTRUNK_PILOT.md (Worktrunk 0.82.0 tried on fixtures on 2026-11-16; it creates and navigates worktrees and removes a clean unmerged tree while keeping the branch); docs/landscape-survey.md names Kangentic (a worktree behind each task), ccpm (GitHub issues and a worktree per task), Tessera (worktree diffs) and claude-code-history-viewer (grouped worktrees); fieldnotes known worktree finds nothing in agent-coordination. worktree-new.js and the wrapup table were built on 2026-12-31 without a read of the field, and without re-reading the Worktrunk pilot. Questions for the read: does any tool record why a worktree exists or when it expires; does any tie a worktree to a plan item; how do they decide a worktree is finished; what do they do about unmerged branches and plan edits left on them; is there one to adopt in place of our own command."
+done_when = [
+  { id = "subjects", text = "Each tool read is a dated subject in competitive/agent-coordination with source observations, found by a GitHub search and not only from memory" },
+  { id = "answers", text = "The five questions in the notes are answered per tool, with what could not be verified marked" },
+  { id = "decision", text = "Andy is shown whether to keep worktree-new.js, adopt a tool, or borrow specific behaviour, and his answer is recorded" },
+]
+
 [item.project-foundational-state-at-start]
 title = "A session starts knowing the project's foundational state: what is shipped on each platform and what release is next"
 kind = "feature"
