@@ -2289,8 +2289,8 @@ by = "agent"
 criterion = "wrapup-step"
 kind = "commit"
 ref = "3306b59"
-note = "Step 0.75 of plugins/session-cartographer/skills/wrapup/SKILL.md runs the script and settles each row. Written, not yet run in a real /wrapup, and the installed plugin does not have it until the next install"
-result = "partial"
+note = "Step 0.75 of plugins/session-cartographer/skills/wrapup/SKILL.md runs the script and settles each row. Installed 2026-12-31 (mirror d0b42ea; Codex, Cursor and Antigravity at the same build) and run in the /wrapup of session 76b2c515 the same evening: the table showed the task worktree as already removed and the locked mirror as NOT YOURS. That run found a gap: the session's merge commit in the mirror was made with git -C from the main checkout, so its commit event carried the main checkout's cwd and the mirror row read visited with no commit. A commit is attributed by the event's cwd, not by the repository the commit landed in."
+result = "met"
 at = 2026-12-31
 by = "agent"
 
