@@ -2036,6 +2036,19 @@ done_when = [
   { id = "mavericks", text = "The preview run on mavericks is shown to Andy, with nothing removed" },
 ]
 
+[item.worktree-plan-evidence]
+title = "The worktree tables read the plan: the archive counts, reworded text counts as landed, and a branch named in its item counts as recorded"
+kind = "fix"
+relates = ["worktree-cleanup-preview", "wrapup-worktree-dispositions"]
+asked = "Andy, 2027-01-01, after the mavericks run exposed three gaps in the preview: \"Fix all three\" (the option read: archive file as plan, reworded-line detection, and plan lookup for recorded branches)"
+notes = "From acting on the mavericks preview on 2027-01-01. (1) roadmap.archive.toml was not treated as a plan file, so a branch that only edits it read RECORD. (2) When main had since reworded the same lines, git cherry and the merge-tree content check both missed that a branch's plan text was already on main; two branches were confirmed landed only by checking each added passage against origin/main by hand. (3) The tables never looked in the plan for the branch, so branches a peer had already recorded in their items still read RECORD."
+done_when = [
+  { id = "archive", text = "A branch whose only commit edits roadmap.archive.toml and is not on the default branch reads LAND PLAN" },
+  { id = "passages", text = "A plan-only branch whose added passages are all present on the default branch reads as landed even when the lines around them were reworded there; one missing passage keeps it LAND PLAN" },
+  { id = "recorded", text = "A branch with unlanded commits that an item on the default branch names at its current tip reads as recorded, with the item; named at an older tip, it still reads RECORD and says so" },
+  { id = "mavericks", text = "Re-run on mavericks, the two branches a peer recorded on 2026-12-31 read as recorded" },
+]
+
 [item.project-foundational-state-at-start]
 title = "A session starts knowing the project's foundational state: what is shipped on each platform and what release is next"
 kind = "feature"
